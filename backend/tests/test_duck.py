@@ -53,6 +53,20 @@ def reset_duck_service(tmp_path, monkeypatch, responses: list[httpx.Response] | 
             client_factory=lambda **kwargs: RecordingClient(responses, calls, **kwargs),
         )
         duck_api_module.duck_service = duck_service_module.duck_service
+        queue = deque(responses)
+
+        class FakeProc:
+            returncode = 0
+            stderr = ""
+
+            def __init__(self, stdout):
+                self.stdout = stdout
+
+        def fake_run(cmd, **kwargs):
+            resp = queue.popleft()
+            return FakeProc(resp.text + f"\n__HTTP_STATUS__:{resp.status_code}")
+
+        monkeypatch.setattr(duck_service_module.subprocess, "run", fake_run)
     else:
         duck_api_module.duck_service = duck_service_module.duck_service
     return duck_repository_module.duck_repository, calls
