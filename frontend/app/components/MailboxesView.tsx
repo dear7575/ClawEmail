@@ -13,7 +13,7 @@ type Props = {
   onConfigureRules: (mailbox: Mailbox) => void;
 };
 
-function relTime(value: string, t: (key: string, vars?: Record<string, string | number>) => string): string {
+export function relTime(value: string, t: (key: string, vars?: Record<string, string | number>) => string): string {
   if (!value) return "—";
   const date = parseServerTime(value);
   if (Number.isNaN(date.getTime())) return value;

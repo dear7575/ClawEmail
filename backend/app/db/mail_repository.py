@@ -546,7 +546,7 @@ class MailRepository:
     def is_historical_mail(self, mail_id: int) -> bool:
         """判断邮件是否在邮箱接入本系统之前就已收到。
 
-        Inbucket 邮箱由首封邮件自动创建，没有独立的接入时间，因此不适用。
+        Mailpit 邮箱由首封邮件自动创建，没有独立的接入时间，因此不适用。
         """
 
         with self.engine.connect() as connection:

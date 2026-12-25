@@ -371,7 +371,7 @@ export function InboxView({
             )}
 
             {replyUnavailable ? (
-              <p>Inbucket 不支持从收件管理回复。</p>
+              <p>Mailpit 不支持从收件管理回复。</p>
             ) : (
               <div className="reply-box">
                 <div className="head">

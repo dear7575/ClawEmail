@@ -4,6 +4,7 @@ type DashboardViewProps = {
     onlineConnections: number;
     connectionCount: number;
     mailboxCount: number;
+    inbucketMailboxCount: number;
     duckAddressCount: number;
     mailTotal: number;
     readCount: number;
@@ -20,6 +21,7 @@ export function DashboardView({
     onlineConnections,
     connectionCount,
     mailboxCount,
+    inbucketMailboxCount,
     duckAddressCount,
     mailTotal,
     readCount,
@@ -33,7 +35,7 @@ export function DashboardView({
     return (
         <section className="dashboard-page">
             <div className="hero-board">
-                <h2>{onlineConnections} 个连接正在服务 {mailboxCount} 个子邮箱，当前列表共 {mailTotal} 封邮件。</h2>
+                <h2>{onlineConnections} 个连接正在服务 {mailboxCount} 个 Claw 邮箱，当前列表共 {mailTotal} 封邮件。</h2>
                 <p>
                     {listenerSummary.errors > 0 ? "存在监听异常，建议先进入连接管理处理。" : "连接和监听状态正常，可以继续管理邮箱或查看收件。"}
                     {selectedMailbox ? ` 当前邮件统计范围：${selectedMailbox}。` : " 当前邮件统计范围：全部邮箱。"}
@@ -57,7 +59,7 @@ export function DashboardView({
                 <div className="stat-card">
                     <span>监听通道</span><strong>{listenerSummary.running} / {listenerSummary.total}</strong>
                 </div>
-                <div className="stat-card"><span>子邮箱总数</span><strong>{mailboxCount}</strong>
+                <div className="stat-card"><span>Claw / Mailpit 邮箱</span><strong>{mailboxCount} / {inbucketMailboxCount}</strong>
                 </div>
                 <div className="stat-card"><span>Duck 邮箱</span><strong>{duckAddressCount}</strong>
                 </div>
