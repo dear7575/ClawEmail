@@ -4,7 +4,9 @@
     --foreground: #171717;
     --muted: #f6f7f9;
     --muted-foreground: #64748b;
-    --card: rgba(255, 255, 255, 0.88);
+    --card: #ffffff;
+    --rail-bg: #f7f7f8;
+    --rail-active: #ffffff;
     --card-strong: #ffffff;
     --border: rgba(226, 232, 240, 0.92);
     --border-soft: rgba(226, 232, 240, 0.62);
@@ -43,12 +45,11 @@
 
     --font-sans: Inter, "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "Geist Mono", "SF Mono", "Cascadia Code", Consolas, monospace;
-    --radius: 10px;
-    --radius-md: 18px;
-    --radius-lg: 24px;
-    --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
-    --shadow-md: 0 14px 34px rgba(15, 23, 42, 0.08);
-    --shadow-blue: 0 10px 22px rgba(37, 99, 235, 0.22);
+    --radius: 8px;
+    --radius-card: 12px;
+    --shadow-sm: none;
+    --shadow-md: none;
+    --shadow-blue: none;
 }
 
 [data-theme="dark"] {
@@ -56,7 +57,9 @@
     --foreground: #e5e7eb;
     --muted: rgba(30, 41, 59, 0.78);
     --muted-foreground: #94a3b8;
-    --card: rgba(15, 23, 42, 0.78);
+    --card: #131c2f;
+    --rail-bg: #0b1222;
+    --rail-active: rgba(51, 65, 85, 0.6);
     --card-strong: rgba(17, 24, 39, 0.96);
     --border: rgba(148, 163, 184, 0.22);
     --border-soft: rgba(148, 163, 184, 0.14);
@@ -98,6 +101,13 @@
     box-sizing: border-box;
 }
 
+strong,
+h1,
+h2,
+h3 {
+    font-weight: 600;
+}
+
 *::selection {
     background: var(--primary);
     color: var(--primary-foreground);
@@ -115,7 +125,7 @@ body {
     color: var(--foreground);
     background-color: var(--background);
     font-family: var(--font-sans);
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -136,17 +146,13 @@ button {
     color: var(--foreground);
     padding: 7px 11px;
     cursor: pointer;
-    font-weight: 700;
+    font-weight: 500;
     transition: border-color 140ms ease, background 140ms ease, color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
 }
 
 button:hover {
     border-color: var(--line-strong);
     background: var(--muted);
-}
-
-button:active {
-    transform: translateY(1px);
 }
 
 button:disabled {
@@ -165,7 +171,7 @@ button.primary {
 button.primary:hover {
     background: var(--primary);
     border-color: var(--primary);
-    box-shadow: 0 14px 28px var(--accent-glow);
+    filter: brightness(0.94);
 }
 
 button.ghost {
@@ -239,24 +245,22 @@ a:hover {
 
 .mono {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     letter-spacing: 0;
 }
 
 .eyebrow,
 .label {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--muted-foreground);
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-weight: 600;
 }
 
 .h-display {
     margin: 0;
     color: var(--foreground);
     font-size: 21px;
-    font-weight: 850;
+    font-weight: 600;
     line-height: 1.2;
     letter-spacing: 0;
 }
@@ -265,7 +269,7 @@ a:hover {
     margin: 6px 0 0;
     max-width: 62ch;
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.55;
 }
 
@@ -274,10 +278,10 @@ a:hover {
     align-items: center;
     border: 1px solid var(--border);
     border-bottom-width: 2px;
-    border-radius: 7px;
+    border-radius: var(--radius);
     background: var(--muted);
     color: var(--muted-foreground);
     padding: 1px 6px;
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 12px;
 }

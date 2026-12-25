@@ -1,3 +1,4 @@
+import {Mail} from "lucide-react";
 import {PrefsBar, usePrefs} from "../i18n";
 
 type LoginViewProps = {
@@ -11,57 +12,35 @@ type LoginViewProps = {
 /** 管理密码登录页。 */
 export function LoginView({value, error, busy, onChange, onSubmit}: LoginViewProps) {
     const {t} = usePrefs();
-    const stamp = new Date()
-        .toLocaleString("sv-SE", {timeZone: "Asia/Shanghai", hour12: false})
-        .slice(0, 19);
     return (
         <main className="login-shell">
             <PrefsBar variant="login"/>
-            <section className="stage">
-                <div className="brand-row">
-                    <span className="mark">C</span>
-                    <span className="brand-name">ClawEmail</span>
-                    <span className="version">v0.1</span>
-                </div>
-                <div className="pitch">
-                    <h1>
-                        {t("login.headline.1")}<br/>
-                        <span className="lime">{t("login.headline.2")}</span>
-                    </h1>
-                    <p>{t("login.pitch")}</p>
-                </div>
-                <div className="stamp">
-                    {t("login.stamp.session")} · {stamp} utc+8
-                    <span style={{marginLeft: 14, color: "var(--accent-fg)"}}>● {t("login.stamp.online")}</span>
-                </div>
-            </section>
-
-            <section className="login-form">
-                <div className="field">
-                    <label>{t("login.field.password")}</label>
-                    <div className="login-password-row">
-                        <input
-                            type="password"
-                            autoFocus
-                            value={value}
-                            placeholder={t("login.placeholder.password")}
-                            disabled={busy}
-                            onChange={(event) => onChange(event.target.value)}
-                            onKeyDown={(event) => {
-                                if (event.key === "Enter") onSubmit();
-                            }}
-                        />
-                        <button
-                            className="primary"
-                            onClick={() => onSubmit()}
-                            disabled={busy || !value}
-                        >
-                            {busy ? t("login.btn.verifying") : t("login.btn.enter")}
-                        </button>
-                    </div>
-                </div>
-                {error && <div className="err" style={{marginTop: 18}}>{error}</div>}
-            </section>
+            <form
+                className="login-form"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (value && !busy) onSubmit();
+                }}
+            >
+                <span className="login-mark"><Mail size={24} aria-hidden="true"/></span>
+                <h1>登录 ClawEmail</h1>
+                <p>统一管理 Claw、Mailpit 和 Duck 邮箱</p>
+                <label htmlFor="admin-password">{t("login.field.password")}</label>
+                <input
+                    id="admin-password"
+                    type="password"
+                    autoComplete="current-password"
+                    autoFocus
+                    value={value}
+                    placeholder={t("login.placeholder.password")}
+                    disabled={busy}
+                    onChange={(event) => onChange(event.target.value)}
+                />
+                {error && <div className="err" role="alert">{error}</div>}
+                <button type="submit" className="primary" disabled={busy || !value}>
+                    {busy ? t("login.btn.verifying") : t("login.btn.enter")}
+                </button>
+            </form>
         </main>
     );
 }

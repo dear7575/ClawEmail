@@ -1,18 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import { CheckCheck, MailOpen, Paperclip, RefreshCw, SquarePen, Trash2 } from "lucide-react";
 import { clearMails, deleteMail, markMailsRead, replyMail, type MailDetail, type MailSummary } from "../api";
 import { useResizableWidth } from "../hooks/useResizableWidth";
 import { plural, usePrefs } from "../i18n";
 import { parseMailTime, parseServerTime } from "../time";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
-import { TablePager, type PageSizeOption } from "./TablePager";
+import { MoreMenu } from "./MoreMenu";
+import { PagerControls, PagerSearch, type PageSizeOption } from "./TablePager";
 
 type Props = {
   selectedMailbox: string;
   /** 当前列表的来源筛选，批量操作必须使用同一范围。 */
   connectionId?: string;
   scopeLabel: string;
+  mailboxSelect: ReactNode;
+  onCompose: () => void;
+  /** 非空时不能写信，内容为原因。 */
+  composeHint: string;
   mails: MailSummary[];
   total: number;
   offset: number;
@@ -40,7 +45,26 @@ function recipientAddress(value: string | null | undefined): string {
   return addresses.length ? addresses.join(", ") : raw.replace(/^[<\s]+|[>\s]+$/g, "");
 }
 
-function fmtTime(value: string | null, source: "mail" | "db" = "db"): string {
+/** 拆分 "名称 <地址>" 形式的发件人；没有名称时用地址代替。 */
+export function parseSender(value: string | null | undefined): { name: string; address: string } {
+  const raw = value?.trim() || "";
+  const match = raw.match(/^(.*?)<\s*([^<>]+?)\s*>\s*$/);
+  if (!match) return { name: raw, address: raw };
+  const name = match[1].trim().replace(/^"(.*)"$/, "$1").trim();
+  return { name: name || match[2], address: match[2] };
+}
+
+/** 在邮件列表中用上下键移动焦点，回车由按钮自身处理。 */
+function handleListKeyDown(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".mail-row"));
+  const current = rows.indexOf(document.activeElement as HTMLButtonElement);
+  if (current < 0) return;
+  event.preventDefault();
+  rows[current + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+}
+
+export function fmtTime(value: string | null, source: "mail" | "db" = "db"): string {
   if (!value) return "—";
   const date = source === "mail" ? parseMailTime(value) : parseServerTime(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -59,7 +83,7 @@ function fmtFull(value: string | null, source: "mail" | "db" = "db"): string {
   return date.toLocaleString();
 }
 
-function mailTime(mail: MailSummary | MailDetail): { value: string | null; source: "mail" | "db" } {
+export function mailTime(mail: MailSummary | MailDetail): { value: string | null; source: "mail" | "db" } {
   return mail.received_at
     ? { value: mail.received_at, source: "mail" }
     : { value: mail.created_at, source: "db" };
@@ -69,6 +93,9 @@ export function InboxView({
   selectedMailbox,
   connectionId,
   scopeLabel,
+  mailboxSelect,
+  onCompose,
+  composeHint,
   mails,
   total,
   offset,
@@ -105,18 +132,6 @@ export function InboxView({
   const [markReadBusy, setMarkReadBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
-  const [expandedMailboxGroups, setExpandedMailboxGroups] = useState<Set<string>>(() => new Set());
-  const groupedMails = useMemo(() => {
-    const groups = new Map<string, {key: string; label: string; items: MailSummary[]}>();
-    for (const mail of mails) {
-      const label = recipientAddress(mail.address) || "—";
-      const key = label.toLowerCase();
-      const group = groups.get(key) ?? {key, label, items: []};
-      group.items.push(mail);
-      groups.set(key, group);
-    }
-    return Array.from(groups.values());
-  }, [mails, t]);
 
   useEffect(() => {
     setDeleteConfirmOpen(false);
@@ -197,27 +212,27 @@ export function InboxView({
     }
   }
 
-  function renderMailRow(mail: MailSummary, recipient?: string) {
+  function renderMailRow(mail: MailSummary) {
     const time = mailTime(mail);
     const unread = !mail.read_at;
+    const recipient = recipientAddress(mail.address) || mail.mailbox_email;
     return (
       <button
         key={mail.id}
+        type="button"
         className={`mail-row ${selectedMail?.id === mail.id ? "selected" : ""} ${unread ? "unread" : "read"}`}
         onClick={() => onSelectMail(mail.id)}
       >
-        <span className="subj">
-          {mail.subject || t("inbox.subject.empty")}
-          <span className={`read-badge ${unread ? "unread" : "read"}`}>
-            {unread ? "未读" : "已读"}
-          </span>
+        <span className="from">
+          {unread && <span className="sr-only">未读 </span>}
+          {parseSender(mail.source).name || t("inbox.unknownSender")}
         </span>
         <span className="time">{fmtTime(time.value, time.source)}</span>
-        <span className="meta">
-          <span className="from">{mail.source || t("inbox.unknownSender")}</span>
-          {recipient && <span className="from">→ {recipient}</span>}
-          {mail.has_attachments ? <span className="att">◇</span> : null}
+        <span className="subj">
+          {mail.subject || t("inbox.subject.empty")}
+          {mail.has_attachments ? <Paperclip size={13} aria-label={t("inbox.detail.attachments")} /> : null}
         </span>
+        {!selectedMailbox && <span className="to">发给 {recipient}</span>}
       </button>
     );
   }
@@ -229,76 +244,74 @@ export function InboxView({
     >
       <section className="list-pane">
         <div className="pane-head">
-          <span className="label">{scopeLabel}</span>
+          {mailboxSelect}
           <span className="inbox-actions">
-            <span className="tag muted">{plural(t, "inbox.list.count", total)}</span>
-            <span className="inbox-action-buttons">
+            <button
+              type="button"
+              className="ghost icon-btn"
+              onClick={onCompose}
+              disabled={Boolean(composeHint)}
+              title={composeHint || "写信"}
+              aria-label="写信"
+            >
+              <SquarePen size={17} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ghost icon-btn ${refreshing ? "is-loading" : ""}`}
+              onClick={onRefresh}
+              disabled={refreshing}
+              title={refreshing ? "刷新中" : "刷新"}
+              aria-label={refreshing ? "刷新中" : "刷新"}
+              aria-busy={refreshing}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+            </button>
+            <MoreMenu label="更多操作">
               <button
+                type="button"
+                role="menuitem"
                 onClick={handleMarkAllRead}
                 disabled={mails.length === 0 || markReadBusy}
               >
+                <CheckCheck size={16} aria-hidden="true" />
                 {markReadBusy ? "标记中" : "一键已读"}
               </button>
               <button
+                type="button"
+                role="menuitem"
                 className="danger"
                 onClick={() => setClearConfirmOpen(true)}
                 disabled={mails.length === 0 || clearBusy}
               >
+                <Trash2 size={16} aria-hidden="true" />
                 {clearBusy ? "清空中" : "清空邮件"}
               </button>
-            </span>
+            </MoreMenu>
           </span>
         </div>
-        <TablePager
-          className="inbox-pager"
+        <PagerSearch
           keyword={keyword}
           onKeywordChange={onKeywordChange}
+          onOffsetChange={onOffsetChange}
+          placeholder="搜索邮件或邮箱地址"
+        />
+        <div className="scroll" onKeyDown={handleListKeyDown}>
+          {mails.length === 0 && (
+            <div className="empty-state">
+              <span className="big">{t("inbox.list.empty.head")}</span>
+              {t("inbox.list.empty.body")}
+            </div>
+          )}
+          {mails.map(renderMailRow)}
+        </div>
+        <PagerControls
           offset={offset}
           total={total}
           pageSize={pageSize}
           onOffsetChange={onOffsetChange}
           onPageSizeChange={onPageSizeChange}
-          onRefresh={onRefresh}
-          refreshing={refreshing}
-          placeholder="搜索邮箱、发件人、主题、正文"
         />
-        <div className="scroll">
-          {mails.length === 0 && (
-            <div className="empty-state" style={{ margin: 16, border: "1px dashed var(--line)" }}>
-              <span className="big">{t("inbox.list.empty.head")}</span>
-              {t("inbox.list.empty.body")}
-            </div>
-          )}
-          {groupedMails.map((group) => {
-            // 只有一个收件地址或地址下只有一封邮件时，折叠分组只会多一次点击。
-            if (groupedMails.length === 1) return group.items.map((mail) => renderMailRow(mail));
-            if (group.items.length === 1) return renderMailRow(group.items[0], group.label);
-            const expanded = expandedMailboxGroups.has(group.key);
-            const unreadCount = group.items.filter((mail) => !mail.read_at).length;
-            return (
-              <section className="mail-group" key={group.key}>
-                <button
-                  type="button"
-                  className="mail-group-toggle"
-                  onClick={() => setExpandedMailboxGroups((current) => {
-                    const next = new Set(current);
-                    if (next.has(group.key)) next.delete(group.key);
-                    else next.add(group.key);
-                    return next;
-                  })}
-                  aria-expanded={expanded}
-                >
-                  <ChevronDown className={expanded ? "mail-group-chevron" : "mail-group-chevron collapsed"} size={15} aria-hidden="true" />
-                  <span className="mail-group-address">{group.label}</span>
-                  <span className="mail-group-count">
-                    {group.items.length} 封{unreadCount ? ` · ${unreadCount} 未读` : ""}
-                  </span>
-                </button>
-                {expanded && group.items.map((mail) => renderMailRow(mail))}
-              </section>
-            );
-          })}
-        </div>
       </section>
 
       <div
@@ -312,51 +325,51 @@ export function InboxView({
       <section className="detail-pane">
         {!selectedMail && (
           <div className="detail-empty">
+            <MailOpen aria-hidden="true" />
             {t("inbox.empty.head")}
             <small>{t("inbox.empty.hint")}</small>
           </div>
         )}
         {selectedMail && (() => {
           const time = mailTime(selectedMail);
+          const sender = parseSender(selectedMail.source);
+          const senderName = sender.name || t("inbox.unknownSender");
           return (
           <>
             <div className="detail-head">
-              <div className="crumbs">
-                <span>{t("inbox.detail.thread")}</span>
-                <span style={{ color: "var(--text-4)" }}>/</span>
-                <span className="mono">#{selectedMail.id}</span>
-                {selectedMail.has_attachments ? (
-                  <span className="tag ok">{t("inbox.detail.attachments")}</span>
-                ) : null}
+              <div className="detail-title">
+                <h2>{selectedMail.subject || t("inbox.subject.empty")}</h2>
                 <button
-                  className="danger detail-delete"
+                  type="button"
+                  className="ghost icon-btn"
                   onClick={() => setDeleteConfirmOpen(true)}
                   disabled={deleteBusy}
+                  title={deleteBusy ? t("inbox.detail.deleting") : t("inbox.detail.delete")}
+                  aria-label={deleteBusy ? t("inbox.detail.deleting") : t("inbox.detail.delete")}
                 >
-                  {deleteBusy ? t("inbox.detail.deleting") : t("inbox.detail.delete")}
+                  <Trash2 size={17} aria-hidden="true" />
                 </button>
               </div>
-              <h2>{selectedMail.subject || t("inbox.subject.empty")}</h2>
-              <dl>
-                <dt>{t("inbox.detail.from")}</dt>
-                <dd className="mono">{selectedMail.source || "—"}</dd>
-                <dt>{t("inbox.detail.to")}</dt>
-                <dd className="mono">{recipientAddress(selectedMail.address) || t("time.dash")}</dd>
-                <dt>{t("inbox.detail.at")}</dt>
-                <dd className="mono">{fmtFull(time.value, time.source)}</dd>
-              </dl>
+              <div className="detail-sender">
+                <span className="avatar" aria-hidden="true">{Array.from(senderName)[0].toUpperCase()}</span>
+                <div>
+                  <strong>{senderName}</strong>
+                  {sender.address !== sender.name && <small>{sender.address}</small>}
+                  <small>
+                    发给 {recipientAddress(selectedMail.address) || selectedMail.mailbox_email} · {fmtFull(time.value, time.source)}
+                  </small>
+                </div>
+              </div>
             </div>
 
             <div className="detail-body">
               {selectedMail.html ? (
-                <div className="frame">
-                  {/* 邮件 HTML 不可信：不授予 allow-scripts / allow-same-origin，避免脚本读取后台凭据。 */}
-                  <iframe
-                    title="mail-html"
-                    sandbox="allow-popups allow-popups-to-escape-sandbox"
-                    srcDoc={selectedMail.html}
-                  />
-                </div>
+                /* 邮件 HTML 不可信：不授予 allow-scripts / allow-same-origin，避免脚本读取后台凭据。 */
+                <iframe
+                  title="mail-html"
+                  sandbox="allow-popups allow-popups-to-escape-sandbox"
+                  srcDoc={selectedMail.html}
+                />
               ) : (
                 <pre>{selectedMail.text || t("inbox.body.empty")}</pre>
               )}
@@ -384,7 +397,7 @@ export function InboxView({
             )}
 
             {replyUnavailable ? (
-              <p>Mailpit 不支持从收件管理回复。</p>
+              <p className="reply-note">Mailpit 邮箱只能收信，不能回复。</p>
             ) : (
               <div className="reply-box">
                 <div className="head">
