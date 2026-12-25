@@ -149,7 +149,7 @@ def test_inbucket_client_uses_basic_auth_for_rest_requests(monkeypatch) -> None:
             pass
 
         def json(self) -> dict:
-            return {"id": "mail-1"}
+            return {"ID": "mail-1", "From": {"Address": "a@example.com"}, "To": [{"Address": "orders@example.com"}], "Subject": "hi", "Text": "body"}
 
     class FakeHttpClient:
         def __init__(self, **kwargs):
@@ -175,11 +175,14 @@ def test_inbucket_client_uses_basic_auth_for_rest_requests(monkeypatch) -> None:
     monkeypatch.setattr(inbucket_module.network_settings_service, "get", lambda: FakeNetworkSettings())
     client = InbucketClient(settings_service, FakeHttpClient)
 
-    assert client.read_message("orders", "mail-1") == {"id": "mail-1"}
+    result = client.read_message("orders", "mail-1")
+    assert result["from"] == "a@example.com"
+    assert result["subject"] == "hi"
+    assert result["body"]["text"] == "body"
     assert calls["options"]["auth"] == ("proxy-user", "proxy-secret")
     assert calls["options"]["proxy"] is None
     assert calls["options"]["trust_env"] is False
-    assert calls["url"] == "https://mail.example.test/api/v1/mailbox/orders/mail-1"
+    assert calls["url"] == "https://mail.example.test/api/v1/message/mail-1"
 
 
 def test_inbucket_monitor_bypasses_system_proxy(monkeypatch) -> None:
@@ -222,7 +225,7 @@ def test_inbucket_monitor_bypasses_system_proxy(monkeypatch) -> None:
 
     monitor._run()
 
-    assert calls["url"] == "ws://inbucket:9000/api/v2/monitor/messages"
+    assert calls["url"] == "ws://inbucket:9000/api/events"
     assert calls["proxy"] is None
 
 

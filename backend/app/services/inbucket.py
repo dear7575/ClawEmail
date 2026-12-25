@@ -126,18 +126,28 @@ class InbucketClient:
     def delete_message(self, mailbox: str, message_id: str) -> None:
         settings = self.settings_service.get()
         if not settings.base_url:
-            raise ValueError("请先配置 Inbucket 地址")
+            raise ValueError("请先配置 Mailpit 地址")
         with self.client_factory(**self._client_options()) as client:
-            response = client.delete(
-                f"{settings.base_url}/api/v1/mailbox/{quote(mailbox, safe='')}/{quote(message_id, safe='')}"
+            response = client.request(
+                "DELETE", f"{settings.base_url}/api/v1/messages", json={"IDs": [message_id]}
             )
         response.raise_for_status()
 
     def read_message(self, mailbox: str, message_id: str) -> dict:
-        payload = self._get(f"mailbox/{quote(mailbox, safe='')}/{quote(message_id, safe='')}")
+        payload = self._get(f"message/{quote(message_id, safe='')}")
         if not isinstance(payload, dict):
-            raise RuntimeError(f"Inbucket 邮件详情格式无效：{mailbox}/{message_id}")
-        return payload
+            raise RuntimeError(f"Mailpit 邮件详情格式无效：{mailbox}/{message_id}")
+        frm = payload.get("From") or {}
+        to_list = payload.get("To") or payload.get("Bcc") or []
+        return {
+            "from": frm.get("Address", ""),
+            "to": ", ".join(a.get("Address", "") for a in to_list if isinstance(a, dict)) or mailbox,
+            "subject": payload.get("Subject", ""),
+            "date": payload.get("Date") or payload.get("Created"),
+            "body": {"text": payload.get("Text", ""), "html": payload.get("HTML") or None},
+            "attachments": payload.get("Attachments") or [],
+            "header": {},
+        }
 
 
 class InbucketMonitor:
@@ -176,7 +186,7 @@ class InbucketMonitor:
             url = settings.base_url.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
             try:
                 with connect(
-                    f"{url}/api/v2/monitor/messages",
+                    f"{url}/api/events",
                     additional_headers={"Authorization": f"Basic {token}"} if username or password else None,
                     proxy=None,
                     open_timeout=network.timeout_ms / 1000,
@@ -188,11 +198,16 @@ class InbucketMonitor:
                         except TimeoutError:
                             continue
                         message = json.loads(raw_message)
-                        if isinstance(message, dict):
-                            self.on_message(message)
+                        if isinstance(message, dict) and message.get("Type") == "new":
+                            data = message.get("Data") or {}
+                            rcpts = data.get("To") or data.get("Bcc") or []
+                            for rcpt in rcpts:
+                                addr = (rcpt.get("Address") or "").strip().lower()
+                                if addr and data.get("ID"):
+                                    self.on_message({"variant": "message-stored", "identifier": {"mailbox": addr, "id": data["ID"]}})
             except Exception as exc:
                 if not self.stop_event.is_set():
-                    logger.warning("Inbucket 监控连接断开，将重连：%s", exc)
+                    logger.warning("Mailpit 监控连接断开，将重连：%s", exc)
             self.wake_event.wait(3)
             self.wake_event.clear()
 
