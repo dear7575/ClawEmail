@@ -228,26 +228,43 @@ class TelegramService:
             logger.warning("Telegram 发送被拒绝：缺少 Bot Token 或 Chat ID")
             raise ValueError("请先在系统设置里配置 Telegram Bot Token 和 Chat ID")
 
+        self._send_payload(settings, "sendMessage", {
+            "chat_id": settings.chat_id,
+            "text": text,
+            **({"parse_mode": parse_mode} if parse_mode else {}),
+            **({"reply_markup": reply_markup} if reply_markup else {}),
+        }, len(text))
+
+    def send_rich_message(self, rich_html: str, reply_markup: dict[str, Any] | None = None) -> None:
+        """发送富文本表格面板消息（sendRichMessage），与服务器登录通知同款。"""
+
+        settings = self.get_settings()
+        if not settings.enabled:
+            raise ValueError("Telegram 消息通知未启用")
+        if not settings.bot_token or not settings.chat_id:
+            raise ValueError("请先在系统设置里配置 Telegram Bot Token 和 Chat ID")
+        self._send_payload(settings, "sendRichMessage", {
+            "chat_id": settings.chat_id,
+            "rich_message": {"html": rich_html},
+            **({"reply_markup": reply_markup} if reply_markup else {}),
+        }, len(rich_html))
+
+    def _send_payload(self, settings: TelegramSettings, method: str, payload: dict[str, Any], length: int) -> None:
         network_settings = network_settings_service.get()
         timeout_seconds = network_settings.timeout_ms / 1000
         proxy = network_settings.proxy_url or None
         logger.info(
             "开始发送 Telegram 消息：chatId=%s length=%s proxy=%s",
             settings.chat_id,
-            len(text),
+            length,
             bool(proxy),
         )
         with self.client_factory(timeout=timeout_seconds, proxy=proxy) as client:
             response = client.request(
                 "POST",
-                f"{TELEGRAM_API_ORIGIN}/bot{settings.bot_token}/sendMessage",
+                f"{TELEGRAM_API_ORIGIN}/bot{settings.bot_token}/{method}",
                 headers={"content-type": "application/json"},
-                json={
-                    "chat_id": settings.chat_id,
-                    "text": text,
-                    **({"parse_mode": parse_mode} if parse_mode else {}),
-                    **({"reply_markup": reply_markup} if reply_markup else {}),
-                },
+                json=payload,
             )
 
         body: Any = None

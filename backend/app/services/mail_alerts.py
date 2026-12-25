@@ -11,6 +11,7 @@ from app.services.telegram import (
     TelegramService,
     telegram_service,
 )
+from app.services.verification_code import mail_verification_code
 from app.services.web_push import WebPushService, web_push_service
 
 
@@ -69,6 +70,53 @@ def format_new_mail_message(
         f"<b>附件：</b>{values['attachments']}",
     ])
     return text, "HTML", keyboard
+
+
+def _rich_row(label: str, value: str) -> str:
+    return f"<tr><td>{label}</td><td>{html.escape(value)}</td></tr>"
+
+
+def _rich_header(title: str) -> str:
+    return f'<tr><th colspan="2" align="left">{title}</th></tr>'
+
+
+def format_new_mail_rich_message(
+    mail: dict[str, Any],
+    webhook_base_url: str = "",
+) -> tuple[str, dict[str, Any] | None]:
+    """生成与服务器登录通知同款的富文本表格面板新邮件通知。"""
+
+    mailbox = compact_text(mail.get("address") or mail.get("mailbox_email"), 200)
+    source = compact_text(mail.get("source"), 300)
+    subject = compact_text(mail.get("subject"), 500)
+    received_at = compact_text(mail.get("received_at") or mail.get("created_at"), 120)
+    attachments = "有" if mail.get("has_attachments") else "无"
+    code = mail_verification_code(mail)
+    preview = compact_text(mail.get("text"), 200)
+    if preview == "-":
+        preview = ""
+
+    base_url = webhook_base_url.strip().rstrip("/")
+    parsed_base_url = urlsplit(base_url)
+    keyboard = None
+    if parsed_base_url.scheme == "https" and parsed_base_url.netloc and not parsed_base_url.query and not parsed_base_url.fragment:
+        keyboard = {"inline_keyboard": [[{"text": "打开 ClawEmail", "url": base_url}]]}
+
+    rows = [
+        _rich_header("📬 新邮件"),
+        _rich_row("主题", subject),
+        _rich_row("发件人", source),
+        _rich_row("收件", mailbox),
+        _rich_row("时间", received_at),
+        _rich_row("附件", attachments),
+    ]
+    if code:
+        rows.append(_rich_header("🔑 验证码"))
+        rows.append(f"<tr><td>验证码</td><td><code>{html.escape(code)}</code></td></tr>")
+    if preview:
+        rows.append(_rich_header("📄 正文预览"))
+        rows.append(f'<tr><td colspan="2">{html.escape(preview)}</td></tr>')
+    return "<table compact striped>" + "".join(rows) + "</table>", keyboard
 
 
 class MailAlertService:
@@ -192,12 +240,22 @@ class MailAlertService:
                 self.mail_repository.complete_telegram_notification(mail_id)
                 return {"sent": False, "skipped": "historical"}
             settings = self.telegram_service.get_settings()
-            message, parse_mode, keyboard = format_new_mail_message(
-                mail,
-                settings.message_format,
-                self.settings_repository.get(WEBHOOK_BASE_URL_KEY) or "",
-            )
-            self.telegram_service.send_message(message, parse_mode=parse_mode, reply_markup=keyboard)
+            webhook_base_url = self.settings_repository.get(WEBHOOK_BASE_URL_KEY) or ""
+            if settings.message_format == "html":
+                rich_html, keyboard = format_new_mail_rich_message(mail, webhook_base_url)
+                try:
+                    self.telegram_service.send_rich_message(rich_html, reply_markup=keyboard)
+                except Exception:
+                    logger.warning("富文本 Telegram 通知失败，回退普通格式：mailId=%s", mail_id)
+                    message, parse_mode, keyboard = format_new_mail_message(
+                        mail, settings.message_format, webhook_base_url,
+                    )
+                    self.telegram_service.send_message(message, parse_mode=parse_mode, reply_markup=keyboard)
+            else:
+                message, parse_mode, keyboard = format_new_mail_message(
+                    mail, settings.message_format, webhook_base_url,
+                )
+                self.telegram_service.send_message(message, parse_mode=parse_mode, reply_markup=keyboard)
         except Exception as exc:
             error_type = type(exc).__name__
             if attempts + 1 >= self.MAX_ATTEMPTS:

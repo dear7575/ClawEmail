@@ -263,3 +263,25 @@ def test_notification_omits_button_for_non_https_address() -> None:
     )
 
     assert keyboard is None
+
+
+def test_rich_notification_has_table_panels_and_code() -> None:
+    from app.services.mail_alerts import format_new_mail_rich_message
+
+    rich_html, keyboard = format_new_mail_rich_message(
+        {
+            "subject": "Your verification code",
+            "source": "noreply@example.com",
+            "address": "sync-test@example.com",
+            "received_at": "2026-12-25 17:23:48",
+            "text": "Your verification code is 207439. It expires in 10 minutes.",
+        },
+        webhook_base_url="https://mail.example.com/",
+    )
+
+    assert rich_html.startswith("<table compact striped>")
+    assert "📬 新邮件" in rich_html
+    assert "🔑 验证码" in rich_html
+    assert "<code>207439</code>" in rich_html
+    assert "📄 正文预览" in rich_html
+    assert keyboard["inline_keyboard"][0][0]["url"] == "https://mail.example.com"
