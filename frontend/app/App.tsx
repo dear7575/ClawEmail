@@ -29,6 +29,7 @@ import {DuckDialogs} from "./components/DuckDialogs";
 import {DuckToolbar} from "./components/DuckToolbar";
 import {DuckView} from "./components/DuckView";
 import {InboxView} from "./components/InboxView";
+import {InbucketView} from "./components/InbucketView";
 import {ListenersDrawer} from "./components/ListenersDrawer";
 import {LoginView} from "./components/LoginView";
 import {MailboxesView} from "./components/MailboxesView";
@@ -41,7 +42,14 @@ import {useDuckMailboxes} from "./hooks/useDuckMailboxes";
 import {usePreferences} from "./hooks/usePreferences";
 import {useSystemSettings} from "./hooks/useSystemSettings";
 import {PrefsBar, usePrefs} from "./i18n";
-import {ALL_SELECT_VALUE, DEFAULT_LIST_PAGE_SIZE, REFRESH_INTERVAL_MS, type View} from "./shared";
+import {
+    ALL_SELECT_VALUE,
+    DEFAULT_LIST_PAGE_SIZE,
+    INBUCKET_CONNECTION_ID,
+    isInbucketMailbox,
+    REFRESH_INTERVAL_MS,
+    type View
+} from "./shared";
 
 type ToastItem = {
     id: number;
@@ -59,6 +67,7 @@ function readInitialView(): View {
     return saved === "connections" || saved === "mailboxes" || saved === "inbox" || saved === "settings"
     || saved === "notifications"
     || saved === "duck"
+    || saved === "inbucket"
         ? saved
         : "dashboard";
 }
@@ -68,12 +77,24 @@ function titleForView(view: View): string {
         dashboard: "仪表盘",
         connections: "连接管理",
         mailboxes: "Claw 邮箱",
+        inbucket: "IB 邮箱",
         duck: "Duck 邮箱",
         inbox: "收件管理",
         notifications: "消息通知",
         settings: "系统设置"
     };
     return map[ view ];
+}
+
+/** Inbucket 邮箱由首封邮件自动创建，据此判断是否需要重新读取邮箱列表。 */
+function isNewInbucketMailbox(data: string, known: Mailbox[]): boolean {
+    try {
+        const {connectionId, mailboxEmail} = JSON.parse(data) as {connectionId?: string; mailboxEmail?: string};
+        return connectionId === INBUCKET_CONNECTION_ID
+            && !known.some((mailbox) => isInbucketMailbox(mailbox) && mailbox.email === mailboxEmail);
+    } catch {
+        return false;
+    }
 }
 
 export function App() {
@@ -130,11 +151,24 @@ export function App() {
         [mailboxes]
     );
 
+    const clawMailboxes = useMemo(
+        () => activeMailboxes.filter((mailbox) => !isInbucketMailbox(mailbox)),
+        [activeMailboxes]
+    );
+
+    const inbucketMailboxes = useMemo(() => activeMailboxes.filter(isInbucketMailbox), [activeMailboxes]);
+
+    // Inbucket 默认只提供不带域名的邮箱名，不能作为 Duck 的转发目标。
+    const forwardingMailboxes = useMemo(
+        () => activeMailboxes.filter((mailbox) => mailbox.email.includes("@")),
+        [activeMailboxes]
+    );
+
     const visibleMailboxes = useMemo(() => (
         selectedConnection
-            ? activeMailboxes.filter((mailbox) => mailbox.connection_id === selectedConnection.id)
-            : activeMailboxes
-    ), [activeMailboxes, selectedConnection]);
+            ? clawMailboxes.filter((mailbox) => mailbox.connection_id === selectedConnection.id)
+            : clawMailboxes
+    ), [clawMailboxes, selectedConnection]);
 
     const visibleListeners = useMemo(() => (
         selectedConnection
@@ -162,7 +196,7 @@ export function App() {
         password,
         active: view === "duck",
         refreshInterval: preferences.duckAddressRefreshInterval,
-        activeMailboxes,
+        activeMailboxes: forwardingMailboxes,
         selectedConnection
     });
     const clawLogin = useClawLogin({
@@ -300,9 +334,9 @@ export function App() {
     }
 
     // 供长连接和定时回调读取最新状态，避免闭包停留在旧页码或旧关键字。
-    const latestRef = useRef({loadMails, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t});
+    const latestRef = useRef({loadMails, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t});
     useEffect(() => {
-        latestRef.current = {loadMails, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t};
+        latestRef.current = {loadMails, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t};
     });
 
     async function loadListeners() {
@@ -344,7 +378,9 @@ export function App() {
         if (!password) return;
         const events = createEventSource();
         let timer: number | undefined;
-        events.addEventListener("mail", () => {
+        events.addEventListener("mail", (event) => {
+            const {activeMailboxes: known, loadMailboxes: reload, reportError: report} = latestRef.current;
+            if (isNewInbucketMailbox(event.data, known)) reload().catch(report);
             if (!latestRef.current.inboxAutoRefresh) return;
             // 批量同步会连续推送事件，合并为一次刷新。
             window.clearTimeout(timer);
@@ -403,10 +439,15 @@ export function App() {
     }
 
     async function handleDeleteMailbox(mailbox: Mailbox) {
-        if (!confirm(t("mb.confirm.delete", {email: mailbox.email}))) return;
+        const message = isInbucketMailbox(mailbox)
+            ? `从列表移除 ${mailbox.email}？不会删除 Inbucket 中的邮件，再次收到新邮件时会自动出现。`
+            : t("mb.confirm.delete", {email: mailbox.email});
+        if (!confirm(message)) return;
         try {
             await deleteMailbox(mailbox.id);
-            showStatus(t("flash.mb.deleted", {email: mailbox.email}));
+            showStatus(isInbucketMailbox(mailbox)
+                ? `已移除 ${mailbox.email}`
+                : t("flash.mb.deleted", {email: mailbox.email}));
             await loadMailboxes();
             if (selectedMailbox === mailbox.email) {
                 setSelectedMailbox("");
@@ -424,9 +465,15 @@ export function App() {
         }
         const mailbox = activeMailboxes.find((item) => item.email === value);
         if (mailbox?.connection_id) {
-            setSelectedConnectionId(mailbox.connection_id);
+            setSelectedConnectionId(isInbucketMailbox(mailbox) ? "" : mailbox.connection_id);
         }
         setSelectedMailbox(value);
+    }
+
+    function handleOpenMailbox(mailbox: Mailbox) {
+        setSelectedConnectionId(isInbucketMailbox(mailbox) ? "" : mailbox.connection_id ?? "");
+        setSelectedMailbox(mailbox.email);
+        setView("inbox");
     }
 
     async function handleRefreshConnection(connectionId = selectedConnection?.id) {
@@ -461,7 +508,7 @@ export function App() {
                 items = await loadMailboxes(false);
             }
             showStatus(t("flash.mb.synced", {
-                n: items.filter((mailbox) => mailbox.status !== "deleted").length
+                n: items.filter((mailbox) => mailbox.status !== "deleted" && !isInbucketMailbox(mailbox)).length
             }));
             loadListeners();
         } catch (err) {
@@ -559,6 +606,7 @@ export function App() {
     const unreadCount = mailTotal - readCount;
     const onlineConnections = activeConnections.filter((connection) => connection.connected).length;
     const duckAddressCount = duck.duckAddressGlobalCount;
+    const inbucketSelected = inbucketMailboxes.some((mailbox) => mailbox.email === selectedMailbox);
 
     return (
         <main className="app-shell resource-shell">
@@ -637,7 +685,11 @@ export function App() {
                     </button>
                     <button className={view === "mailboxes" ? "active" : ""} onClick={() => switchView("mailboxes")}>
                         <span>Claw 邮箱</span>
-                        <span className="count">{activeMailboxes.length}</span>
+                        <span className="count">{clawMailboxes.length}</span>
+                    </button>
+                    <button className={view === "inbucket" ? "active" : ""} onClick={() => switchView("inbucket")}>
+                        <span>IB 邮箱</span>
+                        <span className="count">{inbucketMailboxes.length}</span>
                     </button>
                     <button className={view === "duck" ? "active" : ""} onClick={() => switchView("duck")}>
                         <span>Duck 邮箱</span>
@@ -704,7 +756,7 @@ export function App() {
                                     <SelectItem value={ALL_SELECT_VALUE}>全部邮箱</SelectItem>
                                     {activeMailboxes.map((mailbox) => (
                                         <SelectItem key={mailbox.id} value={mailbox.email}>
-                                            {mailbox.connection_id === "inbucket" ? "IB" : "Claw"} · {mailbox.email}
+                                            {isInbucketMailbox(mailbox) ? "IB" : "Claw"} · {mailbox.email}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -714,7 +766,8 @@ export function App() {
                             <button
                                 className="primary"
                                 onClick={() => setComposeOpen(true)}
-                                disabled={!selectedMailbox}
+                                disabled={!selectedMailbox || inbucketSelected}
+                                title={inbucketSelected ? "IB 邮箱只能收信" : undefined}
                             >
                                 写信
                             </button>
@@ -739,7 +792,8 @@ export function App() {
                     <DashboardView
                         onlineConnections={onlineConnections}
                         connectionCount={activeConnections.length}
-                        mailboxCount={activeMailboxes.length}
+                        mailboxCount={clawMailboxes.length}
+                        inbucketMailboxCount={inbucketMailboxes.length}
                         duckAddressCount={duckAddressCount}
                         mailTotal={mailTotal}
                         readCount={readCount}
@@ -772,16 +826,22 @@ export function App() {
                         setSuffix={setSuffix}
                         onCreate={handleCreateMailbox}
                         onDelete={handleDeleteMailbox}
-                        onOpen={(mailbox) => {
-                            setSelectedConnectionId(mailbox.connection_id ?? "");
-                            setSelectedMailbox(mailbox.email);
-                            setView("inbox");
-                        }}
+                        onOpen={handleOpenMailbox}
                         onConfigureRules={(mailbox) => setRulesMailbox(mailbox)}
                     />
                 )}
 
-                {view === "duck" && <DuckView duck={duck} activeMailboxes={activeMailboxes}/>}
+                {view === "inbucket" && (
+                    <InbucketView
+                        mailboxes={inbucketMailboxes}
+                        configured={Boolean(settings.inbucketBaseUrlInput)}
+                        onOpen={handleOpenMailbox}
+                        onRemove={handleDeleteMailbox}
+                        onOpenSettings={() => setView("settings")}
+                    />
+                )}
+
+                {view === "duck" && <DuckView duck={duck} activeMailboxes={forwardingMailboxes}/>}
 
                 {view === "inbox" && (
                     <InboxView
@@ -798,7 +858,7 @@ export function App() {
                         onSelectMail={(id) => loadMail(id).catch(reportError)}
                         onRefresh={handleRefreshMails}
                         refreshing={mailRefreshBusy}
-                        replyUnavailable={selectedConnectionId === "inbucket"}
+                        replyUnavailable={selectedMail?.connection_id === INBUCKET_CONNECTION_ID}
                         onMarkedRead={(updated, msg) => {
                             if (updated > 0) {
                                 const readAt = new Date().toISOString();
@@ -876,7 +936,7 @@ export function App() {
                 onRefresh={loadListeners}
             />
 
-            <DuckDialogs duck={duck} activeMailboxes={activeMailboxes}/>
+            <DuckDialogs duck={duck} activeMailboxes={forwardingMailboxes}/>
         </main>
     );
 }

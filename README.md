@@ -43,6 +43,7 @@ scripts/
 | 回信 | 基于本地 `mailId` 反查 `provider_mail_id` 调远端接口 | `backend/app/api/send.py` |
 | 附件下载 | 不缓存原始字节，按需流式拉取 | `backend/app/api/mails.py` |
 | 监听器诊断 | `/api/listeners` 输出 `email/connected/retry`；前端有侧栏摘要 + 抽屉详情 | `backend/app/api/events.py`、`frontend/app/components/ListenersDrawer.tsx` |
+| IB 邮箱 | 展示由 Inbucket 来信自动创建的临时邮箱；只能收信，移除时只删除本地记录，再次收信会自动恢复 | `backend/app/services/inbucket.py`、`frontend/app/components/InbucketView.tsx` |
 | Duck 邮箱 | 保存 DuckDuckGo Email Protection Bearer Token；调用非官方邮箱生成接口；记录已生成 `@duck.com` 邮箱、备注和预期转发目标 | `backend/app/api/duck.py`、`backend/app/services/duck.py`、`frontend/app/App.tsx` |
 | 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
 | 前端体验 | 中英双语、暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |

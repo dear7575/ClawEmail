@@ -299,6 +299,12 @@
     padding: 13px 16px;
 }
 
+@media (min-width: 881px) {
+    .mb-row.ib-row {
+        grid-template-columns: minmax(180px, 1fr) 140px 160px;
+    }
+}
+
 .mb-row:last-child {
     border-bottom: 0;
 }

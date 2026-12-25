@@ -271,3 +271,23 @@ def test_listener_settings_partial_update_keeps_other_values(repository) -> None
     assert settings.get().model_dump() == {
         "logMode": "verbose", "reconnectMode": "slow", "inboxSyncInterval": "60",
     }
+
+
+def test_removing_inbucket_mailbox_is_local_and_reappears_on_new_mail(repository) -> None:
+    from app.services.mailboxes import MailboxService
+
+    class ForbiddenDashboard:
+        def delete_mailbox(self, *_args) -> None:
+            raise AssertionError("Inbucket 邮箱不能调用 Claw 删除接口")
+
+    mailbox = {
+        "id": "inbucket:test1", "connection_id": "inbucket", "provider_mailbox_id": "test1",
+        "email": "test1", "prefix": "test1", "status": "active",
+    }
+    saved = repository.upsert_mailbox(mailbox)
+
+    assert MailboxService(repository, ForbiddenDashboard()).delete(saved["id"]) is True
+    assert repository.list_mailboxes() == []
+
+    repository.upsert_mailbox(mailbox)
+    assert [item["email"] for item in repository.list_mailboxes()] == ["test1"]
