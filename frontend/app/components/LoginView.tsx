@@ -1,5 +1,5 @@
-import {Mail} from "lucide-react";
 import {PrefsBar, usePrefs} from "../i18n";
+import {BrandMark} from "./BrandMark";
 import {WaveCanvas} from "./WaveCanvas";
 
 type LoginViewProps = {
@@ -24,7 +24,7 @@ export function LoginView({value, error, busy, onChange, onSubmit}: LoginViewPro
                     if (value && !busy) onSubmit();
                 }}
             >
-                <span className="login-mark"><Mail size={24} aria-hidden="true"/></span>
+                <BrandMark size={52}/>
                 <h1>欢迎回来</h1>
                 <p>登录 ClawEmail 管理后台</p>
                 <label className="sr-only" htmlFor="admin-password">{t("login.field.password")}</label>

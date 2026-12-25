@@ -1,7 +1,17 @@
+import {Send} from "lucide-react";
+import type {PushNotifications} from "../hooks/usePushNotifications";
 import type {SystemSettings} from "../hooks/useSystemSettings";
+import {PanelHead} from "./PanelHead";
+import {PushPanel} from "./PushPanel";
 
-/** 消息通知页：Telegram 命令安装与手动发送。 */
-export function NotificationsView({settings}: { settings: SystemSettings }) {
+type Props = {
+    settings: SystemSettings;
+    push: PushNotifications;
+    onOpenSettings: () => void;
+};
+
+/** 消息通知页：系统通知，以及 Telegram 命令安装与手动发送。 */
+export function NotificationsView({settings, push, onOpenSettings}: Props) {
     const {
         telegramSettings,
         telegramCommandsBusy,
@@ -11,70 +21,67 @@ export function NotificationsView({settings}: { settings: SystemSettings }) {
         handleTelegramCommands,
         handleSendTelegramMessage
     } = settings;
+    const {commandsInstalled, webhookBaseUrlConfigured} = telegramSettings;
+    const ready = telegramSettings.enabled && telegramSettings.hasBotToken && Boolean(telegramSettings.chatId);
 
     return (
         <section className="notifications-page">
+            <PushPanel push={push}/>
+
             <div className="notify-panel">
-                <div className="notify-head">
-                    <div>
-                        <strong>Telegram 消息发送</strong>
-                        <p>把要转发的内容粘贴到这里，点击发送后由已配置的机器人发送到指定 Chat。</p>
-                    </div>
-                    <span
-                        className={`tag ${telegramSettings.enabled && telegramSettings.hasBotToken && telegramSettings.chatId ? "ok" : "muted"}`}>
-                        <span
-                            className={`dot ${telegramSettings.enabled && telegramSettings.hasBotToken && telegramSettings.chatId ? "live" : ""}`}/>
-                        {telegramSettings.enabled ? "已启用" : "未启用"}
-                    </span>
-                </div>
-                <div className="notify-actions">
-                    <span>
-                        {telegramSettings.commandsInstalled
-                            ? "邮件命令已安装：/latest、/unread、/help"
-                            : telegramSettings.webhookBaseUrlConfigured
-                                ? "可安装 /latest、/unread、/help 邮件查询命令"
-                                : "请在系统设置中填写公开 HTTPS 地址"}
-                    </span>
-                    {telegramSettings.commandsInstalled ? (
-                        <button
-                            onClick={() => handleTelegramCommands("uninstall")}
-                            disabled={telegramCommandsBusy}
-                        >
-                            {telegramCommandsBusy ? "处理中" : "卸载命令"}
-                        </button>
-                    ) : (
-                        <>
-                            <button
-                                onClick={() => handleTelegramCommands("install")}
-                                disabled={telegramCommandsBusy || !telegramSettings.webhookBaseUrlConfigured || !telegramSettings.enabled || !telegramSettings.hasBotToken || !telegramSettings.chatId}
-                            >
-                                {telegramCommandsBusy ? "处理中" : "安装邮件命令"}
-                            </button>
-                        </>
-                    )}
-                </div>
-                <textarea
-                    className="notify-textarea"
-                    value={telegramMessage}
-                    onChange={(event) => setTelegramMessage(event.target.value)}
-                    placeholder="输入要发送到 Telegram 的内容"
-                    maxLength={4096}
-                    disabled={telegramSendBusy}
+                <PanelHead
+                    icon={Send}
+                    title="Telegram"
+                    description="新邮件由机器人转发到指定 Chat，还能在聊天里用命令查邮件。"
+                    status={{active: ready, label: ready ? "已启用" : "未启用"}}
                 />
-                <div className="notify-actions">
-                    <span>{telegramMessage.trim().length} / 4096</span>
-                    <button
-                        className="primary"
-                        onClick={handleSendTelegramMessage}
-                        disabled={telegramSendBusy || !telegramMessage.trim()}
-                    >
-                        {telegramSendBusy ? "发送中" : "发送消息"}
-                    </button>
-                </div>
-                {( !telegramSettings.enabled || !telegramSettings.hasBotToken || !telegramSettings.chatId ) && (
-                    <div className="empty-state">
-                        <span className="big">Telegram 尚未配置完整</span>
-                        请先到系统设置里填写 Bot Token、Chat ID 并启用消息通知。
+
+                {ready ? (
+                    <>
+                        <div className="notify-row">
+                            <div>
+                                <strong>邮件命令</strong>
+                                <small>
+                                    {commandsInstalled
+                                        ? "已安装，可发送 /latest、/unread、/help"
+                                        : webhookBaseUrlConfigured
+                                            ? "安装后可发送 /latest、/unread、/help 查邮件"
+                                            : "需要先在系统设置里填写公网 HTTPS 地址"}
+                                </small>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => handleTelegramCommands(commandsInstalled ? "uninstall" : "install")}
+                                disabled={telegramCommandsBusy || (!commandsInstalled && !webhookBaseUrlConfigured)}
+                            >
+                                {telegramCommandsBusy ? "处理中" : commandsInstalled ? "卸载" : "安装"}
+                            </button>
+                        </div>
+                        <textarea
+                            className="notify-textarea"
+                            value={telegramMessage}
+                            onChange={(event) => setTelegramMessage(event.target.value)}
+                            placeholder="输入要发送到 Telegram 的内容"
+                            aria-label="要发送到 Telegram 的内容"
+                            maxLength={4096}
+                            disabled={telegramSendBusy}
+                        />
+                        <div className="notify-actions">
+                            <span>{telegramMessage.trim().length} / 4096</span>
+                            <button
+                                type="button"
+                                className="primary"
+                                onClick={handleSendTelegramMessage}
+                                disabled={telegramSendBusy || !telegramMessage.trim()}
+                            >
+                                {telegramSendBusy ? "发送中" : "发送消息"}
+                            </button>
+                        </div>
+                    </>
+                ) : (
+                    <div className="notify-setup">
+                        <p>还差一步：填写 Bot Token 和 Chat ID，并打开 Telegram 消息通知。</p>
+                        <button type="button" onClick={onOpenSettings}>去设置</button>
                     </div>
                 )}
             </div>

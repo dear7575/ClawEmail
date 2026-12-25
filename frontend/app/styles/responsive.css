@@ -1,24 +1,15 @@
 @media (max-width: 1240px) {
-    .connection-bind,
-    .duck-bind,
-    .duck-generate,
-    .create-bar {
+    .notifications-page,
+    .settings-page {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .connection-bind {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .connection-bind > :first-child,
-    .duck-bind > :first-child,
-    .duck-generate > :first-child,
-    .create-bar .label,
-    .create-bar .composer {
+    .connection-bind > :first-child {
         grid-column: 1 / -1;
-    }
-
-    .duck-bind > .primary,
-    .duck-generate > .primary,
-    .create-bar > .primary {
-        grid-column: 2;
-        justify-self: end;
     }
 
     .connection-bind .actions {
@@ -68,12 +59,11 @@
         grid-row: 1;
         margin: 0;
         border-radius: 0 0 22px 22px;
-        padding: 26px 18px 32px;
+        --gutter: 18px;
     }
 
-    .dash-work,
-    .inbox-work {
-        padding: 0;
+    .work-head {
+        padding-block: 18px 14px;
     }
 
     .mobile-tabs {
@@ -153,16 +143,28 @@
     }
 
     .h-display {
-        font-size: 30px;
+        font-size: 26px;
     }
 
     .work-head .actions {
         width: 100%;
     }
 
+    .work-head .pager-search {
+        width: 100%;
+    }
+
+    .work-head .actions > button {
+        flex: 1 1 auto;
+        justify-content: center;
+        padding-inline: 10px;
+    }
+
     .work-head .actions .toolbar-select {
+        min-width: 0;
         max-width: none;
-        flex: 1 1 180px;
+        flex: 1 1 100px;
+        padding-inline: 12px;
     }
 
     .dash-hero {
@@ -263,19 +265,9 @@
         font-size: 34px;
     }
 
-    .connection-bind,
-    .duck-bind,
-    .duck-generate,
-    .create-bar {
+    .connection-bind {
         grid-template-columns: minmax(0, 1fr);
         padding: 18px;
-    }
-
-    .duck-bind > .primary,
-    .duck-generate > .primary,
-    .create-bar > .primary {
-        grid-column: 1;
-        justify-self: stretch;
     }
 
     .connection-bind .actions button {
@@ -288,15 +280,6 @@
 
     label.setting-row {
         grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    .table-pager-filters {
-        flex: 1 1 100%;
-    }
-
-    .table-pager-controls {
-        width: 100%;
-        justify-content: space-between;
     }
 
     .mb-row.head,
@@ -325,11 +308,12 @@
 
     .duck-row {
         min-width: 0;
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) auto;
         gap: 4px;
     }
 
     .duck-row > :not(:first-child) {
+        grid-column: 1 / -1;
         display: grid;
         grid-template-columns: 90px minmax(0, 1fr);
     }
@@ -341,7 +325,9 @@
     }
 
     .duck-row > .ops {
+        grid-area: 1 / 2;
         display: flex;
+        margin-right: -10px;
     }
 
     .duck-row > .ops::before {
@@ -379,6 +365,10 @@
 }
 
 @media (max-width: 560px) {
+    .push-buttons > button {
+        flex: 1;
+    }
+
     .drawer .actions,
     .notify-actions,
     .reply-box .head {
@@ -394,5 +384,18 @@
 
     .confirm-actions button {
         min-width: 0;
+    }
+}
+
+/* 横屏手机等高度很小的窗口：固定区会占满屏幕，改回整页滚动。 */
+@media (max-height: 480px) {
+    .work:not(.inbox-work) {
+        display: block;
+        overflow: auto;
+    }
+
+    .work-body,
+    .list-scroll {
+        overflow: visible;
     }
 }

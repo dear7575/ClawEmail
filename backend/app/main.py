@@ -21,6 +21,7 @@ from app.api.health import router as health_router
 from app.api.inbucket import router as inbucket_router
 from app.api.mailboxes import router as mailboxes_router
 from app.api.mails import router as mails_router
+from app.api.push import router as push_router
 from app.api.send import router as send_router
 from app.api.system import router as system_router
 from app.api.telegram import router as telegram_router
@@ -34,6 +35,7 @@ from app.services.inbucket import InbucketMonitor, inbucket_settings_service
 from app.services.mail_alerts import mail_alert_service
 from app.services.mails import mail_service
 from app.services.inbox_sync_scheduler import inbox_sync_scheduler
+from app.services.web_push import web_push_service
 
 
 settings = get_settings()
@@ -52,6 +54,7 @@ async def lifespan(_app: FastAPI):
     except RuntimeError as exc:
         logger.error("启动失败：%s", exc)
         raise
+    web_push_service.start()
     claw_auth_service.restore_listeners()
     inbox_sync_scheduler.start()
     inbucket_monitor.start()
@@ -62,6 +65,7 @@ async def lifespan(_app: FastAPI):
         mail_alert_service.shutdown()
         inbucket_monitor.shutdown()
         inbox_sync_scheduler.shutdown()
+        web_push_service.shutdown()
 
 
 def create_app() -> FastAPI:
@@ -75,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(system_router)
     app.include_router(duck_router)
     app.include_router(telegram_router)
+    app.include_router(push_router)
     app.include_router(events_router)
     app.include_router(claw_auth_router)
     app.include_router(mailboxes_router)

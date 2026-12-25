@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {
-    AtSign, Bell, Inbox, Layers, LayoutGrid, Link2, LogOut, Mail, Menu, Settings2, Shield, SunMoon, TriangleAlert, X
+    AtSign, Bell, Inbox, Layers, LayoutGrid, Link2, LogOut, Menu, Plus, RefreshCw, Settings2, Shield, SunMoon, TriangleAlert, X
 } from "lucide-react";
 import {
     type ClawAuthStatus,
@@ -25,12 +25,14 @@ import {
     setAdminPassword,
     verifyAdminPassword
 } from "./api";
+import {BrandMark} from "./components/BrandMark";
 import {CommunicationRulesDrawer} from "./components/CommunicationRulesDrawer";
 import {ComposeDrawer} from "./components/ComposeDrawer";
 import {ConnectionsView} from "./components/ConnectionsView";
+import {CreateMailboxDialog} from "./components/CreateMailboxDialog";
 import {DashboardView} from "./components/DashboardView";
 import {DuckDialogs} from "./components/DuckDialogs";
-import {DuckToolbar} from "./components/DuckToolbar";
+import {DuckFormDialogs} from "./components/DuckFormDialogs";
 import {DuckView} from "./components/DuckView";
 import {InboxView} from "./components/InboxView";
 import {InbucketView} from "./components/InbucketView";
@@ -38,14 +40,18 @@ import {ListenersDrawer} from "./components/ListenersDrawer";
 import {LoginView} from "./components/LoginView";
 import {MailboxesView} from "./components/MailboxesView";
 import {NotificationsView} from "./components/NotificationsView";
+import {PageHead} from "./components/PageHead";
 import {SettingsView} from "./components/SettingsView";
 import type {PageSizeOption} from "./components/TablePager";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "./components/ui/select";
+import {useBackToClose} from "./hooks/useBackToClose";
 import {useClawLogin} from "./hooks/useClawLogin";
 import {useDuckMailboxes} from "./hooks/useDuckMailboxes";
 import {usePreferences} from "./hooks/usePreferences";
+import {usePushNotifications} from "./hooks/usePushNotifications";
 import {useSystemSettings} from "./hooks/useSystemSettings";
 import {usePrefs} from "./i18n";
+import {copyText} from "./lib/clipboard";
 import {
     ALL_SELECT_VALUE,
     DEFAULT_LIST_PAGE_SIZE,
@@ -77,6 +83,15 @@ function readInitialView(): View {
         : "dashboard";
 }
 
+/** 从系统通知打开的邮件；copy 表示点击了“复制验证码”。 */
+type NotifiedMail = { mailId: number; copy: boolean };
+
+function readNotifiedMail(): NotifiedMail | null {
+    const params = new URLSearchParams(window.location.search);
+    const mailId = Number(params.get("mail"));
+    return Number.isInteger(mailId) && mailId > 0 ? {mailId, copy: params.has("copy")} : null;
+}
+
 function titleForView(view: View): string {
     const map: Record<View, string> = {
         dashboard: "仪表盘",
@@ -105,7 +120,7 @@ function isNewInbucketMailbox(data: string, known: Mailbox[]): boolean {
 function Brand() {
     return (
         <div className="topbar-brand">
-            <span className="brand-mark"><Mail aria-hidden="true"/></span>
+            <BrandMark/>
             <span>ClawEmail</span>
         </div>
     );
@@ -140,10 +155,13 @@ export function App() {
     const mailRefreshInFlightRef = useRef(false);
     const mailRequestSeqRef = useRef(0);
     const [selectedMail, setSelectedMail] = useState<MailDetail | null>(null);
+    const [notifiedMail, setNotifiedMail] = useState(readNotifiedMail);
+    // 从通知打开的邮件可能不在列表当前页，刷新列表时仍应保留。
+    const notifiedMailIdRef = useRef(0);
 
     const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-    const [suffix, setSuffix] = useState("");
+    const [createMailboxOpen, setCreateMailboxOpen] = useState(false);
     const [mailboxSyncBusy, setMailboxSyncBusy] = useState(false);
     const [rulesMailbox, setRulesMailbox] = useState<Mailbox | null>(null);
     const [composeOpen, setComposeOpen] = useState(false);
@@ -227,6 +245,7 @@ export function App() {
         activeMailboxes: forwardingMailboxes,
         selectedConnection
     });
+    const push = usePushNotifications({...notifier, password});
     const clawLogin = useClawLogin({
         ...notifier,
         setBusy: setClawBusy,
@@ -336,7 +355,11 @@ export function App() {
             setMailTotalCount(data.total ?? data.count ?? data.items.length);
             setSelectedMail((current) => (
                 // “未读”列表刷新后不再包含刚打开的邮件，正在阅读的内容应保留。
-                current && (mailUnreadOnly || data.items.some((mail) => mail.id === current.id)) ? current : null
+                current && (
+                    mailUnreadOnly
+                    || current.id === notifiedMailIdRef.current
+                    || data.items.some((mail) => mail.id === current.id)
+                ) ? current : null
             ));
         }
         return {syncErrors: data.syncErrors ?? [], superseded};
@@ -361,13 +384,14 @@ export function App() {
         }
     }
 
-    async function loadMail(id: number) {
+    async function loadMail(id: number): Promise<MailDetail> {
         const detail = await fetchMail(id);
         setSelectedMail(detail);
         setMails((items) => items.map((mail) => (
             mail.id === detail.id ? {...mail, read_at: detail.read_at} : mail
         )));
         loadMailStats().catch(reportError);
+        return detail;
     }
 
     // 供长连接和定时回调读取最新状态，避免闭包停留在旧页码或旧关键字。
@@ -466,14 +490,15 @@ export function App() {
         setSelectedMail(null);
     }, [selectedMailbox, mailSource, mailUnreadOnly, selectedConnection?.id]);
 
-    async function handleCreateMailbox() {
+    async function handleCreateMailbox(suffix: string, connectionId: string): Promise<boolean> {
         try {
-            const created = await createMailbox(suffix, selectedConnection?.id ?? undefined);
-            setSuffix("");
+            const created = await createMailbox(suffix, connectionId);
             showStatus(t("flash.mb.created", {email: created.email}));
-            await loadMailboxes();
+            loadMailboxes().catch(reportError);
+            return true;
         } catch (err) {
             reportError(err);
+            return false;
         }
     }
 
@@ -531,6 +556,59 @@ export function App() {
         setView("inbox");
         if (mailId !== undefined) loadMail(mailId).catch(reportError);
     }
+
+    async function handleOpenNotifiedMail({mailId, copy}: NotifiedMail) {
+        notifiedMailIdRef.current = mailId;
+        setMobileNavOpen(false);
+        handleOpenInbox();
+        const {verification_code: code} = await loadMail(mailId);
+        if (!copy || !code) return;
+        await copyText(code);
+        showStatus(`已复制验证码 ${code}`);
+    }
+
+    useEffect(() => {
+        // 去掉地址中的邮件参数，刷新页面时不再重复打开。
+        if (window.location.search) window.history.replaceState(window.history.state, "", window.location.pathname);
+        if (!("serviceWorker" in navigator)) return;
+        function handleMessage({data}: MessageEvent) {
+            if (data?.type === "open-mail") setNotifiedMail({mailId: Number(data.mailId), copy: Boolean(data.copy)});
+        }
+
+        navigator.serviceWorker.addEventListener("message", handleMessage);
+        return () => navigator.serviceWorker.removeEventListener("message", handleMessage);
+    }, []);
+
+    useEffect(() => {
+        if (!password || !notifiedMail) return;
+        setNotifiedMail(null);
+        handleOpenNotifiedMail(notifiedMail).catch(reportError);
+    }, [password, notifiedMail]);
+
+    useEffect(() => {
+        if (!password) return;
+        // 手机切回应用时，后台期间的实时更新可能已中断，重新读取一次。
+        function handleVisible() {
+            if (document.visibilityState !== "visible") return;
+            const latest = latestRef.current;
+            (latest.inboxAutoRefresh ? latest.loadMails() : latest.loadMailStats()).catch(latest.reportError);
+        }
+
+        document.addEventListener("visibilitychange", handleVisible);
+        return () => document.removeEventListener("visibilitychange", handleVisible);
+    }, [password]);
+
+    // 自下而上排列，返回键从最后一个打开的层开始关闭。
+    const openLayers = [
+        {open: view === "inbox" && selectedMail !== null, close: () => setSelectedMail(null)},
+        {open: listenersDrawerOpen, close: () => setListenersDrawerOpen(false)},
+        {open: createMailboxOpen, close: () => setCreateMailboxOpen(false)},
+        {open: duck.duckPanel !== null, close: () => duck.setDuckPanel(null)},
+        {open: rulesMailbox !== null, close: () => setRulesMailbox(null)},
+        {open: composeOpen, close: () => setComposeOpen(false)},
+        {open: mobileNavOpen, close: () => setMobileNavOpen(false)}
+    ].filter((layer) => layer.open);
+    useBackToClose(openLayers.length, () => openLayers.at(-1)?.close());
 
     async function handleRefreshConnection(connectionId = selectedConnection?.id) {
         if (!connectionId) return;
@@ -626,6 +704,8 @@ export function App() {
     }
 
     function handleLogout() {
+        // 退出后不应再在本机弹出邮件内容。
+        push.removeCurrent(password).catch(reportError);
         setAdminPassword("");
         setPassword("");
         setLoginInput("");
@@ -667,6 +747,9 @@ export function App() {
         ? `${offlineMailboxCount} 个邮箱离线`
         : `${issueCount} 项异常待处理`;
     const onlineConnections = activeConnections.filter((connection) => connection.connected).length;
+    const creatableConnections = activeConnections.filter((connection) => (
+        connection.id && connection.hasDashboardCookie && connection.rootPrefix && connection.domain
+    ));
     const duckAddressCount = duck.duckAddressGlobalCount;
     const inbucketSelected = inbucketMailboxes.some((mailbox) => mailbox.email === selectedMailbox);
 
@@ -820,49 +903,10 @@ export function App() {
                 </button>
             </nav>
 
-            <section className={`work resource-work ${view === "inbox" ? "inbox-work" : view === "dashboard" ? "dash-work" : ""}`}>
-                {view === "inbox" ? <h1 className="sr-only">{titleForView(view)}</h1> : view !== "dashboard" && (
-                    <header className="work-head">
-                        <div className="meta">
-                            <h1 className="h-display">{titleForView(view)}</h1>
-                        </div>
-                        <div className="actions">
-                            {view === "mailboxes" && (
-                                <Select
-                                    value={selectedConnectionId || ALL_SELECT_VALUE}
-                                    onValueChange={(value) => setSelectedConnectionId(value === ALL_SELECT_VALUE ? "" : value)}
-                                >
-                                    <SelectTrigger className="toolbar-select">
-                                        <SelectValue placeholder="全部连接"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value={ALL_SELECT_VALUE}>全部连接</SelectItem>
-                                        {activeConnections.flatMap((connection) => {
-                                            if (!connection.id) return [];
-                                            return (
-                                                <SelectItem key={connection.id} value={connection.id}>
-                                                    {connection.label ?? connection.userEmail ?? connection.workspaceName ?? connection.id}
-                                                </SelectItem>
-                                            );
-                                        })}
-                                    </SelectContent>
-                                </Select>
-                            )}
-                            {view === "mailboxes" && (
-                                <button
-                                    className={`sync-btn ${mailboxSyncBusy ? "syncing" : ""}`}
-                                    onClick={handleSyncMailboxes}
-                                    disabled={mailboxSyncBusy || ( selectedConnectionId ? !selectedConnection?.hasDashboardCookie : activeConnections.length === 0 )}
-                                    title={t("toolbar.syncHint")}
-                                    aria-busy={mailboxSyncBusy}
-                                >
-                                    <span className="sync-icon" aria-hidden="true">↻</span>
-                                    <span>{mailboxSyncBusy ? t("toolbar.syncing") : t("toolbar.sync")}</span>
-                                </button>
-                            )}
-                            {view === "duck" && <DuckToolbar duck={duck}/>}
-                        </div>
-                    </header>
+            <section className={`work ${view === "inbox" ? "inbox-work" : view === "dashboard" ? "dash-work" : ""}`}>
+                {view === "inbox" && <h1 className="sr-only">{titleForView(view)}</h1>}
+                {( view === "connections" || view === "notifications" || view === "settings" ) && (
+                    <PageHead title={titleForView(view)}/>
                 )}
 
                 {view === "dashboard" && (
@@ -884,24 +928,65 @@ export function App() {
                 )}
 
                 {view === "connections" && (
-                    <ConnectionsView
-                        login={clawLogin}
-                        connections={connections}
-                        busy={clawBusy}
-                        onRefresh={handleRefreshConnection}
-                        onOpenListeners={handleOpenConnectionListeners}
-                        onDisconnect={handleDisconnectConnection}
-                        onDelete={handleDeleteConnection}
-                    />
+                    <div className="work-body">
+                        <ConnectionsView
+                            login={clawLogin}
+                            connections={connections}
+                            busy={clawBusy}
+                            onRefresh={handleRefreshConnection}
+                            onOpenListeners={handleOpenConnectionListeners}
+                            onDisconnect={handleDisconnectConnection}
+                            onDelete={handleDeleteConnection}
+                        />
+                    </div>
                 )}
 
                 {view === "mailboxes" && (
                     <MailboxesView
                         mailboxes={visibleMailboxes}
-                        clawAuth={selectedConnection}
-                        suffix={suffix}
-                        setSuffix={setSuffix}
-                        onCreate={handleCreateMailbox}
+                        connections={activeConnections}
+                        actions={
+                            <>
+                                {activeConnections.length > 1 && (
+                                    <Select
+                                        value={selectedConnectionId || ALL_SELECT_VALUE}
+                                        onValueChange={(value) => setSelectedConnectionId(value === ALL_SELECT_VALUE ? "" : value)}
+                                    >
+                                        <SelectTrigger className="toolbar-select" aria-label="按连接筛选">
+                                            <SelectValue/>
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value={ALL_SELECT_VALUE}>全部连接</SelectItem>
+                                            {activeConnections.flatMap((connection) => connection.id ? [
+                                                <SelectItem key={connection.id} value={connection.id}>
+                                                    {connection.label ?? connection.userEmail ?? connection.workspaceName ?? connection.id}
+                                                </SelectItem>
+                                            ] : [])}
+                                        </SelectContent>
+                                    </Select>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={handleSyncMailboxes}
+                                    disabled={mailboxSyncBusy || ( selectedConnectionId ? !selectedConnection?.hasDashboardCookie : activeConnections.length === 0 )}
+                                    title={t("toolbar.syncHint")}
+                                    aria-busy={mailboxSyncBusy}
+                                >
+                                    <RefreshCw className={mailboxSyncBusy ? "spinning" : ""} aria-hidden="true"/>
+                                    {mailboxSyncBusy ? t("toolbar.syncing") : t("toolbar.sync")}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="primary"
+                                    onClick={() => setCreateMailboxOpen(true)}
+                                    disabled={creatableConnections.length === 0}
+                                    title={creatableConnections.length === 0 ? "请先绑定 Claw" : undefined}
+                                >
+                                    <Plus aria-hidden="true"/>
+                                    新建邮箱
+                                </button>
+                            </>
+                        }
                         onDelete={handleDeleteMailbox}
                         onOpen={handleOpenMailbox}
                         onConfigureRules={(mailbox) => setRulesMailbox(mailbox)}
@@ -922,7 +1007,7 @@ export function App() {
                     />
                 )}
 
-                {view === "duck" && <DuckView duck={duck} activeMailboxes={forwardingMailboxes}/>}
+                {view === "duck" && <DuckView duck={duck}/>}
 
                 {view === "inbox" && (
                     <InboxView
@@ -989,15 +1074,25 @@ export function App() {
                     />
                 )}
 
-                {view === "notifications" && <NotificationsView settings={settings}/>}
+                {view === "notifications" && (
+                    <div className="work-body">
+                        <NotificationsView
+                            settings={settings}
+                            push={push}
+                            onOpenSettings={() => switchView("settings")}
+                        />
+                    </div>
+                )}
 
                 {view === "settings" && (
-                    <SettingsView
-                        settings={settings}
-                        preferences={preferences}
-                        listenerBusy={listenerBusy}
-                        onRefreshListeners={() => loadListeners()}
-                    />
+                    <div className="work-body">
+                        <SettingsView
+                            settings={settings}
+                            preferences={preferences}
+                            listenerBusy={listenerBusy}
+                            onRefreshListeners={() => loadListeners()}
+                        />
+                    </div>
                 )}
             </section>
 
@@ -1029,6 +1124,15 @@ export function App() {
                 onRefresh={loadListeners}
             />
 
+            <CreateMailboxDialog
+                open={createMailboxOpen}
+                connections={creatableConnections}
+                selectedConnectionId={selectedConnectionId}
+                onClose={() => setCreateMailboxOpen(false)}
+                onCreate={handleCreateMailbox}
+            />
+
+            <DuckFormDialogs duck={duck} activeMailboxes={forwardingMailboxes}/>
             <DuckDialogs duck={duck} activeMailboxes={forwardingMailboxes}/>
         </main>
     );

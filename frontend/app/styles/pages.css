@@ -1,9 +1,24 @@
-.connections-page,
-.duck-page,
+.connections-page {
+    display: grid;
+    gap: 20px;
+}
+
+/* 设置与通知：分组卡片，宽屏分两栏铺满。 */
 .notifications-page,
 .settings-page {
     display: grid;
-    gap: 24px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 20px;
+}
+
+.notifications-page {
+    align-items: stretch;
+}
+
+.settings-column {
+    display: grid;
+    gap: 20px;
 }
 
 .hero-actions {
@@ -228,46 +243,31 @@
 
 /* 表单条和内容块：用浅一级的底色区分，不加边框。 */
 .connection-bind,
-.connection-card,
-.create-bar,
-.duck-bind,
-.duck-generate {
+.connection-card {
     border-radius: var(--radius-card);
     background: var(--raise);
     box-shadow: var(--highlight);
     padding: 20px 22px;
 }
 
-.connection-bind strong,
-.duck-bind strong,
-.duck-generate strong {
+.connection-bind strong {
     font-size: 16px;
 }
 
-.connection-bind p,
-.duck-bind p,
-.duck-generate p {
+.connection-bind p {
     margin: 2px 0 0;
     color: var(--text-2);
     font-size: 13px;
 }
 
-.connection-bind,
-.create-bar,
-.duck-bind,
-.duck-generate {
+.connection-bind {
     display: grid;
     align-items: center;
     gap: 12px;
 }
 
 .connection-bind button,
-.connection-bind input,
-.create-bar button,
-.duck-bind button,
-.duck-bind input,
-.duck-generate button,
-.duck-generate input {
+.connection-bind input {
     min-height: 42px;
 }
 
@@ -282,8 +282,7 @@
     grid-column-end: -1;
 }
 
-.login-name-field,
-.create-bar .composer {
+.login-name-field {
     min-width: 0;
     display: flex;
     align-items: center;
@@ -292,14 +291,12 @@
     background: var(--field);
 }
 
-.login-name-field:focus-within,
-.create-bar .composer:focus-within {
+.login-name-field:focus-within {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.login-name-field input,
-.create-bar .composer input {
+.login-name-field input {
     min-width: 0;
     flex: 1;
     border: 0;
@@ -361,40 +358,76 @@
     flex-wrap: wrap;
 }
 
-/* 设置与通知：平铺的分组，行与行之间只用细线。 */
 .settings-panel,
 .notify-panel {
-    max-width: 960px;
     display: grid;
+    border-radius: 18px;
+    background: var(--raise);
+    box-shadow: var(--highlight);
+    padding: 24px 28px;
 }
 
-.settings-panel + .settings-panel {
-    margin-top: 20px;
+.settings-panel {
+    padding-bottom: 8px;
 }
 
-.settings-panel > div:first-child {
-    padding-bottom: 18px;
+.panel-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
 }
 
-.settings-panel > div:first-child strong,
-.notify-head strong {
-    font-size: 20px;
+.panel-head > div {
+    flex: 1;
+    min-width: 0;
 }
 
-.settings-panel > div:first-child p,
-.notify-head p {
-    margin: 4px 0 0;
-    max-width: 68ch;
+.panel-head strong {
+    font-size: 18px;
+    line-height: 1.35;
+}
+
+.panel-head p {
+    margin: 2px 0 0;
     color: var(--text-2);
+    font-size: 14px;
+}
+
+.panel-head .tag {
+    min-height: 26px;
+}
+
+.panel-icon {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.panel-icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+.settings-panel .panel-head {
+    padding-bottom: 20px;
 }
 
 .setting-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(46%, 340px));
     align-items: center;
     gap: 12px 32px;
     border-top: 1px solid var(--line);
     padding: 16px 0;
+}
+
+label.setting-row {
+    grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .setting-row > span {
@@ -463,13 +496,23 @@
     opacity: 0.42;
 }
 
+/* 保存对全部分组生效，滚动时固定在面板底边。 */
+.work-body:has(.settings-page) {
+    padding-bottom: 0;
+}
+
 .settings-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    grid-column: 1 / -1;
     display: flex;
     gap: 8px;
     justify-content: flex-end;
     flex-wrap: wrap;
     border-top: 1px solid var(--line);
-    padding-top: 20px;
+    background: var(--card);
+    padding: 16px 0;
 }
 
 .settings-actions button {
@@ -477,10 +520,10 @@
 }
 
 .notify-panel {
-    gap: 18px;
+    align-content: start;
+    gap: 20px;
 }
 
-.notify-head,
 .notify-actions {
     display: flex;
     align-items: center;
@@ -496,8 +539,75 @@
     min-height: 42px;
 }
 
+.push-buttons {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 8px;
+}
+
+.push-preview {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    border-radius: 16px;
+    background: var(--popover);
+    box-shadow: var(--shadow-float);
+    padding: 14px 18px;
+}
+
+.push-preview > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.push-preview small {
+    display: block;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.push-preview > span {
+    align-self: flex-start;
+    color: var(--text-3);
+    font-size: 12px;
+}
+
+/* 设备、命令等带一个操作的条目。 */
+.notify-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+}
+
+.notify-row small {
+    display: block;
+    color: var(--text-2);
+    font-size: 13px;
+}
+
+.notify-row button {
+    flex: 0 0 auto;
+}
+
+.notify-setup {
+    display: grid;
+    justify-items: start;
+    gap: 16px;
+    border-top: 1px solid var(--line);
+    padding-top: 20px;
+}
+
+.notify-setup p {
+    margin: 0;
+    color: var(--text-2);
+}
+
 .notify-textarea {
-    min-height: 260px;
+    min-height: 180px;
     border-radius: var(--radius-card);
     padding: 16px 18px;
     font-size: 15px;

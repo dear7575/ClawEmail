@@ -1,15 +1,16 @@
-import {Pencil, Trash2} from "lucide-react";
-import type {Mailbox} from "../api";
+import {KeyRound, Pencil, Plus, Trash2} from "lucide-react";
 import type {DuckMailboxes} from "../hooks/useDuckMailboxes";
-import {formatServerTime} from "../shared";
-import {MailboxInput} from "./MailboxInput";
-import {TablePager} from "./TablePager";
+import {ALL_SELECT_VALUE, formatServerTime} from "../shared";
+import {PageHead} from "./PageHead";
+import {PagerControls, PagerSearch} from "./TablePager";
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "./ui/select";
 
-/** Duck 邮箱页：绑定 Token、生成地址和管理记录。 */
-export function DuckView({duck, activeMailboxes}: { duck: DuckMailboxes; activeMailboxes: Mailbox[] }) {
+/** Duck 邮箱页：查看和管理生成记录；生成地址与 Token 管理在弹窗中完成。 */
+export function DuckView({duck}: { duck: DuckMailboxes }) {
     const {
         activeDuckAccounts,
-        selectedDuckAccount,
+        selectedDuckAccountId,
+        setDuckPanel,
         visibleDuckAddresses,
         duckAddressTotalCount,
         duckAddressRefreshBusy,
@@ -19,14 +20,6 @@ export function DuckView({duck, activeMailboxes}: { duck: DuckMailboxes; activeM
         setDuckAddressPageSize,
         duckAddressKeyword,
         setDuckAddressKeyword,
-        duckLabel,
-        setDuckLabel,
-        duckToken,
-        setDuckToken,
-        duckForwardingMailbox,
-        setDuckForwardingMailbox,
-        duckNote,
-        setDuckNote,
         duckBusy,
         setDuckAddressToDelete,
         openAiPasswordCopyBusyDuckAddressId,
@@ -34,93 +27,61 @@ export function DuckView({duck, activeMailboxes}: { duck: DuckMailboxes; activeM
         handleCopyDuckOpenAiPassword,
         handleCopyDuckAddress,
         handleOpenDuckAddressEditor,
-        handleCreateDuckAccount,
-        handleGenerateDuckAddress
+        handleSelectDuckAccount
     } = duck;
+    const hasToken = activeDuckAccounts.length > 0;
 
     return (
-        <section className="duck-page">
-            <div className="duck-bind">
-                <div>
-                    <strong>绑定 Duck Token</strong>
-                    <p>Token 只保存在后端数据库，前端只显示掩码。接口来自 DuckDuckGo Email Protection
-                        的非公开地址生成请求。</p>
-                </div>
-                <input
-                    value={duckLabel}
-                    onChange={(event) => setDuckLabel(event.target.value)}
-                    placeholder="标签，例如 DDG 主账号"
-                    disabled={duckBusy}
-                />
-                <input
-                    type="password"
-                    value={duckToken}
-                    onChange={(event) => setDuckToken(event.target.value)}
-                    placeholder="Bearer Token"
-                    disabled={duckBusy}
-                />
-                <button
-                    className="primary"
-                    onClick={handleCreateDuckAccount}
-                    disabled={duckBusy || !duckLabel.trim() || !duckToken.trim()}
-                >
-                    保存 Token
-                </button>
-            </div>
+        <>
+            <PageHead title="Duck 邮箱">
+                {hasToken && (
+                    <>
+                        <PagerSearch
+                            keyword={duckAddressKeyword}
+                            onKeywordChange={setDuckAddressKeyword}
+                            onOffsetChange={setDuckAddressOffset}
+                            disabled={duckBusy}
+                            placeholder="搜索 Duck、目标邮箱、备注"
+                        />
+                        {activeDuckAccounts.length > 1 && (
+                            <Select
+                                value={selectedDuckAccountId || ALL_SELECT_VALUE}
+                                onValueChange={handleSelectDuckAccount}
+                            >
+                                <SelectTrigger className="toolbar-select" aria-label="按 Token 账号筛选">
+                                    <SelectValue/>
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value={ALL_SELECT_VALUE}>全部账号</SelectItem>
+                                    {activeDuckAccounts.map((account) => (
+                                        <SelectItem key={account.id} value={account.id}>{account.label}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        )}
+                        <button type="button" onClick={() => setDuckPanel("tokens")}>
+                            <KeyRound aria-hidden="true"/>
+                            管理 Token
+                        </button>
+                        <button type="button" className="primary" onClick={() => setDuckPanel("generate")}>
+                            <Plus aria-hidden="true"/>
+                            生成地址
+                        </button>
+                    </>
+                )}
+            </PageHead>
 
-            {activeDuckAccounts.length === 0 ? (
+            {!hasToken ? (
                 <div className="empty-state">
-                    <span className="big">暂无 Duck Token</span>
-                    先从 DuckDuckGo 扩展或页面请求里复制 Authorization Bearer Token，然后保存到这里。
+                    <span className="big">还没有 Duck Token</span>
+                    绑定后就能在这里生成和管理 Duck 地址。
+                    <div className="hero-actions">
+                        <button type="button" className="primary" onClick={() => setDuckPanel("tokens")}>绑定 Token</button>
+                    </div>
                 </div>
             ) : (
                 <>
-                    <div className="duck-generate">
-                        <div>
-                            <strong>生成 Private Duck Address</strong>
-                            <p>{selectedDuckAccount ? `${selectedDuckAccount.label} · ${selectedDuckAccount.token_prefix ?? "********"}···${selectedDuckAccount.token_suffix ?? "****"}` : "请选择 Duck Token"}</p>
-                        </div>
-                        <MailboxInput
-                            value={duckForwardingMailbox}
-                            onChange={setDuckForwardingMailbox}
-                            mailboxes={activeMailboxes}
-                            placeholder="目标邮箱，可输入搜索"
-                            disabled={duckBusy}
-                        />
-                        <input
-                            value={duckNote}
-                            onChange={(event) => setDuckNote(event.target.value)}
-                            placeholder="备注，例如注册用途"
-                            disabled={duckBusy}
-                        />
-                        <button
-                            className="primary"
-                            onClick={handleGenerateDuckAddress}
-                            disabled={duckBusy || !selectedDuckAccount}
-                        >
-                            {duckBusy ? "生成中" : "生成地址"}
-                        </button>
-                    </div>
-                    <div className="duck-note-line">
-                        <span>
-                            Duck 邮箱记录：{selectedDuckAccount?.label ?? "未选择 Token"} · {duckAddressTotalCount} 条
-                        </span>
-                    </div>
-                    <TablePager
-                        keyword={duckAddressKeyword}
-                        onKeywordChange={setDuckAddressKeyword}
-                        offset={duckAddressOffset}
-                        total={duckAddressTotalCount}
-                        pageSize={duckAddressPageSize}
-                        onOffsetChange={setDuckAddressOffset}
-                        onPageSizeChange={setDuckAddressPageSize}
-                        onRefresh={handleRefreshDuckAddresses}
-                        refreshing={duckAddressRefreshBusy}
-                        disabled={duckBusy}
-                        placeholder="搜索 Duck、目标邮箱、备注"
-                    />
-
-                    <div className="duck-table">
+                    <div className="list-scroll">
                         <div className="duck-row head">
                             <span>Duck 邮箱</span>
                             <span>目标邮箱</span>
@@ -131,8 +92,8 @@ export function DuckView({duck, activeMailboxes}: { duck: DuckMailboxes; activeM
                         </div>
                         {visibleDuckAddresses.length === 0 ? (
                             <div className="empty-state">
-                                <span className="big">暂无生成记录</span>
-                                点击“生成地址”后会保存到这里。
+                                <span className="big">{duckAddressKeyword ? "没有匹配的地址" : "暂无生成记录"}</span>
+                                {duckAddressKeyword ? "换个关键词试试。" : "点右上角“生成地址”，新地址会出现在这里。"}
                             </div>
                         ) : visibleDuckAddresses.map((item) => (
                             <div className="duck-row" key={item.id}>
@@ -187,8 +148,20 @@ export function DuckView({duck, activeMailboxes}: { duck: DuckMailboxes; activeM
                             </div>
                         ))}
                     </div>
+                    <footer className="list-foot">
+                        <PagerControls
+                            offset={duckAddressOffset}
+                            total={duckAddressTotalCount}
+                            pageSize={duckAddressPageSize}
+                            onOffsetChange={setDuckAddressOffset}
+                            onPageSizeChange={setDuckAddressPageSize}
+                            onRefresh={handleRefreshDuckAddresses}
+                            refreshing={duckAddressRefreshBusy}
+                            disabled={duckBusy}
+                        />
+                    </footer>
                 </>
             )}
-        </section>
+        </>
     );
 }

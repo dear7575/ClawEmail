@@ -14,6 +14,7 @@ SENSITIVE_SETTING_KEYS = frozenset({
     "claw.dashboardCookie",
     "inbucket.auth_password",
     "inbucket.password",
+    "push.vapidPrivateKey",
     "sub2.apiKey",
     "telegram.botToken",
     "telegram.webhookSecret",

@@ -14,6 +14,7 @@ from app.services.inbucket import CONNECTION_ID, CONNECTION_ID as INBUCKET_CONNE
 from app.services.mail_address import normalize_recipient_address
 from app.services.mail_alerts import MailAlertService, mail_alert_service
 from app.services.sse import sse_hub
+from app.services.verification_code import mail_verification_code
 
 
 logger = logging.getLogger(__name__)
@@ -174,6 +175,7 @@ class MailService:
         return {
             **mail,
             "parsed": parse_mail_raw_json(mail),
+            "verification_code": mail_verification_code(mail),
             "attachments": self.repository.list_attachments(mail_id),
         }
 

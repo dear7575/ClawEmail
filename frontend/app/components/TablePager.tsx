@@ -16,7 +16,6 @@ type TablePagerProps = {
   refreshing?: boolean;
   disabled?: boolean;
   placeholder: string;
-  className?: string;
 };
 
 const PAGE_SIZE_OPTIONS: PageSizeOption[] = [20, 50, 100];
@@ -83,7 +82,7 @@ export function PagerSearch({ keyword, onKeywordChange, onOffsetChange, disabled
   );
 }
 
-type PagerControlsProps = Omit<TablePagerProps, "keyword" | "onKeywordChange" | "placeholder" | "className">;
+type PagerControlsProps = Omit<TablePagerProps, "keyword" | "onKeywordChange" | "placeholder">;
 
 /** 总数、翻页和每页条数；传入 onRefresh 时附带刷新按钮。 */
 export function PagerControls({
@@ -160,24 +159,6 @@ export function PagerControls({
           <RefreshCw size={14} aria-hidden="true" />
         </button>
       ) : null}
-    </div>
-  );
-}
-
-/** 后台表格通用分页条：左侧搜索，右侧翻页。 */
-export function TablePager({ keyword, onKeywordChange, placeholder, className = "", ...controls }: TablePagerProps) {
-  return (
-    <div className={`table-pager ${className}`.trim()}>
-      <div className="table-pager-filters">
-        <PagerSearch
-          keyword={keyword}
-          onKeywordChange={onKeywordChange}
-          onOffsetChange={controls.onOffsetChange}
-          disabled={controls.disabled}
-          placeholder={placeholder}
-        />
-      </div>
-      <PagerControls {...controls} />
     </div>
   );
 }

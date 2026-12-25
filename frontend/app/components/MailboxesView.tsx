@@ -1,14 +1,15 @@
+import type { ReactNode } from "react";
 import type { ClawAuthStatus, Mailbox } from "../api";
 import { usePrefs } from "../i18n";
 import { parseServerTime } from "../time";
 import { Avatar } from "./InboxView";
+import { PageHead } from "./PageHead";
 
 type Props = {
   mailboxes: Mailbox[];
-  clawAuth: ClawAuthStatus | null;
-  suffix: string;
-  setSuffix: (value: string) => void;
-  onCreate: () => void;
+  connections: ClawAuthStatus[];
+  /** 标题栏右侧的筛选和操作。 */
+  actions: ReactNode;
   onDelete: (mailbox: Mailbox) => void;
   onOpen: (mailbox: Mailbox) => void;
   onConfigureRules: (mailbox: Mailbox) => void;
@@ -47,20 +48,18 @@ function statusLabel(status: string, t: (key: string) => string): string {
 
 export function MailboxesView({
   mailboxes,
-  clawAuth,
-  suffix,
-  setSuffix,
-  onCreate,
+  connections,
+  actions,
   onDelete,
   onOpen,
   onConfigureRules
 }: Props) {
   const { t } = usePrefs();
-  const rootPrefix = clawAuth?.hasDashboardCookie ? clawAuth.rootPrefix : null;
-  const domain = clawAuth?.hasDashboardCookie ? clawAuth.domain : null;
-  const canCreate = Boolean(rootPrefix && domain);
+  // 按邮箱自己的连接判断，查看全部连接时同样有效。
+  const connectionOf = (m: Mailbox) => connections.find((item) => item.id === m.connection_id);
 
   const isPrimary = (m: Mailbox): boolean => {
+    const clawAuth = connectionOf(m);
     if (!clawAuth) return false;
     const rootEmail = clawAuth.rootPrefix && clawAuth.domain
       ? `${clawAuth.rootPrefix}@${clawAuth.domain}`
@@ -72,33 +71,8 @@ export function MailboxesView({
   };
 
   return (
-    <div className="stagger">
-      <div className="create-bar">
-        <span className="label">{t("mb.forge")}</span>
-        <div className="composer">
-          {canCreate ? (
-            <>
-              <span>{rootPrefix}.</span>
-              <input
-                value={suffix}
-                onChange={(event) => setSuffix(event.target.value.toLowerCase().replace(/[^a-z0-9]/g, ""))}
-                placeholder={t("mb.placeholder.suffix")}
-              />
-              <span>@{domain}</span>
-            </>
-          ) : (
-            <span>{t("mb.root.pending")}</span>
-          )}
-        </div>
-        <span className="hint">{t("mb.hint")}</span>
-        <button
-          className="primary"
-          onClick={onCreate}
-          disabled={!suffix || !canCreate}
-        >
-          {t("mb.create")}
-        </button>
-      </div>
+    <>
+      <PageHead title="Claw 邮箱">{actions}</PageHead>
 
       {mailboxes.length === 0 ? (
         <div className="empty-state">
@@ -106,7 +80,7 @@ export function MailboxesView({
           {t("mb.empty.body")}
         </div>
       ) : (
-        <div className="mb-table">
+        <div className="list-scroll">
           <div className="mb-row head">
             <span>{t("mb.head.mailbox")}</span>
             <span>{t("mb.head.status")}</span>
@@ -144,7 +118,7 @@ export function MailboxesView({
                 <button onClick={() => onOpen(mailbox)}>{t("mb.row.open")}</button>
                 <button
                   onClick={() => onConfigureRules(mailbox)}
-                  disabled={!clawAuth?.hasDashboardCookie}
+                  disabled={!connectionOf(mailbox)?.hasDashboardCookie}
                 >
                   {t("mb.row.rules")}
                 </button>
@@ -160,6 +134,6 @@ export function MailboxesView({
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }

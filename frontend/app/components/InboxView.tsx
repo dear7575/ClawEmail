@@ -1,10 +1,9 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { ArrowLeft, CheckCheck, MailOpen, Paperclip, RefreshCw, SquarePen, Trash2 } from "lucide-react";
 import { clearMails, deleteMail, markMailsRead, replyMail, type MailDetail, type MailSummary } from "../api";
 import { useResizableWidth } from "../hooks/useResizableWidth";
 import { plural, usePrefs } from "../i18n";
 import { copyText } from "../lib/clipboard";
-import { mailVerificationCode } from "../lib/verificationCode";
 import { parseMailTime, parseServerTime } from "../time";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -149,10 +148,7 @@ export function InboxView({
   const [clearBusy, setClearBusy] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
-  const verificationCode = useMemo(
-    () => (selectedMail ? mailVerificationCode(selectedMail) : null),
-    [selectedMail]
-  );
+  const verificationCode = selectedMail?.verification_code;
 
   useEffect(() => {
     setDeleteConfirmOpen(false);
