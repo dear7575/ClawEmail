@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import subprocess
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -396,13 +397,32 @@ class DuckService:
         proxy = network_settings.proxy_url or None
         try:
             logger.info("请求 DuckDuckGo 地址接口：proxy=%s timeoutMs=%s", bool(proxy), network_settings.timeout_ms)
-            with self.client_factory(timeout=timeout_seconds, proxy=proxy) as client:
-                response = client.request(
-                    "POST",
-                    DUCK_ADDRESS_ENDPOINT,
-                    headers=duck_request_headers(token),
-                    content=b"",
-                )
+            # DuckDuckGo 会按 TLS 指纹拦截 httpx 的请求（403），curl 可正常通过
+            cmd = ["curl", "-sS", "--max-time", str(max(5, int(timeout_seconds))),
+                   "-X", "POST", DUCK_ADDRESS_ENDPOINT,
+                   "-w", "\n__HTTP_STATUS__:%{http_code}"]
+            if proxy:
+                cmd += ["-x", proxy]
+            for k, v in duck_request_headers(token).items():
+                cmd += ["-H", f"{k}: {v}"]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_seconds + 10)
+            out = proc.stdout or ""
+            marker = "\n__HTTP_STATUS__:"
+            if marker in out:
+                body_text, status_text = out.rsplit(marker, 1)
+                status_code = int(status_text.strip() or 0)
+            else:
+                body_text, status_code = out, 0
+            if proc.returncode != 0 and status_code == 0:
+                raise RuntimeError(proc.stderr.strip() or "curl request failed")
+            class _Resp:
+                pass
+            response = _Resp()
+            response.status_code = status_code
+            response.text = body_text
+            response.is_success = 200 <= status_code < 300
+            response.reason_phrase = "Forbidden" if status_code == 403 else f"HTTP {status_code}"
+            response.json = lambda: json.loads(body_text)
         except Exception as exc:
             logger.error("DuckDuckGo 地址接口网络异常：proxy=%s error=%s", bool(network_settings.proxy_url), exc)
             raise RuntimeError(self.network_error_message(exc, network_settings.proxy_url)) from exc
