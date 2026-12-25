@@ -99,8 +99,25 @@ def test_update_and_delete_duck_account(tmp_path, monkeypatch, test_client) -> N
 
 
 def test_generate_duck_address_persists_public_shape(tmp_path, monkeypatch, test_client) -> None:
-    responses = [httpx.Response(200, json={"address": "Private-Address"})]
-    _repository, calls = reset_duck_service(tmp_path, monkeypatch, responses)
+    _repository, calls = reset_duck_service(tmp_path, monkeypatch)
+    import subprocess as subprocess_module
+    import app.services.duck as duck_module
+
+    class FakeProc:
+        returncode = 0
+        stdout = '{"address": "Private-Address"}\n__HTTP_STATUS__:200'
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        headers = {}
+        for i, part in enumerate(cmd):
+            if part == "-H":
+                key, _, value = cmd[i + 1].partition(": ")
+                headers[key.lower()] = value
+        calls.append({"method": "POST", "url": cmd[cmd.index("POST") + 1], "headers": headers, "request_kwargs": {"content": b""}})
+        return FakeProc()
+
+    monkeypatch.setattr(duck_module.subprocess, "run", fake_run)
     client = test_client
     account = create_account(client)
 
