@@ -1,0 +1,384 @@
+/* UI 基础组件：承接 Radix/Shadcn 风格封装，统一按钮、下拉和弹窗的后台视觉。 */
+.ui-button {
+    min-height: 34px;
+}
+
+.ui-button-primary {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    box-shadow: var(--shadow-blue);
+}
+
+.ui-button-primary:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    box-shadow: 0 14px 28px var(--accent-glow);
+}
+
+.ui-button-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted-foreground);
+}
+
+.ui-button-ghost:hover {
+    border-color: var(--border);
+    background: var(--muted);
+    color: var(--foreground);
+}
+
+.ui-button-danger {
+    border-color: rgba(220, 38, 38, 0.22);
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.ui-button-danger:hover {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+}
+
+/* 顶部筛选下拉：替换浏览器原生 select，保留紧凑后台筛选控件的尺寸和交互反馈。 */
+.ui-select-trigger {
+    min-width: 176px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: var(--card-strong);
+    color: var(--text-2);
+    padding: 0 10px 0 12px;
+    font-size: 12px;
+    font-weight: 750;
+    box-shadow: var(--shadow-sm);
+}
+
+.ui-select-trigger:hover {
+    border-color: var(--line-strong);
+    background: var(--muted);
+    color: var(--foreground);
+}
+
+.ui-select-trigger:focus-visible,
+.ui-select-trigger[data-state="open"] {
+    border-color: var(--primary);
+    background: var(--card-strong);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    outline: 0;
+}
+
+.ui-select-trigger > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ui-select-icon {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+    color: var(--muted-foreground);
+}
+
+.ui-select-content {
+    z-index: 130;
+    min-width: var(--radix-select-trigger-width);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card-strong);
+    box-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
+}
+
+.ui-select-content-popper {
+    transform-origin: var(--radix-select-content-transform-origin);
+}
+
+.ui-select-viewport {
+    max-height: min(340px, var(--radix-select-content-available-height));
+    padding: 5px;
+}
+
+.ui-select-item {
+    position: relative;
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+    border-radius: 9px;
+    color: var(--text-2);
+    padding: 0 10px 0 30px;
+    font-size: 12px;
+    font-weight: 700;
+    outline: 0;
+    user-select: none;
+}
+
+.ui-select-item[data-highlighted] {
+    background: var(--muted);
+    color: var(--foreground);
+}
+
+.ui-select-item[data-state="checked"] {
+    color: var(--primary);
+}
+
+.ui-select-item-check {
+    position: absolute;
+    left: 9px;
+    width: 14px;
+    height: 14px;
+    display: inline-grid;
+    place-items: center;
+}
+
+.ui-select-item-check svg {
+    width: 13px;
+    height: 13px;
+}
+
+/* 通用弹窗：当前用于删除邮件确认，后续邮箱删除和断开连接也可复用同一套样式。 */
+.ui-dialog-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    background: rgba(15, 23, 42, 0.28);
+    backdrop-filter: blur(2px);
+}
+
+.ui-dialog-content {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 121;
+    transform: translate(-50%, -50%);
+    width: min(400px, calc(100vw - 48px));
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card-strong);
+    box-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
+    animation: confirm-in 120ms ease-out;
+}
+
+.ui-dialog-content:focus {
+    outline: 0;
+}
+
+.ui-dialog-title {
+    margin: 0 0 7px;
+    color: var(--foreground);
+    font-size: 17px;
+    line-height: 1.25;
+    letter-spacing: 0;
+}
+
+.ui-dialog-description {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.dot {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-4);
+}
+
+.dot.live {
+    background: var(--success);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.26);
+    animation: pulse 1.8s ease-out infinite;
+}
+
+.dot.warn {
+    background: var(--warning);
+}
+
+.dot.danger {
+    background: var(--danger);
+}
+
+@keyframes pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.26);
+    }
+    70% {
+        box-shadow: 0 0 0 8px transparent;
+    }
+    100% {
+        box-shadow: 0 0 0 0 transparent;
+    }
+}
+
+.tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    min-height: 22px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: 750;
+    line-height: 1;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.tag.ok {
+    border-color: rgba(16, 185, 129, 0.26);
+    background: var(--success-soft);
+    color: #047857;
+}
+
+[data-theme="dark"] .tag.ok {
+    color: var(--success);
+}
+
+.tag.muted {
+    color: var(--muted-foreground);
+}
+
+.tag.danger {
+    border-color: rgba(220, 38, 38, 0.22);
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.notice,
+.err {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 12px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.notice {
+    border-color: rgba(16, 185, 129, 0.26);
+    background: var(--success-soft);
+    color: #047857;
+}
+
+[data-theme="dark"] .notice {
+    color: var(--success);
+}
+
+.err {
+    border-color: rgba(220, 38, 38, 0.22);
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.notice::before {
+    content: "●";
+}
+
+.err::before {
+    content: "!";
+    font-weight: 900;
+}
+
+.divider-ascii {
+    display: none;
+}
+
+.toast-stack {
+    position: fixed;
+    top: 78px;
+    right: 18px;
+    z-index: 160;
+    width: min(380px, calc(100vw - 32px));
+    display: grid;
+    gap: 10px;
+    pointer-events: none;
+}
+
+.toast {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card-strong);
+    color: var(--foreground);
+    box-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
+    padding: 12px 10px 12px 12px;
+    font-size: 12px;
+    font-weight: 750;
+    line-height: 1.45;
+    animation: toast-in 180ms ease-out;
+    pointer-events: auto;
+}
+
+.toast span:nth-child(2) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.toast-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-top: 5px;
+    background: var(--success);
+}
+
+.toast-success {
+    border-color: rgba(16, 185, 129, 0.28);
+}
+
+.toast-error {
+    border-color: rgba(220, 38, 38, 0.26);
+}
+
+.toast-error .toast-dot {
+    background: var(--danger);
+}
+
+.toast-close {
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted-foreground);
+    padding: 0;
+    font-size: 18px;
+    line-height: 1;
+}
+
+.toast-close:hover {
+    background: var(--muted);
+    color: var(--foreground);
+}
+
+@keyframes toast-in {
+    from {
+        transform: translateY(-6px);
+        opacity: 0;
+    }
+    to {
+        transform: none;
+        opacity: 1;
+    }
+}

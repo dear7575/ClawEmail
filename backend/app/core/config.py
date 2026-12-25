@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     database_url: str = Field(default=f"sqlite:///{(PROJECT_ROOT / 'data' / 'app.db').as_posix()}")
     database_path: str = ""
     admin_password: str = "admin@123456"
+    credential_encryption_key: str = ""
     claw_api_key: str = ""
     claw_dashboard_cookie: str = ""
     claw_workspace_id: str = ""

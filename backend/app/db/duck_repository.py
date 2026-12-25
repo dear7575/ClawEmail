@@ -3,7 +3,14 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
+from app.core.credentials import decrypt_fields, encrypt_credential
 from app.db.settings_repository import create_settings_engine
+
+
+def duck_row(row: Any) -> dict[str, Any]:
+    """将数据库行转换为凭据已解密的 Duck 记录。"""
+
+    return decrypt_fields(dict(row), "token", "openai_password")
 
 
 def ensure_duck_tables(engine: Engine) -> None:
@@ -83,7 +90,7 @@ class DuckRepository:
         """列出未禁用的 Duck 账号。"""
 
         with self.engine.connect() as connection:
-            return [dict(row) for row in connection.execute(text("""
+            return [duck_row(row) for row in connection.execute(text("""
                 SELECT * FROM duck_accounts
                 WHERE status != 'disabled'
                 ORDER BY created_at DESC
@@ -97,7 +104,7 @@ class DuckRepository:
                 text("SELECT * FROM duck_accounts WHERE id = :id"),
                 {"id": account_id},
             ).mappings().first()
-        return dict(row) if row else None
+        return duck_row(row) if row else None
 
     def create_account(self, account_id: str, label: str, token: str) -> dict[str, Any]:
         """创建 Duck 账号记录。"""
@@ -106,7 +113,7 @@ class DuckRepository:
             connection.execute(text("""
                 INSERT INTO duck_accounts (id, label, token, status)
                 VALUES (:id, :label, :token, 'active')
-            """), {"id": account_id, "label": label, "token": token})
+            """), {"id": account_id, "label": label, "token": encrypt_credential(token)})
         return self.get_account(account_id) or {}
 
     def update_account_token(self, account_id: str, token: str) -> dict[str, Any] | None:
@@ -117,7 +124,7 @@ class DuckRepository:
                 UPDATE duck_accounts
                 SET token = :token, status = 'active', last_error = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id
-            """), {"id": account_id, "token": token})
+            """), {"id": account_id, "token": encrypt_credential(token)})
         return self.get_account(account_id)
 
     def delete_account(self, account_id: str) -> bool:
@@ -178,7 +185,7 @@ class DuckRepository:
             query_params["limit"] = limit
             query_params["offset"] = offset
         with self.engine.connect() as connection:
-            items = [dict(row) for row in connection.execute(text(f"""
+            items = [duck_row(row) for row in connection.execute(text(f"""
                 SELECT * FROM duck_addresses
                 {where}
                 ORDER BY created_at DESC, id DESC
@@ -199,7 +206,7 @@ class DuckRepository:
                 text("SELECT * FROM duck_addresses WHERE id = :id"),
                 {"id": address_id},
             ).mappings().first()
-        return dict(row) if row else None
+        return duck_row(row) if row else None
 
     def get_address_by_address(self, address: str) -> dict[str, Any] | None:
         """按完整 Duck 地址读取记录。"""
@@ -209,7 +216,7 @@ class DuckRepository:
                 text("SELECT * FROM duck_addresses WHERE address = :address"),
                 {"address": address.strip().lower()},
             ).mappings().first()
-        return dict(row) if row else None
+        return duck_row(row) if row else None
 
     def save_address(self, input_value: dict[str, Any]) -> dict[str, Any]:
         """保存 Duck 私有地址；地址重复时更新元信息并恢复 active。"""
@@ -267,7 +274,7 @@ class DuckRepository:
                 WHERE id = :id
             """), {
                 "id": address_id,
-                "openai_password": password,
+                "openai_password": encrypt_credential(password),
             })
         return self.get_address(address_id)
 

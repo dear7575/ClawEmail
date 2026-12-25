@@ -252,9 +252,9 @@ def test_mail_list_ordering_indexes_are_created(tmp_path, monkeypatch) -> None:
     from app.db.mail_repository import MailRepository
 
     with repository.engine.begin() as connection:
-        connection.execute(text("DROP INDEX IF EXISTS idx_mails_mailbox_created_id"))
-        connection.execute(text("DROP INDEX IF EXISTS idx_mails_connection_created_id"))
-        connection.execute(text("DROP INDEX IF EXISTS idx_mails_connection_mailbox_created_id"))
+        connection.execute(text("DROP INDEX IF EXISTS idx_mails_mailbox_sort_id"))
+        connection.execute(text("DROP INDEX IF EXISTS idx_mails_connection_sort_id"))
+        connection.execute(text("DROP INDEX IF EXISTS idx_mails_connection_mailbox_sort_id"))
 
     MailRepository(repository.engine)
     with repository.engine.connect() as connection:
@@ -263,9 +263,9 @@ def test_mail_list_ordering_indexes_are_created(tmp_path, monkeypatch) -> None:
             for row in connection.execute(text("PRAGMA index_list(mails)")).mappings().all()
         }
 
-    assert "idx_mails_mailbox_created_id" in indexes
-    assert "idx_mails_connection_created_id" in indexes
-    assert "idx_mails_connection_mailbox_created_id" in indexes
+    assert "idx_mails_mailbox_sort_id" in indexes
+    assert "idx_mails_connection_sort_id" in indexes
+    assert "idx_mails_connection_mailbox_sort_id" in indexes
 
 
 def test_mail_detail_marks_only_the_selected_mail_read(tmp_path, monkeypatch, test_client) -> None:

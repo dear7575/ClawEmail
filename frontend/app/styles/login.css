@@ -1,0 +1,138 @@
+/* 登录页 */
+.login-shell {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 480px);
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(900px 560px at 16% 12%, rgba(37, 99, 235, 0.18), transparent 58%),
+    radial-gradient(760px 460px at 70% 86%, rgba(139, 92, 246, 0.18), transparent 60%),
+    linear-gradient(#eef1f6 1px, transparent 1px),
+    linear-gradient(90deg, #eef1f6 1px, transparent 1px),
+    var(--background);
+    background-size: auto, auto, 58px 58px, 58px 58px, auto;
+}
+
+[data-theme="dark"] .login-shell {
+    background: radial-gradient(900px 560px at 16% 12%, rgba(96, 165, 250, 0.22), transparent 58%),
+    radial-gradient(760px 460px at 70% 86%, rgba(168, 85, 247, 0.18), transparent 60%),
+    linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    var(--background);
+    background-size: auto, auto, 58px 58px, 58px 58px, auto;
+}
+
+.login-shell .stage {
+    padding: 52px 52px 52px clamp(52px, 9vw, 128px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+}
+
+.login-shell .pitch {
+    transform: translate(200px, -65px);
+}
+
+.login-shell .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 750;
+}
+
+.login-shell .brand-row .mark {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--primary), var(--purple));
+    color: white;
+    font-weight: 900;
+}
+
+.login-shell .brand-row .brand-name {
+    color: var(--foreground);
+    font-size: 15px;
+    font-weight: 900;
+}
+
+.login-shell .brand-row .version {
+    color: var(--text-4);
+    font-family: var(--font-mono);
+    font-size: 11px;
+}
+
+.login-shell .pitch h1 {
+    margin: 0 0 16px;
+    max-width: 680px;
+    color: var(--foreground);
+    font-size: clamp(46px, 6.4vw, 88px);
+    line-height: 1.02;
+    font-weight: 900;
+    letter-spacing: -0.04em;
+}
+
+.login-shell .pitch h1 .lime {
+    color: var(--primary);
+}
+
+.login-shell .pitch p {
+    margin: 0;
+    max-width: 80ch;
+    color: var(--muted-foreground);
+    font-size: 14px;
+}
+
+.login-shell .stamp {
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 11px;
+}
+
+.login-form {
+    transform: translate(-97px, 232px);
+    align-self: center;
+    margin: 32px 32px 32px 0;
+    border: 1px solid var(--border);
+    border-radius: 26px;
+    background: var(--card);
+    box-shadow: var(--shadow-md);
+    backdrop-filter: blur(18px);
+    padding: 28px;
+}
+
+.login-form .field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.login-form .field label {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 750;
+}
+
+.login-form .field input {
+    width: 100%;
+}
+
+.login-password-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.login-password-row input {
+    min-width: 0;
+    flex: 1;
+}
+
+.login-password-row button {
+    flex: 0 0 auto;
+    min-width: 88px;
+}

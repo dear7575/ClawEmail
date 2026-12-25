@@ -27,6 +27,8 @@ from app.api.telegram import router as telegram_router
 from app.core.auth_guard import LoginRateLimiter, password_matches, require_secure_admin_password
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.db.credential_migration import prepare_stored_credentials
+from app.db.settings_repository import settings_repository
 from app.services.claw_auth import claw_auth_service
 from app.services.inbucket import InbucketMonitor, inbucket_settings_service
 from app.services.mail_alerts import mail_alert_service
@@ -46,6 +48,7 @@ async def lifespan(_app: FastAPI):
 
     try:
         require_secure_admin_password(settings.admin_password)
+        prepare_stored_credentials(settings_repository.engine)
     except RuntimeError as exc:
         logger.error("启动失败：%s", exc)
         raise

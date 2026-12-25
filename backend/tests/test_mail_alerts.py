@@ -1,4 +1,5 @@
 import importlib
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from sqlalchemy import text
@@ -10,7 +11,12 @@ class FakeTelegramService:
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
         self.messages: list[tuple[str, dict]] = []
-        self.settings = SimpleNamespace(message_format="html")
+        self.settings = SimpleNamespace(
+            message_format="html",
+            enabled=True,
+            bot_token="token",
+            chat_id="chat",
+        )
 
     def get_settings(self):
         return self.settings
@@ -166,7 +172,7 @@ def test_sync_new_mail_sends_notification_and_broadcasts_event(tmp_path, monkeyp
             "to": ["demo@claw.163.com"],
             "subject": "普通邮件",
             "text": {"content": "body"},
-            "date": "2026-06-02T00:00:00",
+            "date": datetime.now(timezone.utc).isoformat(),
         }),
         alert_service=alert_service,
     )

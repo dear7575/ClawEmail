@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { clearMails, deleteMail, markMailsRead, replyMail, type MailDetail, type MailSummary } from "../api";
-import { useResizableWidth } from "../hooks";
+import { useResizableWidth } from "../hooks/useResizableWidth";
 import { plural, usePrefs } from "../i18n";
 import { parseMailTime, parseServerTime } from "../time";
 import { Button } from "./ui/button";
@@ -179,7 +179,8 @@ export function InboxView({
     setMarkReadBusy(true);
     try {
       const result = await markMailsRead({
-        mailbox: selectedMailbox || undefined
+        mailbox: selectedMailbox || undefined,
+        keyword: keyword.trim() || undefined
       });
       onMarkedRead(result.updated, result.updated > 0 ? `已标记 ${result.updated} 封邮件为已读` : "没有未读邮件");
     } catch (err) {

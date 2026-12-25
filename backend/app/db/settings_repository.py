@@ -6,6 +6,18 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 
 from app.core.config import get_settings
+from app.core.credentials import decrypt_credential, encrypt_credential
+
+
+SENSITIVE_SETTING_KEYS = frozenset({
+    "claw.apiKey",
+    "claw.dashboardCookie",
+    "inbucket.auth_password",
+    "inbucket.password",
+    "sub2.apiKey",
+    "telegram.botToken",
+    "telegram.webhookSecret",
+})
 
 
 def _sqlite_path(database_url: str) -> Path | None:
@@ -79,7 +91,10 @@ class SettingsRepository:
                 text("SELECT value FROM app_settings WHERE key = :key"),
                 {"key": key}
             ).mappings().first()
-        return str(row["value"]) if row else None
+        if not row:
+            return None
+        value = str(row["value"])
+        return decrypt_credential(value) if key in SENSITIVE_SETTING_KEYS else value
 
     def get_first(self, keys: Iterable[str]) -> str | None:
         """按顺序读取第一个存在的配置值。"""
@@ -91,8 +106,10 @@ class SettingsRepository:
         return None
 
     def set(self, key: str, value: str) -> None:
-        """写入或更新配置值。"""
+        """写入或更新配置值，敏感值按配置加密。"""
 
+        if key in SENSITIVE_SETTING_KEYS:
+            value = encrypt_credential(value) or ""
         with self.engine.begin() as connection:
             connection.execute(
                 text("""

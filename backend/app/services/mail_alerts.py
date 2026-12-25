@@ -76,6 +76,8 @@ class MailAlertService:
     RETRY_POLL_SECONDS = 5
     INITIAL_RETRY_SECONDS = 30
     MAX_RETRY_SECONDS = 3600
+    # 按上述退避约等于持续重试 24 小时。
+    MAX_ATTEMPTS = 30
 
     def __init__(
         self,
@@ -120,14 +122,16 @@ class MailAlertService:
                 logger.error("Telegram 通知补发轮询失败：error=%s", exc)
 
     def notify_new_mail(self, mail: dict[str, Any]) -> dict[str, Any]:
-        """持久化新邮件通知并立即尝试发送。"""
+        """立即尝试发送随邮件入库的通知任务。"""
 
         mail_id = mail.get("id")
         if mail_id is None:
             logger.error("新邮件 Telegram 通知未入队：缺少本地邮件 ID")
             return {"sent": False, "error": "missing mail id"}
-        self.mail_repository.enqueue_telegram_notification(int(mail_id))
         with self.send_lock:
+            # 同一邮件可能同时被实时推送和定时同步发现，只处理尚未尝试过的任务。
+            if self.mail_repository.get_telegram_notification_attempts(int(mail_id)) != 0:
+                return {"sent": False, "skipped": "handled"}
             return self._attempt_notification(mail, attempts=0)
 
     def retry_pending_once(self) -> None:
@@ -136,14 +140,38 @@ class MailAlertService:
         if not self.send_lock.acquire(blocking=False):
             return
         try:
-            for mail in self.mail_repository.list_due_telegram_notifications():
-                self._attempt_notification(mail, attempts=int(mail.get("attempts") or 0))
+            due = self.mail_repository.list_due_telegram_notifications()
+            if not due:
+                return
+            if not self._is_configured():
+                cleared = self.mail_repository.clear_telegram_notifications()
+                logger.info("Telegram 通知未启用，已清理积压任务：count=%s", cleared)
+                return
+            for mail in due:
+                if self.stop_event.is_set():
+                    return
+                result = self._attempt_notification(mail, attempts=int(mail.get("attempts") or 0))
+                if "error" in result:
+                    # 上游故障时不逐封等待超时，剩余任务留到下一轮。
+                    return
         finally:
             self.send_lock.release()
+
+    def _is_configured(self) -> bool:
+        """判断 Telegram 通知是否启用且配置完整。"""
+
+        settings = self.telegram_service.get_settings()
+        return bool(settings.enabled and settings.bot_token and settings.chat_id)
 
     def _attempt_notification(self, mail: dict[str, Any], attempts: int) -> dict[str, Any]:
         mail_id = int(mail["id"])
         try:
+            if not self._is_configured():
+                self.mail_repository.complete_telegram_notification(mail_id)
+                return {"sent": False, "skipped": "disabled"}
+            if self.mail_repository.is_historical_mail(mail_id):
+                self.mail_repository.complete_telegram_notification(mail_id)
+                return {"sent": False, "skipped": "historical"}
             settings = self.telegram_service.get_settings()
             message, parse_mode, keyboard = format_new_mail_message(
                 mail,
@@ -153,6 +181,15 @@ class MailAlertService:
             self.telegram_service.send_message(message, parse_mode=parse_mode, reply_markup=keyboard)
         except Exception as exc:
             error_type = type(exc).__name__
+            if attempts + 1 >= self.MAX_ATTEMPTS:
+                self.mail_repository.complete_telegram_notification(mail_id)
+                logger.error(
+                    "新邮件 Telegram 通知多次失败，已放弃：mailId=%s attempts=%s errorType=%s",
+                    mail_id,
+                    attempts + 1,
+                    error_type,
+                )
+                return {"sent": False, "error": str(exc)}
             retry_after = min(self.MAX_RETRY_SECONDS, self.INITIAL_RETRY_SECONDS * (2 ** min(attempts, 7)))
             self.mail_repository.fail_telegram_notification(mail_id, error_type, retry_after)
             logger.error(

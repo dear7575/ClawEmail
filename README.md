@@ -13,13 +13,15 @@ backend/
     db/                  SQLite 数据访问层
     services/            业务服务与外部接口封装
     main.py              FastAPI 应用入口
-  requirements.txt       后端生产运行依赖
-  requirements-dev.txt   后端开发与测试依赖
+  requirements*.txt      后端依赖范围（生产 / 开发测试）
+  requirements*.lock     锁定版本与哈希，供 Docker 和 CI 安装
 frontend/
   app/                   Next.js App Router 前端
-    App.tsx              主界面：登录、邮箱、邮件、Duck、通知、设置
+    App.tsx              主界面：布局、导航、连接与邮件状态
     api.ts               前端调用层
-    components/          收件箱、邮箱、弹窗等页面组件
+    components/          各页面、抽屉和弹窗组件
+    hooks/               Duck、系统设置、登录绑定和偏好等业务状态
+    styles/              按页面拆分的样式，由 globals.css 按顺序引入
   next.config.mjs        /api/* 转发到 FastAPI
 scripts/
   dev.mjs                本地同时启动后端和前端
@@ -42,8 +44,8 @@ scripts/
 | 附件下载 | 不缓存原始字节，按需流式拉取 | `backend/app/api/mails.py` |
 | 监听器诊断 | `/api/listeners` 输出 `email/connected/retry`；前端有侧栏摘要 + 抽屉详情 | `backend/app/api/events.py`、`frontend/app/components/ListenersDrawer.tsx` |
 | Duck 邮箱 | 保存 DuckDuckGo Email Protection Bearer Token；调用非官方邮箱生成接口；记录已生成 `@duck.com` 邮箱、备注和预期转发目标 | `backend/app/api/duck.py`、`backend/app/services/duck.py`、`frontend/app/App.tsx` |
-| 消息通知 | 支持 Telegram HTML/纯文本邮件通知、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
-| 前端体验 | 中英双语、暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks.ts` |
+| 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
+| 前端体验 | 中英双语、暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
 
 ## 2. Claw 验证码登录链
 
@@ -194,16 +196,23 @@ data: {"mailboxEmail":"vercel.4@claw.163.com","id":42,"providerMailId":"..."}
 
 ## 5. 数据持久化
 
-SQLite 文件由 `DATABASE_PATH` 指定（默认 `./data/app.db`），开启 `journal_mode=WAL` + `foreign_keys=ON`。
+SQLite 文件由 `DATABASE_PATH` 指定（默认 `./data/app.db`），使用 `journal_mode=TRUNCATE`（兼容容器挂载目录）、`busy_timeout=5000` 和 `foreign_keys=ON`。
 
 ```text
 mailboxes      子邮箱：id / email(unique) / prefix / status / install_command / auth_url / comm_level ...
-mails          邮件：mailbox_email + provider_mail_id 联合唯一，含 raw_json 全文和 read_at 已读时间
+mails          邮件：mailbox_email + provider_mail_id 联合唯一，含 raw_json 全文、read_at 已读时间和 sort_at（UTC 排序时间）
 attachments    附件元数据：mail_id 外键 → mails.id（ON DELETE CASCADE）
 app_settings   key/value，存 Claw 凭据、监听设置、系统代理与 Telegram 配置
 duck_accounts  DuckDuckGo Email Protection Token（仅后端使用，API 返回时脱敏）
 duck_addresses 已生成的 Private Duck Address、备注、预期转发目标和原始响应
 ```
+
+### 凭据加密（可选）
+
+默认情况下，API Key、Dashboard Cookie、Duck Token、OpenAI 密码、Telegram Bot Token 和 Inbucket 密码以明文保存在数据库中。设置 `CREDENTIAL_ENCRYPTION_KEY`（至少 16 位随机值）后，新写入的凭据会加密，已有明文在下次启动时自动转换。
+
+- 启用前先备份数据库；转换后，旧版本镜像无法读取这些凭据。
+- 密钥不要和数据库备份放在一起。密钥丢失或更换后，后端会拒绝启动，已加密的凭据无法恢复。
 
 附件二进制**不入库**，下载时调 `client.mail.getAttachment` 流式回传给浏览器。
 
