@@ -125,7 +125,6 @@ def format_new_mail_rich_message(
     ]
     parts = [
         "<h2>📬 新邮件</h2>",
-        f"<p><b>{html.escape(subject)}</b></p>",
         "<p><b>✉️ 邮件信息</b></p>",
         "<table compact striped>" + "".join(rows) + "</table>",
     ]
