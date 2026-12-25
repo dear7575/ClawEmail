@@ -1,11 +1,14 @@
 @media (max-width: 1080px) {
-    .work {
+    .work:not(.inbox-work) {
         padding: 22px;
     }
 
-    .stats-grid,
     .connection-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dash-columns {
+        grid-template-columns: minmax(0, 1fr) 260px;
     }
 
     .connection-bind,
@@ -45,102 +48,34 @@
         min-height: 100%;
     }
 
-    .login-shell {
-        grid-template-columns: 1fr;
-        min-height: 100dvh;
-        overflow: auto;
-    }
-
-    .login-shell .stage {
-        min-height: auto;
-        padding: 28px 22px 0;
-        gap: 28px;
-    }
-
-    .login-shell .pitch {
-        transform: none;
-        padding-top: 30px;
-    }
-
-    .login-shell .pitch h1 {
-        max-width: 520px;
-        font-size: clamp(36px, 11vw, 58px);
-    }
-
-    .login-shell .pitch p {
-        max-width: 58ch;
-    }
-
-    .login-form {
-        width: calc(100% - 40px);
-        max-width: 440px;
-        transform: none;
-        justify-self: center;
-        margin: 20px auto 26px;
-        padding: 24px;
-    }
-
     .app-shell {
         min-height: 100dvh;
         display: flex;
         flex-direction: column;
-        grid-template-columns: 1fr;
-        grid-template-rows: auto;
         overflow-x: hidden;
-        background-size: auto, 44px 44px, 44px 44px;
     }
 
     .app-topbar {
         position: sticky;
         top: 0;
-        grid-template-columns: minmax(0, 1fr) auto;
-        height: auto;
-        min-height: 58px;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 54px;
+        border-bottom: 1px solid var(--border-soft);
+        background: var(--background);
+        padding: 0 14px;
     }
 
-    .topbar-brand {
-        min-width: 0;
-        border-right: 0;
-        padding: 10px 14px;
-    }
-
-    .brand-mark {
-        width: 30px;
-        height: 30px;
-        border-radius: 10px;
-    }
-
-    .topbar-actions {
-        min-width: 0;
-        gap: 6px;
-        padding: 10px 12px 10px 0;
-    }
-
-    .account-pill {
-        padding: 6px 8px;
-    }
-
-    .top-icon,
-    .pref-btn {
-        width: 32px;
-        min-width: 32px;
-        height: 32px;
-        padding: 0;
-    }
-
-    .mobile-menu-btn {
-        width: 32px;
-        height: 32px;
-        min-width: 32px;
+    button.rail-close {
         display: inline-grid;
-        place-items: center;
-        border-radius: 10px;
-        padding: 0;
     }
 
-    .mobile-menu-btn svg {
-        width: 17px;
-        height: 17px;
+    .pref-btn {
+        width: 34px;
+        height: 34px;
+        padding: 0;
     }
 
     .mobile-rail-veil {
@@ -169,12 +104,7 @@
         height: auto;
         max-height: none;
         overflow-y: auto;
-        flex: 0 0 auto;
         border-right: 1px solid var(--border);
-        border-bottom: 0;
-        padding: 14px;
-        background: rgba(255, 255, 255, 0.92);
-        box-shadow: none;
         transform: translateX(-110%);
         transition: transform 180ms ease;
     }
@@ -184,50 +114,8 @@
         box-shadow: 24px 0 70px rgba(15, 23, 42, 0.18);
     }
 
-    [data-theme="dark"] .rail {
-        background: rgba(15, 23, 42, 0.88);
-    }
-
-    .mobile-rail-head {
-        min-height: 38px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        border-bottom: 1px solid var(--border-soft);
-        margin: -2px -2px 12px;
-        padding: 0 2px 12px;
-        color: var(--foreground);
-        font-size: 15px;
-        font-weight: 900;
-    }
-
-    .rail nav {
-        width: 100%;
-        min-width: 0;
-        display: grid;
-        gap: 7px;
-    }
-
     .rail nav button {
-        width: 100%;
-        min-width: 0;
-        height: 40px;
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        justify-content: stretch;
-        padding: 0 13px;
-        white-space: normal;
-    }
-
-    .rail nav button .count {
-        min-width: 22px;
-        padding: 2px 6px;
-    }
-
-    .resource-rail .sidebar-status {
-        display: block;
-        margin-top: auto;
+        height: 42px;
     }
 
     .rail-resizer,
@@ -237,8 +125,6 @@
 
     .work,
     .inbox-work {
-        grid-column: auto;
-        grid-row: auto;
         width: 100%;
         min-height: 0;
         height: auto;
@@ -246,6 +132,10 @@
         flex: 1 1 auto;
         gap: 14px;
         padding: 16px;
+    }
+
+    .inbox-work {
+        padding: 0;
     }
 
     .work-head {
@@ -279,13 +169,42 @@
         max-width: calc(100vw - 28px);
     }
 
-    .hero-board {
-        border-radius: 18px;
-        padding: 16px;
+    .dash-alert {
+        flex-wrap: wrap;
     }
 
-    .hero-board h2 {
-        font-size: 20px;
+    .dash-alert span {
+        flex: 1 1 200px;
+    }
+
+    .dash-stats {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .dash-stats > div {
+        padding: 14px 16px;
+    }
+
+    .dash-stats > div:nth-child(3) {
+        border-left: 0;
+    }
+
+    .dash-stats > div:nth-child(n + 3) {
+        border-top: 1px solid var(--border-soft);
+    }
+
+    .dash-columns {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dash-mail {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 2px 12px;
+    }
+
+    .dash-mail .subj {
+        grid-column: 1 / -1;
+        grid-row: 2;
     }
 
     .hero-actions,
@@ -313,7 +232,6 @@
         padding-inline: 8px;
     }
 
-    .stats-grid,
     .connection-grid {
         grid-template-columns: 1fr;
     }
@@ -323,7 +241,7 @@
     .duck-generate {
         grid-template-columns: 1fr;
         align-items: stretch;
-        border-radius: 18px;
+        border-radius: var(--radius-card);
     }
 
     .duck-note-line {
@@ -393,7 +311,7 @@
     }
 
     .converter-panel {
-        border-radius: 18px;
+        border-radius: var(--radius-card);
         padding: 13px;
     }
 
@@ -423,7 +341,7 @@
 
     .create-bar {
         grid-template-columns: 1fr;
-        border-radius: 18px;
+        border-radius: var(--radius-card);
         padding: 13px;
     }
 
@@ -443,32 +361,39 @@
     .inbox {
         grid-template-columns: 1fr;
         min-height: auto;
-        gap: 14px;
         flex: 0 0 auto;
     }
 
-    .list-pane,
-    .detail-pane {
-        border-radius: 18px;
-        overflow: hidden;
+    .list-pane {
+        overflow: visible;
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
     }
 
     .list-pane .scroll {
         max-height: 42dvh;
     }
 
-    .pane-head {
-        min-height: auto;
-        align-items: flex-start;
-        padding: 12px;
+    .list-pane .pager-search {
+        width: auto;
+        min-width: 0;
     }
 
-    .pane-head > span:last-child {
-        flex: 0 0 auto;
+    .list-pane .table-pager-controls {
+        flex-wrap: nowrap;
     }
 
-    .mail-row {
-        padding: 12px;
+    .list-pane .pager-size-select {
+        width: 96px;
+    }
+
+    /* 触屏没有方向键，不显示键盘提示。 */
+    .detail-empty small {
+        display: none;
+    }
+
+    .pane-head .mailbox-select {
+        width: auto;
     }
 
     .detail-empty {
@@ -477,34 +402,17 @@
     }
 
     .detail-head {
-        padding: 15px;
-    }
-
-    .detail-head .crumbs {
-        align-items: flex-start;
-        flex-wrap: wrap;
-    }
-
-    .detail-delete {
-        width: auto;
-        margin-left: 0;
-    }
-
-    .detail-head h2 {
-        font-size: 18px;
+        margin: 0 16px;
+        padding: 16px 0 14px;
     }
 
     .detail-body {
         overflow: visible;
-        padding: 14px 15px;
+        padding: 16px;
     }
 
     .detail-body iframe {
         min-height: 360px;
-    }
-
-    .detail-body pre {
-        padding: 14px;
     }
 
     .attachments {
@@ -553,7 +461,7 @@
         gap: 10px;
         align-items: stretch;
         border: 1px solid var(--border);
-        border-radius: 18px;
+        border-radius: var(--radius-card);
         background: var(--card);
         box-shadow: var(--shadow-sm);
         padding: 13px;
@@ -584,8 +492,8 @@
     .duck-row > .ops::before {
         content: attr(data-label);
         color: var(--muted-foreground);
-        font-size: 11px;
-        font-weight: 850;
+        font-size: 12px;
+        font-weight: 600;
     }
 
     .duck-row .email-copy-button,
@@ -730,70 +638,15 @@
     input,
     select,
     textarea {
-        font-size: 13px;
+        font-size: 14px;
     }
 
-    .login-shell .stage {
-        padding: 22px 18px 0;
+    .work {
+        padding: 14px 12px 16px;
     }
 
-    .login-shell .pitch {
-        padding-top: 22px;
-    }
-
-    .login-shell .pitch h1 {
-        font-size: clamp(34px, 13vw, 48px);
-    }
-
-    .login-form {
-        width: calc(100% - 28px);
-        margin-bottom: 20px;
-        border-radius: 22px;
-        padding: 22px;
-    }
-
-    .login-password-row {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .topbar-brand {
-        gap: 8px;
-        padding-left: 12px;
-        font-size: 15px;
-    }
-
-    .brand-mark {
-        width: 28px;
-        height: 28px;
-        font-size: 12px;
-    }
-
-    .topbar-actions {
-        gap: 5px;
-        padding-right: 10px;
-    }
-
-    .account-pill {
-        display: none;
-    }
-
-    .rail {
-        padding: 13px;
-    }
-
-    .rail nav button {
-        height: 39px;
-        font-size: 12px;
-    }
-
-    .work,
     .inbox-work {
-        padding: 13px 12px 16px;
-    }
-
-    .hero-board h2 {
-        font-size: 18px;
+        padding: 0;
     }
 
     .hero-actions,
@@ -807,16 +660,11 @@
         justify-content: flex-end;
     }
 
-    .stat-card strong {
-        font-size: 22px;
-    }
-
     .listener-card .top {
         flex-direction: column;
     }
 
     .connection-meta,
-    .detail-head dl,
     .listener-card dl {
         grid-template-columns: 1fr;
         gap: 3px;
@@ -826,38 +674,8 @@
         padding: 0 8px;
     }
 
-    .pane-head {
-        flex-direction: column;
-    }
-
-    .pane-head > span:last-child {
-        width: 100%;
-        justify-content: space-between;
-    }
-
-    .list-pane .pane-head > .inbox-actions {
-        justify-content: space-between;
-        flex-wrap: wrap;
-    }
-
-    .inbox-action-buttons {
-        margin-left: auto;
-    }
-
     .list-pane .scroll {
         max-height: 46dvh;
-    }
-
-    .mail-row {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .mail-row .time {
-        grid-row: 2;
-    }
-
-    .mail-row .meta {
-        grid-row: 3;
     }
 
     .detail-body iframe {

@@ -2,244 +2,160 @@
 .app-shell {
     min-height: 100vh;
     display: grid;
-    grid-template-columns: 244px minmax(0, 1fr);
-    grid-template-rows: 64px minmax(0, 1fr);
-    background-color: var(--background);
-    background-image: radial-gradient(760px 420px at 78% 5%, rgba(37, 99, 235, 0.08), transparent 60%),
-    linear-gradient(#eef1f6 1px, transparent 1px),
-    linear-gradient(90deg, #eef1f6 1px, transparent 1px);
-    background-size: auto, 58px 58px, 58px 58px;
+    grid-template-columns: 216px minmax(0, 1fr);
+    background: var(--background);
 }
 
-.app-topbar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    grid-column: 1 / -1;
-    grid-row: 1;
-    display: grid;
-    grid-template-columns: 244px minmax(0, 1fr);
-    height: 64px;
-    border-bottom: 1px solid var(--border-soft);
-    background: rgba(255, 255, 255, 0.92);
-    backdrop-filter: blur(28px);
-}
-
-[data-theme="dark"] .app-topbar {
-    background: rgba(15, 23, 42, 0.88);
+/* 顶栏只在手机上出现；桌面端的品牌和账号操作都在侧栏。 */
+.app-topbar,
+button.rail-close,
+.mobile-rail-veil {
+    display: none;
 }
 
 .topbar-brand {
     display: flex;
     align-items: center;
-    gap: 10px;
-    border-right: 1px solid var(--border-soft);
-    padding: 0 18px;
-    font-size: 17px;
-    font-weight: 900;
-}
-
-.mobile-menu-btn,
-.mobile-rail-head,
-.mobile-rail-veil {
-    display: none;
+    gap: 9px;
+    font-size: 16px;
+    font-weight: 600;
 }
 
 .brand-mark {
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 auto;
     display: grid;
     place-items: center;
-    border-radius: 11px;
+    border-radius: var(--radius);
     background: var(--foreground);
     color: var(--background);
-    font-size: 14px;
 }
 
-.topbar-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 0 18px;
-}
-
-.account-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--card-strong);
-    padding: 7px 10px;
-    color: var(--text-2);
-    font-size: 12px;
-    font-weight: 800;
-}
-
-.account-avatar {
-    width: 22px;
-    height: 22px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--primary);
-    color: var(--primary-foreground);
-    font-size: 11px;
-    font-weight: 900;
-}
-
-.top-icon {
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    display: grid;
-    place-items: center;
-    border-radius: 11px;
-}
-
-.top-icon svg {
-    width: 17px;
-    height: 17px;
-    stroke-width: 2.3;
-}
-
-[data-theme="dark"] .app-shell {
-    background-image: radial-gradient(760px 420px at 78% 5%, rgba(96, 165, 250, 0.14), transparent 60%),
-    linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+.brand-mark svg {
+    width: 16px;
+    height: 16px;
 }
 
 .rail {
     position: sticky;
-    top: 64px;
-    grid-column: 1;
-    grid-row: 2;
-    align-self: stretch;
-    height: calc(100vh - 64px);
-    max-height: calc(100vh - 64px);
-    overflow: hidden;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 16px;
     border-right: 1px solid var(--border-soft);
-    background: rgba(255, 255, 255, 0.9);
-    backdrop-filter: blur(40px);
-    padding: 18px;
+    background: var(--rail-bg);
+    padding: 18px 12px 12px;
 }
 
-[data-theme="dark"] .rail {
-    background: rgba(15, 23, 42, 0.86);
-}
-
-.resource-rail .brand {
-    display: none;
-}
-
-.resource-rail .sidebar-status {
-    margin-top: auto;
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    background: var(--card);
-    padding: 12px;
-    box-shadow: var(--shadow-sm);
-}
-
-.resource-rail .sidebar-status strong {
-    display: block;
-    margin-bottom: 8px;
-}
-
-.resource-rail .health-row {
+.rail-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    color: var(--muted-foreground);
-    font-size: 12px;
-    margin-top: 5px;
-}
-
-.rail .brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 2px 5px 4px;
-}
-
-.rail .brand::before {
-    content: "C";
-    display: inline-grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 10px;
-    background: linear-gradient(135deg, var(--primary), var(--purple));
-    color: white;
-    font-weight: 900;
-}
-
-.rail .brand .word {
-    display: block;
-    color: var(--foreground);
-    font-size: 16px;
-    font-weight: 850;
-    letter-spacing: -0.02em;
+    padding: 0 8px 16px;
 }
 
 .rail nav {
     display: grid;
-    gap: 6px;
+    gap: 2px;
 }
 
-.rail nav .nav-eyebrow {
-    display: none;
+.rail nav .nav-group {
+    padding: 16px 10px 4px;
+    color: var(--text-4);
+    font-size: 12px;
 }
 
 .rail nav button {
-    height: 40px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    height: 36px;
+    display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     border: 0;
-    border-radius: 11px;
     background: transparent;
-    color: var(--muted-foreground);
-    padding: 0 13px;
+    color: var(--text-2);
+    padding: 0 10px;
     text-align: left;
-    font-size: 13px;
-    font-weight: 750;
+    font-weight: 400;
+}
+
+.rail nav button svg {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 auto;
+    color: var(--muted-foreground);
 }
 
 .rail nav button:hover {
-    background: var(--muted);
-    color: var(--foreground);
+    background: var(--line-soft);
 }
 
 .rail nav button.active {
-    background: #e9eaec;
-    color: #111827;
+    background: var(--rail-active);
+    box-shadow: 0 0 0 1px var(--border-soft);
+    color: var(--foreground);
+    font-weight: 500;
 }
 
-[data-theme="dark"] .rail nav button.active {
-    background: rgba(51, 65, 85, 0.86);
-    color: var(--foreground);
+.rail nav button.active svg {
+    color: var(--primary);
 }
 
 .rail nav button .count {
-    min-width: 22px;
-    border-radius: 999px;
-    background: var(--card-strong);
+    margin-left: auto;
     color: var(--muted-foreground);
-    padding: 2px 6px;
-    text-align: center;
-    font-size: 11px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.rail-foot {
+    margin-top: auto;
+    display: grid;
+    gap: 8px;
+    padding-top: 16px;
+}
+
+.rail-alert {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-color: transparent;
+    background: var(--warning-soft);
+    color: #92400e;
+    text-align: left;
+    font-size: 13px;
+}
+
+[data-theme="dark"] .rail-alert {
+    color: var(--warning);
+}
+
+.rail-alert:hover {
+    border-color: var(--warning);
+    background: var(--warning-soft);
+}
+
+.rail-account {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.rail-logout {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    font-weight: 400;
 }
 
 .conn-card {
     border: 1px solid var(--border);
-    border-radius: 18px;
+    border-radius: var(--radius-card);
     background: var(--card);
     box-shadow: var(--shadow-sm);
     padding: 14px;
@@ -254,7 +170,7 @@
 }
 
 .conn-card .head strong {
-    font-size: 13px;
+    font-size: 14px;
 }
 
 .conn-card .head .status {
@@ -266,8 +182,8 @@
     background: var(--success-soft);
     color: #047857;
     padding: 4px 8px;
-    font-size: 11px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 600;
 }
 
 [data-theme="dark"] .conn-card .head .status {
@@ -288,7 +204,7 @@
 
 .conn-card .actions button {
     padding: 7px 8px;
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .conn-card .actions .details-toggle,
@@ -306,10 +222,10 @@
     display: grid;
     gap: 5px 10px;
     grid-template-columns: 76px minmax(0, 1fr);
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--muted);
     padding: 10px;
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .conn-card .body .key {
@@ -319,13 +235,13 @@
 .conn-card .body .val {
     overflow-wrap: anywhere;
     color: var(--foreground);
-    font-weight: 700;
+    font-weight: 500;
 }
 
 .lis-summary {
     display: grid;
     gap: 8px;
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--muted);
     padding: 10px;
 }
@@ -340,12 +256,12 @@
 
 .lis-label {
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .lis-running.ok {
     color: #047857;
-    font-weight: 800;
+    font-weight: 600;
 }
 
 [data-theme="dark"] .lis-running.ok {
@@ -354,7 +270,7 @@
 
 .lis-errors.err {
     color: var(--danger);
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .conn-card.disconnected .form {
@@ -364,7 +280,7 @@
 
 .conn-card.disconnected .form input {
     width: 100%;
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .prefs-bar {
@@ -377,12 +293,10 @@
     display: flex;
 }
 
-.topbar-actions .prefs-bar-rail {
-    margin-top: 0;
-    border: 0;
-    border-radius: 0;
+.rail .pref-btn {
+    border-color: transparent;
     background: transparent;
-    padding: 0;
+    color: var(--muted-foreground);
 }
 
 .prefs-bar-login {
@@ -400,11 +314,11 @@
     justify-content: center;
     gap: 6px;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: var(--radius);
     background: var(--card-strong);
     color: var(--foreground);
     padding: 0 8px;
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .pref-btn .pref-text {
@@ -415,34 +329,33 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: var(--card);
     padding: 9px 10px;
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .footer-row button {
     color: var(--danger);
-    font-size: 12px;
-    font-weight: 850;
+    font-size: 13px;
+    font-weight: 600;
     padding: 4px 6px;
 }
 
 .work {
-    grid-column: 2;
-    grid-row: 2;
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    padding: 24px 34px;
+    gap: 20px;
+    padding: 26px 32px;
 }
 
 .inbox-work {
-    height: calc(100vh - 64px);
+    height: 100vh;
     overflow: hidden;
+    padding: 0;
 }
 
 .work-head {
@@ -466,8 +379,8 @@
     background: var(--card);
     color: var(--muted-foreground);
     padding: 3px 9px;
-    font-size: 11px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 500;
     line-height: 1.35;
     letter-spacing: 0;
     text-transform: none;
@@ -486,7 +399,7 @@
     height: 34px;
     max-width: min(360px, 42vw);
     color: var(--text-2);
-    font-size: 12px;
+    font-size: 13px;
 }
 
 /* 页面顶部筛选区：限制连接和邮箱下拉宽度，避免长邮箱地址挤压右侧操作按钮。 */

@@ -291,3 +291,27 @@ def test_removing_inbucket_mailbox_is_local_and_reappears_on_new_mail(repository
 
     repository.upsert_mailbox(mailbox)
     assert [item["email"] for item in repository.list_mailboxes()] == ["test1"]
+
+
+def test_mail_stats_count_all_mail_regardless_of_filters(test_client, monkeypatch, repository) -> None:
+    import app.api.mails as mails_api
+
+    for index in range(25):
+        repository.save_mail({"provider_mail_id": str(index), "mailbox_email": f"m{index}@b.c", "raw_json": "{}"})
+    repository.mark_mails_read(mailbox_email="m1@b.c")
+    monkeypatch.setattr(mails_api, "mail_service", MailService(repository, SimpleNamespace()))
+
+    assert test_client.get("/api/mails/stats").json() == {"total": 25, "unread": 24}
+
+
+def test_mailpit_filter_limits_bulk_operations(repository) -> None:
+    for connection_id in ("conn", "inbucket"):
+        repository.save_mail({
+            "provider_mail_id": connection_id, "mailbox_email": f"{connection_id}@b.c",
+            "connection_id": connection_id, "raw_json": "{}",
+        })
+
+    assert repository.list_mails(connection_id="inbucket")["total"] == 1
+    assert [mail["connection_id"] for mail in repository.list_mails_for_deletion("inbucket")] == ["inbucket"]
+    assert repository.mark_mails_read(connection_id="inbucket") == 1
+    assert repository.count_mails() == {"total": 2, "unread": 1}

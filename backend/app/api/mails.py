@@ -29,6 +29,13 @@ def normalize_filter_keyword(keyword: str | None) -> str | None:
     return normalized
 
 
+@router.get("/api/mails/stats")
+def mail_stats() -> dict[str, int]:
+    """返回全部邮件的总数与未读数，不受列表筛选影响。"""
+
+    return mail_service.stats()
+
+
 @router.get("/api/mails")
 def list_mails(
     connectionId: str | None = Query(default=None),

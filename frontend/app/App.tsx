@@ -1,5 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from "react";
-import {LogOut, Menu, X} from "lucide-react";
+import {
+    AtSign, Bell, House, Inbox, Link2, LogOut, Mail, Mailbox as MailboxIcon, Menu, Settings, Shield, TriangleAlert, X
+} from "lucide-react";
 import {
     type ClawAuthStatus,
     createEventSource,
@@ -12,10 +14,12 @@ import {
     fetchMail,
     fetchMailboxes,
     fetchMails,
+    fetchMailStats,
     getAdminPassword,
     type ListenerSnapshot,
     type Mailbox,
     type MailDetail,
+    type MailStats,
     type MailSummary,
     refreshConnection,
     setAdminPassword,
@@ -60,6 +64,7 @@ type ToastItem = {
 const VIEW_STORAGE_KEY = "claw.currentView";
 const LIVE_LISTENER_STATUSES = new Set(["running", "open"]);
 const MAIL_EVENT_DEBOUNCE_MS = 300;
+const ALL_MAILPIT_VALUE = "__mailpit";
 
 function readInitialView(): View {
     if (typeof localStorage === "undefined") return "dashboard";
@@ -97,6 +102,15 @@ function isNewInbucketMailbox(data: string, known: Mailbox[]): boolean {
     }
 }
 
+function Brand() {
+    return (
+        <div className="topbar-brand">
+            <span className="brand-mark"><Mail aria-hidden="true"/></span>
+            <span>ClawEmail</span>
+        </div>
+    );
+}
+
 export function App() {
     const {t} = usePrefs();
 
@@ -112,6 +126,10 @@ export function App() {
     const [selectedConnectionId, setSelectedConnectionId] = useState("");
     const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
     const [selectedMailbox, setSelectedMailbox] = useState("");
+    // 未选中具体邮箱时的来源筛选；空值表示全部来源。
+    const [mailSource, setMailSource] = useState<"" | typeof INBUCKET_CONNECTION_ID>("");
+    const [mailStats, setMailStats] = useState<MailStats>({total: 0, unread: 0});
+    const [connectionsLoaded, setConnectionsLoaded] = useState(false);
     const [mails, setMails] = useState<MailSummary[]>([]);
     const [mailTotalCount, setMailTotalCount] = useState(0);
     const [mailOffset, setMailOffset] = useState(0);
@@ -160,9 +178,18 @@ export function App() {
 
     // 旧版 Inbucket 留下的记录只有邮箱名、没有域名，不能作为 Duck 的转发目标。
     const forwardingMailboxes = useMemo(
-        () => activeMailboxes.filter((mailbox) => mailbox.email.includes("@")),
-        [activeMailboxes]
+        () => [...clawMailboxes, ...inbucketMailboxes].filter((mailbox) => mailbox.email.includes("@")),
+        [clawMailboxes, inbucketMailboxes]
     );
+
+    // 所属连接不在线或已删除的 Claw 邮箱可能无法继续收信，需要提示检查。
+    const offlineMailboxCount = useMemo(() => {
+        if (!connectionsLoaded) return 0;
+        const connectionIds = new Set(
+            activeConnections.filter((connection) => connection.connected).map((connection) => connection.id)
+        );
+        return clawMailboxes.filter((mailbox) => !connectionIds.has(mailbox.connection_id)).length;
+    }, [activeConnections, clawMailboxes, connectionsLoaded]);
 
     const visibleMailboxes = useMemo(() => (
         selectedConnection
@@ -180,12 +207,12 @@ export function App() {
     const listenerSummary = useMemo(() => {
         let running = 0;
         let errors = 0;
-        for (const item of visibleListeners) {
+        for (const item of listenerItems) {
             if (LIVE_LISTENER_STATUSES.has(item.status)) running++;
             if (item.status === "error" || item.error) errors++;
         }
-        return {running, total: visibleListeners.length, errors};
-    }, [visibleListeners]);
+        return {running, total: listenerItems.length, errors};
+    }, [listenerItems]);
 
     const preferences = usePreferences();
     const {showListenerReconnectNotice, inboxAutoRefresh, listenerStatusRefreshInterval} = preferences;
@@ -266,6 +293,7 @@ export function App() {
     async function loadConnections(): Promise<ClawAuthStatus[]> {
         const items = await fetchConnections();
         setConnections(items);
+        setConnectionsLoaded(true);
         setSelectedConnectionId((current) => {
             if (current && items.some((item) => item.id === current && item.status !== "disconnected")) return current;
             return "";
@@ -280,8 +308,12 @@ export function App() {
     }
 
     function mailConnectionFilter(mailbox = selectedMailbox): string | undefined {
-        if (!mailbox) return undefined;
+        if (!mailbox) return mailSource || undefined;
         return activeMailboxes.find((item) => item.email === mailbox)?.connection_id ?? undefined;
+    }
+
+    async function loadMailStats() {
+        setMailStats(await fetchMailStats());
     }
 
     async function loadMails(mailbox = selectedMailbox, sync = false, connectionId = mailConnectionFilter(mailbox)) {
@@ -294,6 +326,7 @@ export function App() {
             connectionId ?? undefined,
             mailKeyword.trim() || undefined
         );
+        loadMailStats().catch(reportError);
         // 期间已有更新的列表请求时丢弃本次结果，避免旧页码或旧关键字覆盖当前列表。
         const superseded = requestSeq !== mailRequestSeqRef.current;
         if (!superseded) {
@@ -331,12 +364,13 @@ export function App() {
         setMails((items) => items.map((mail) => (
             mail.id === detail.id ? {...mail, read_at: detail.read_at} : mail
         )));
+        loadMailStats().catch(reportError);
     }
 
     // 供长连接和定时回调读取最新状态，避免闭包停留在旧页码或旧关键字。
-    const latestRef = useRef({loadMails, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t});
+    const latestRef = useRef({loadMails, loadMailStats, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t});
     useEffect(() => {
-        latestRef.current = {loadMails, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t};
+        latestRef.current = {loadMails, loadMailStats, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t};
     });
 
     async function loadListeners() {
@@ -378,15 +412,17 @@ export function App() {
         if (!password) return;
         const events = createEventSource();
         let timer: number | undefined;
+        let hasNewMailbox = false;
         events.addEventListener("mail", (event) => {
-            const {activeMailboxes: known, loadMailboxes: reload, reportError: report} = latestRef.current;
-            if (isNewInbucketMailbox(event.data, known)) reload().catch(report);
-            if (!latestRef.current.inboxAutoRefresh) return;
+            hasNewMailbox ||= isNewInbucketMailbox(event.data, latestRef.current.activeMailboxes);
             // 批量同步会连续推送事件，合并为一次刷新。
             window.clearTimeout(timer);
             timer = window.setTimeout(() => {
                 const latest = latestRef.current;
-                latest.loadMails().catch(latest.reportError);
+                if (hasNewMailbox) latest.loadMailboxes().catch(latest.reportError);
+                hasNewMailbox = false;
+                // 关闭自动刷新时只更新统计，不改动正在查看的列表。
+                (latest.inboxAutoRefresh ? latest.loadMails() : latest.loadMailStats()).catch(latest.reportError);
             }, MAIL_EVENT_DEBOUNCE_MS);
         });
         events.onerror = () => {
@@ -420,12 +456,12 @@ export function App() {
     useEffect(() => {
         if (!password) return;
         loadMails(selectedMailbox, false, mailConnectionFilter(selectedMailbox)).catch(reportError);
-    }, [password, selectedMailbox, mailOffset, mailPageSize, mailKeyword]);
+    }, [password, selectedMailbox, mailSource, mailOffset, mailPageSize, mailKeyword]);
 
     useEffect(() => {
         setMailOffset(0);
         setSelectedMail(null);
-    }, [selectedMailbox, selectedConnection?.id]);
+    }, [selectedMailbox, mailSource, selectedConnection?.id]);
 
     async function handleCreateMailbox() {
         try {
@@ -459,21 +495,36 @@ export function App() {
     }
 
     function handleSelectInboxMailbox(value: string) {
-        if (value === ALL_SELECT_VALUE) {
+        if (value === ALL_SELECT_VALUE || value === ALL_MAILPIT_VALUE) {
+            setMailSource(value === ALL_MAILPIT_VALUE ? INBUCKET_CONNECTION_ID : "");
             setSelectedMailbox("");
             return;
         }
         const mailbox = activeMailboxes.find((item) => item.email === value);
-        if (mailbox?.connection_id) {
-            setSelectedConnectionId(isInbucketMailbox(mailbox) ? "" : mailbox.connection_id);
-        }
-        setSelectedMailbox(value);
+        if (mailbox) selectMailbox(mailbox);
+    }
+
+    function selectMailbox(mailbox: Mailbox) {
+        setMailSource("");
+        setSelectedConnectionId(isInbucketMailbox(mailbox) ? "" : mailbox.connection_id ?? "");
+        setSelectedMailbox(mailbox.email);
     }
 
     function handleOpenMailbox(mailbox: Mailbox) {
-        setSelectedConnectionId(isInbucketMailbox(mailbox) ? "" : mailbox.connection_id ?? "");
-        setSelectedMailbox(mailbox.email);
+        selectMailbox(mailbox);
+        // 从邮箱页打开时应看到该邮箱的全部邮件，不沿用之前的搜索词。
+        setMailKeyword("");
         setView("inbox");
+    }
+
+    /** 从仪表盘进入收件页：清除已有筛选，确保看到全部邮件。 */
+    function handleOpenInbox(mailId?: number) {
+        setMailSource("");
+        setSelectedMailbox("");
+        setMailKeyword("");
+        setMailOffset(0);
+        setView("inbox");
+        if (mailId !== undefined) loadMail(mailId).catch(reportError);
     }
 
     async function handleRefreshConnection(connectionId = selectedConnection?.id) {
@@ -575,6 +626,9 @@ export function App() {
         setLoginInput("");
         setLoginError("");
         setConnections([]);
+        setConnectionsLoaded(false);
+        setMailSource("");
+        setMailStats({total: 0, unread: 0});
         duck.reset();
         setSelectedConnectionId("");
         setListenerItems([]);
@@ -601,39 +655,49 @@ export function App() {
         );
     }
 
-    const mailTotal = mails.length;
-    const readCount = mails.filter((mail) => mail.read_at).length;
-    const unreadCount = mailTotal - readCount;
+    const {total: mailTotal, unread: unreadCount} = mailStats;
+    const issueCount = listenerSummary.errors + offlineMailboxCount;
     const onlineConnections = activeConnections.filter((connection) => connection.connected).length;
     const duckAddressCount = duck.duckAddressGlobalCount;
     const inbucketSelected = inbucketMailboxes.some((mailbox) => mailbox.email === selectedMailbox);
 
+    const mailboxSelect = (
+        <Select
+            value={selectedMailbox || (mailSource ? ALL_MAILPIT_VALUE : ALL_SELECT_VALUE)}
+            onValueChange={handleSelectInboxMailbox}
+        >
+            <SelectTrigger className="mailbox-select">
+                <SelectValue placeholder="全部邮箱"/>
+            </SelectTrigger>
+            <SelectContent>
+                <SelectItem value={ALL_SELECT_VALUE}>全部邮箱</SelectItem>
+                <SelectItem value={ALL_MAILPIT_VALUE}>全部 Mailpit 邮箱</SelectItem>
+                {/* Mailpit 每个收件地址都是一个邮箱，数量不限，只列出当前打开的那个。 */}
+                {inbucketSelected && (
+                    <SelectItem value={selectedMailbox}>Mailpit · {selectedMailbox}</SelectItem>
+                )}
+                {clawMailboxes.map((mailbox) => (
+                    <SelectItem key={mailbox.id} value={mailbox.email}>
+                        Claw · {mailbox.email}
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
+    );
+
     return (
         <main className="app-shell resource-shell">
             <header className="app-topbar">
-                <div className="topbar-brand">
-                    <button
-                        type="button"
-                        className="mobile-menu-btn"
-                        onClick={() => setMobileNavOpen(true)}
-                        aria-label="打开菜单"
-                        aria-expanded={mobileNavOpen}
-                    >
-                        <Menu aria-hidden="true"/>
-                    </button>
-                    <span className="brand-mark">C</span>
-                    <span>ClawEmail</span>
-                </div>
-                <div className="topbar-actions">
-                    <div className="account-pill">
-                        <span>{t("rail.admin")}</span>
-                    </div>
-                    <PrefsBar variant="rail"/>
-                    <button className="top-icon danger" title={t("rail.logout")} aria-label={t("rail.logout")}
-                            onClick={handleLogout}>
-                        <LogOut aria-hidden="true"/>
-                    </button>
-                </div>
+                <button
+                    type="button"
+                    className="ghost icon-btn"
+                    onClick={() => setMobileNavOpen(true)}
+                    aria-label="打开菜单"
+                    aria-expanded={mobileNavOpen}
+                >
+                    <Menu size={18} aria-hidden="true"/>
+                </button>
+                <Brand/>
             </header>
 
             <div className="toast-stack" aria-live="polite" aria-atomic="false">
@@ -660,133 +724,134 @@ export function App() {
             />
 
             <aside className={`rail resource-rail ${mobileNavOpen ? "open" : ""}`}>
-                <div className="mobile-rail-head">
-                    <span>菜单</span>
+                <div className="rail-head">
+                    <Brand/>
                     <button
                         type="button"
-                        className="ghost icon-btn"
+                        className="ghost icon-btn rail-close"
                         onClick={() => setMobileNavOpen(false)}
                         aria-label="关闭菜单"
                     >
-                        <X aria-hidden="true"/>
+                        <X size={18} aria-hidden="true"/>
                     </button>
                 </div>
                 <nav>
                     <button className={view === "dashboard" ? "active" : ""} onClick={() => switchView("dashboard")}>
+                        <House aria-hidden="true"/>
                         <span>仪表盘</span>
                     </button>
                     <button className={view === "inbox" ? "active" : ""} onClick={() => switchView("inbox")}>
-                        <span>收件管理</span>
-                        <span className="count">{unreadCount}</span>
+                        <Inbox aria-hidden="true"/>
+                        <span>收件</span>
+                        {unreadCount > 0 && <span className="count" title="未读邮件">{unreadCount}</span>}
                     </button>
-                    <button className={view === "connections" ? "active" : ""} onClick={() => switchView("connections")}>
-                        <span>连接管理</span>
-                        <span className="count">{activeConnections.length}</span>
-                    </button>
+                    <span className="nav-group">邮箱</span>
                     <button className={view === "mailboxes" ? "active" : ""} onClick={() => switchView("mailboxes")}>
-                        <span>Claw 邮箱</span>
+                        <AtSign aria-hidden="true"/>
+                        <span>Claw</span>
                         <span className="count">{clawMailboxes.length}</span>
                     </button>
                     <button className={view === "inbucket" ? "active" : ""} onClick={() => switchView("inbucket")}>
-                        <span>Mailpit 邮箱</span>
+                        <MailboxIcon aria-hidden="true"/>
+                        <span>Mailpit</span>
                         <span className="count">{inbucketMailboxes.length}</span>
                     </button>
                     <button className={view === "duck" ? "active" : ""} onClick={() => switchView("duck")}>
-                        <span>Duck 邮箱</span>
+                        <Shield aria-hidden="true"/>
+                        <span>Duck</span>
                         <span className="count">{duckAddressCount}</span>
                     </button>
-                    <button className={view === "notifications" ? "active" : ""}
-                            onClick={() => switchView("notifications")}>
-                        <span>消息通知</span>
+                    <span className="nav-group">管理</span>
+                    <button className={view === "connections" ? "active" : ""} onClick={() => switchView("connections")}>
+                        <Link2 aria-hidden="true"/>
+                        <span>连接</span>
+                    </button>
+                    <button className={view === "notifications" ? "active" : ""} onClick={() => switchView("notifications")}>
+                        <Bell aria-hidden="true"/>
+                        <span>通知</span>
                     </button>
                     <button className={view === "settings" ? "active" : ""} onClick={() => switchView("settings")}>
-                        <span>系统设置</span>
+                        <Settings aria-hidden="true"/>
+                        <span>设置</span>
                     </button>
                 </nav>
 
-                <div className="sidebar-status">
-                    <strong>全局状态</strong>
-                    <div className="health-row">
-                        <span>连接在线</span><span>{onlineConnections} / {activeConnections.length}</span></div>
-                    <div className="health-row">
-                        <span>监听通道</span><span>{listenerSummary.running} / {listenerSummary.total}</span></div>
-                    <div className="health-row"><span>Duck 邮箱</span><span>{duckAddressCount}</span></div>
-                    <div className="health-row"><span>待处理异常</span><span>{listenerSummary.errors}</span></div>
-                    <div className="health-row"><span>邮件总共</span><span>{mailTotal}</span></div>
-                    <div className="health-row"><span>已读/未读</span><span>{readCount} / {unreadCount}</span></div>
+                <div className="rail-foot">
+                    {issueCount > 0 && (
+                        <button type="button" className="rail-alert" onClick={() => switchView("connections")}>
+                            <TriangleAlert size={16} aria-hidden="true"/>
+                            <span>
+                                {listenerSummary.errors === 0
+                                    ? `${offlineMailboxCount} 个邮箱离线`
+                                    : `${issueCount} 项异常待处理`}
+                            </span>
+                        </button>
+                    )}
+                    <div className="rail-account">
+                        <button type="button" className="rail-logout" onClick={handleLogout}>
+                            <LogOut size={16} aria-hidden="true"/>
+                            <span>{t("rail.logout")}</span>
+                        </button>
+                        <PrefsBar variant="rail"/>
+                    </div>
                 </div>
             </aside>
 
             <section className={`work resource-work ${view === "inbox" ? "inbox-work" : ""}`}>
-                <header className="work-head">
-                    <div className="meta">
-                        <h1 className="h-display">{titleForView(view)}</h1>
-                    </div>
-                    <div className="actions">
-                        {view === "mailboxes" && (
-                            <Select
-                                value={selectedConnectionId || ALL_SELECT_VALUE}
-                                onValueChange={(value) => setSelectedConnectionId(value === ALL_SELECT_VALUE ? "" : value)}
-                            >
-                                <SelectTrigger className="toolbar-select">
-                                    <SelectValue placeholder="全部连接"/>
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value={ALL_SELECT_VALUE}>全部连接</SelectItem>
-                                    {activeConnections.flatMap((connection) => {
-                                        if (!connection.id) return [];
-                                        return (
-                                            <SelectItem key={connection.id} value={connection.id}>
-                                                {connection.label ?? connection.userEmail ?? connection.workspaceName ?? connection.id}
-                                            </SelectItem>
-                                        );
-                                    })}
-                                </SelectContent>
-                            </Select>
-                        )}
-                        {view === "inbox" && (
-                            <Select
-                                value={selectedMailbox || ALL_SELECT_VALUE}
-                                onValueChange={handleSelectInboxMailbox}
-                            >
-                                <SelectTrigger className="toolbar-select mailbox-select">
-                                    <SelectValue placeholder="全部邮箱"/>
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value={ALL_SELECT_VALUE}>全部邮箱</SelectItem>
-                                    {activeMailboxes.map((mailbox) => (
-                                        <SelectItem key={mailbox.id} value={mailbox.email}>
-                                            {isInbucketMailbox(mailbox) ? "Mailpit" : "Claw"} · {mailbox.email}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        )}
-                        {view === "inbox" && (
-                            <button
-                                className="primary"
-                                onClick={() => setComposeOpen(true)}
-                                disabled={!selectedMailbox || inbucketSelected}
-                                title={inbucketSelected ? "Mailpit 邮箱只能收信" : undefined}
-                            >
-                                写信
-                            </button>
-                        )}
-                        {view === "mailboxes" && (
-                            <button
-                                className={`sync-btn ${mailboxSyncBusy ? "syncing" : ""}`}
-                                onClick={handleSyncMailboxes}
-                                disabled={mailboxSyncBusy || ( selectedConnectionId ? !selectedConnection?.hasDashboardCookie : activeConnections.length === 0 )}
-                                title={t("toolbar.syncHint")}
-                                aria-busy={mailboxSyncBusy}
-                            >
-                                <span className="sync-icon" aria-hidden="true">↻</span>
-                                <span>{mailboxSyncBusy ? t("toolbar.syncing") : t("toolbar.sync")}</span>
-                            </button>
-                        )}
-                        {view === "duck" && <DuckToolbar duck={duck}/>}
-                    </div>
-                </header>
+                {view === "inbox" ? <h1 className="sr-only">{titleForView(view)}</h1> : (
+                    <header className="work-head">
+                        <div className="meta">
+                            <h1 className="h-display">{titleForView(view)}</h1>
+                        </div>
+                        <div className="actions">
+                            {view === "dashboard" && (
+                                <button
+                                    className={`sync-btn ${mailRefreshBusy ? "syncing" : ""}`}
+                                    onClick={handleRefreshMails}
+                                    disabled={mailRefreshBusy}
+                                    aria-busy={mailRefreshBusy}
+                                >
+                                    <span className="sync-icon" aria-hidden="true">↻</span>
+                                    <span>{mailRefreshBusy ? "刷新中" : "刷新"}</span>
+                                </button>
+                            )}
+                            {view === "mailboxes" && (
+                                <Select
+                                    value={selectedConnectionId || ALL_SELECT_VALUE}
+                                    onValueChange={(value) => setSelectedConnectionId(value === ALL_SELECT_VALUE ? "" : value)}
+                                >
+                                    <SelectTrigger className="toolbar-select">
+                                        <SelectValue placeholder="全部连接"/>
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value={ALL_SELECT_VALUE}>全部连接</SelectItem>
+                                        {activeConnections.flatMap((connection) => {
+                                            if (!connection.id) return [];
+                                            return (
+                                                <SelectItem key={connection.id} value={connection.id}>
+                                                    {connection.label ?? connection.userEmail ?? connection.workspaceName ?? connection.id}
+                                                </SelectItem>
+                                            );
+                                        })}
+                                    </SelectContent>
+                                </Select>
+                            )}
+                            {view === "mailboxes" && (
+                                <button
+                                    className={`sync-btn ${mailboxSyncBusy ? "syncing" : ""}`}
+                                    onClick={handleSyncMailboxes}
+                                    disabled={mailboxSyncBusy || ( selectedConnectionId ? !selectedConnection?.hasDashboardCookie : activeConnections.length === 0 )}
+                                    title={t("toolbar.syncHint")}
+                                    aria-busy={mailboxSyncBusy}
+                                >
+                                    <span className="sync-icon" aria-hidden="true">↻</span>
+                                    <span>{mailboxSyncBusy ? t("toolbar.syncing") : t("toolbar.sync")}</span>
+                                </button>
+                            )}
+                            {view === "duck" && <DuckToolbar duck={duck}/>}
+                        </div>
+                    </header>
+                )}
 
                 {view === "dashboard" && (
                     <DashboardView
@@ -796,13 +861,12 @@ export function App() {
                         inbucketMailboxCount={inbucketMailboxes.length}
                         duckAddressCount={duckAddressCount}
                         mailTotal={mailTotal}
-                        readCount={readCount}
                         unreadCount={unreadCount}
                         listenerSummary={listenerSummary}
-                        selectedMailbox={selectedMailbox}
-                        refreshing={mailRefreshBusy}
-                        onRefresh={handleRefreshMails}
+                        offlineMailboxCount={offlineMailboxCount}
                         onNavigate={setView}
+                        onOpenInbox={handleOpenInbox}
+                        onError={reportError}
                     />
                 )}
 
@@ -835,6 +899,7 @@ export function App() {
                     <InbucketView
                         mailboxes={inbucketMailboxes}
                         configured={Boolean(settings.inbucketBaseUrlInput)}
+                        onRefresh={() => loadMailboxes().catch(reportError)}
                         onOpen={handleOpenMailbox}
                         onRemove={handleDeleteMailbox}
                         onOpenSettings={() => setView("settings")}
@@ -846,6 +911,11 @@ export function App() {
                 {view === "inbox" && (
                     <InboxView
                         selectedMailbox={selectedMailbox}
+                        connectionId={mailConnectionFilter()}
+                        mailboxSelect={mailboxSelect}
+                        onCompose={() => setComposeOpen(true)}
+                        composeHint={inbucketSelected ? "Mailpit 邮箱只能收信" : selectedMailbox ? "" : "先选择一个 Claw 邮箱才能写信"}
+                        scopeLabel={selectedMailbox || (mailSource ? "全部 Mailpit 邮箱" : "全部邮箱")}
                         mails={mails}
                         total={mailTotalCount}
                         offset={mailOffset}
@@ -887,6 +957,7 @@ export function App() {
                         onDeleted={(id, msg) => {
                             setMails((items) => items.filter((mail) => mail.id !== id));
                             setMailTotalCount((count) => Math.max(0, count - 1));
+                            loadMailStats().catch(reportError);
                             setSelectedMail(null);
                             showStatus(msg);
                         }}

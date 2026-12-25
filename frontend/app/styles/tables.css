@@ -5,7 +5,7 @@
     align-items: center;
     gap: 10px;
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     background: var(--card);
     box-shadow: var(--shadow-sm);
     padding: 14px;
@@ -19,7 +19,7 @@
 .duck-generate p {
     margin: 4px 0 0;
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .duck-note-line {
@@ -28,12 +28,12 @@
     justify-content: space-between;
     gap: 12px;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: var(--card);
     color: var(--muted-foreground);
     padding: 10px 12px;
-    font-size: 12px;
-    font-weight: 750;
+    font-size: 13px;
+    font-weight: 500;
 }
 
 .duck-note-line label {
@@ -48,10 +48,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--card-strong) 72%, transparent);
-    padding: 8px 10px;
 }
 
 .table-pager-filters,
@@ -74,8 +70,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    border: 1px dashed var(--border);
-    border-radius: 999px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
     background: var(--card-strong);
     color: var(--muted-foreground);
     padding: 0 4px 0 11px;
@@ -96,8 +92,8 @@
     background: transparent;
     box-shadow: none;
     padding: 0;
-    font-size: 12px;
-    font-weight: 750;
+    font-size: 13px;
+    font-weight: 500;
 }
 
 .pager-search input:focus {
@@ -127,8 +123,8 @@
 
 .pager-total {
     color: var(--muted-foreground);
-    font-size: 12px;
-    font-weight: 750;
+    font-size: 13px;
+    font-weight: 500;
     white-space: nowrap;
 }
 
@@ -137,8 +133,8 @@
     display: inline-flex;
     align-items: center;
     overflow: hidden;
-    border: 1px dashed var(--border);
-    border-radius: 999px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
     background: var(--card-strong);
 }
 
@@ -149,7 +145,7 @@
     display: inline-grid;
     place-items: center;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--muted-foreground);
     padding: 0;
@@ -164,24 +160,24 @@
 .pager-page {
     min-width: 38px;
     color: var(--text-2);
-    font-size: 11px;
-    font-weight: 850;
+    font-size: 12px;
+    font-weight: 600;
     text-align: center;
     white-space: nowrap;
 }
 
 .pager-size-select {
-    min-width: 86px;
-    width: 86px;
+    min-width: 96px;
+    width: 96px;
     height: 30px;
-    border-style: dashed;
-    border-radius: 999px;
+    border-style: solid;
+    border-radius: var(--radius);
     box-shadow: none;
     padding: 0 9px 0 11px;
 }
 
 .pager-refresh {
-    border: 1px dashed var(--border);
+    border: 1px solid var(--border);
     background: var(--card-strong);
 }
 
@@ -189,23 +185,10 @@
     animation: spin 760ms linear infinite;
 }
 
-.inbox-pager {
-    border-width: 0 0 1px;
-    border-radius: 0;
-    background: transparent;
-    padding: 8px 12px;
-}
-
-.inbox-pager .pager-search {
-    min-width: 0;
-    max-width: none;
-    flex: 1 1 180px;
-}
-
 .duck-table {
     overflow-x: auto;
     border: 1px solid var(--border);
-    border-radius: 22px;
+    border-radius: var(--radius-card);
     background: var(--card);
     box-shadow: var(--shadow-sm);
 }
@@ -225,10 +208,10 @@
 }
 
 .duck-row.head {
-    background: rgba(248, 250, 252, 0.74);
+    background: var(--muted);
     color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 850;
+    font-size: 12px;
+    font-weight: 600;
 }
 
 [data-theme="dark"] .duck-row.head {
@@ -241,11 +224,10 @@
     align-items: center;
     gap: 10px;
     border: 1px solid var(--border);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--card);
     box-shadow: var(--shadow-sm);
     padding: 14px;
-    backdrop-filter: blur(8px);
 }
 
 .create-bar .composer {
@@ -253,12 +235,12 @@
     align-items: center;
     gap: 0;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--card-strong);
     padding: 4px 10px;
     min-width: 0;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .create-bar .composer span {
@@ -278,16 +260,15 @@
 
 .create-bar .hint {
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .mb-table {
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: 22px;
+    border-radius: var(--radius-card);
     background: var(--card);
     box-shadow: var(--shadow-sm);
-    backdrop-filter: blur(8px);
 }
 
 .mb-row {
@@ -310,10 +291,10 @@
 }
 
 .mb-row.head {
-    background: rgba(248, 250, 252, 0.74);
+    background: var(--muted);
     color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 850;
+    font-size: 12px;
+    font-weight: 600;
 }
 
 [data-theme="dark"] .mb-row.head {
@@ -330,8 +311,8 @@
     overflow: hidden;
     color: var(--foreground);
     font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 800;
+    font-size: 13px;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -357,7 +338,7 @@
 }
 
 .email-copy-button:focus-visible {
-    border-radius: 8px;
+    border-radius: var(--radius);
     outline: 2px solid var(--primary);
     outline-offset: 3px;
 }
@@ -365,7 +346,7 @@
 .email-cell .pref,
 .time-cell {
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .password-cell {
@@ -379,8 +360,8 @@
     overflow: hidden;
     color: var(--foreground);
     font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 800;
+    font-size: 13px;
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -405,7 +386,7 @@
 }
 
 .password-copy-button:focus-visible {
-    border-radius: 8px;
+    border-radius: var(--radius);
     outline: 2px solid var(--primary);
     outline-offset: 3px;
 }
@@ -425,7 +406,7 @@
 .ops button {
     flex: 0 0 auto;
     padding: 6px 10px;
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .ops button.icon-btn {
@@ -452,8 +433,8 @@
 }
 
 .empty-state {
-    border: 1px dashed var(--border);
-    border-radius: 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
     background: var(--card);
     color: var(--muted-foreground);
     padding: 36px 24px;
@@ -465,6 +446,6 @@
     margin-bottom: 6px;
     color: var(--foreground);
     font-size: 20px;
-    font-weight: 850;
-    letter-spacing: -0.03em;
+    font-weight: 600;
+    letter-spacing: 0;
 }

@@ -8,96 +8,124 @@
 .list-pane,
 .detail-pane {
     min-width: 0;
+    min-height: 0;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: 22px;
-    background: var(--card);
-    box-shadow: var(--shadow-sm);
-    backdrop-filter: blur(8px);
     display: flex;
     flex-direction: column;
 }
 
+.list-pane {
+    border-right: 1px solid var(--border-soft);
+}
+
 .pane-head {
-    min-height: 48px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    border-bottom: 1px solid var(--border-soft);
-    padding: 0 14px;
-}
-
-.pane-head .label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    letter-spacing: 0;
-    text-transform: none;
-}
-
-.mail-group + .mail-group {
-    border-top: 1px solid var(--border-soft);
-}
-
-.mail-group-toggle {
-    width: 100%;
-    min-height: 40px;
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-    align-items: center;
     gap: 8px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    padding: 0 14px;
-    text-align: left;
+    padding: 14px 14px 10px;
 }
 
-.mail-group-toggle:hover {
+.pane-head .mailbox-select {
+    min-width: 0;
+    flex: 0 1 auto;
+    border-color: transparent;
+    background: transparent;
+    color: var(--foreground);
+    padding: 0 8px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.pane-head .mailbox-select:hover {
     background: var(--muted);
 }
 
-.mail-group-chevron {
-    color: var(--text-3);
-    transition: transform 140ms ease;
-}
-
-.mail-group-chevron.collapsed {
-    transform: rotate(-90deg);
-}
-
-.mail-group-address {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text-2);
-    font-size: 12px;
-    font-weight: 650;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.mail-group-count {
-    color: var(--text-3);
-    font-size: 11px;
-    white-space: nowrap;
-}
-
 .inbox-actions {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
+    gap: 2px;
 }
 
-.inbox-action-buttons {
-    display: inline-flex;
+.inbox-actions .is-loading svg {
+    animation: spin 760ms linear infinite;
+}
+
+.list-pane .pager-search {
+    min-width: 0;
+    max-width: none;
+    height: 34px;
+    flex: 0 0 auto;
+    margin: 0 14px 12px;
+    border-color: transparent;
+    background: var(--muted);
+}
+
+.list-pane .pager-search:focus-within {
+    border-color: var(--primary);
+    background: var(--card-strong);
+}
+
+.list-pane .table-pager-controls {
+    justify-content: space-between;
+    border-top: 1px solid var(--border-soft);
+    padding: 8px 14px;
+}
+
+.list-pane .empty-state {
+    margin: 16px;
+    border: 0;
+}
+
+/* 更多操作菜单 */
+.more-menu {
+    position: relative;
+}
+
+.more-menu-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 30;
+    min-width: 168px;
+    display: grid;
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--card-strong);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+    padding: 5px;
+}
+
+[data-theme="dark"] .more-menu-list {
+    background: #172136;
+}
+
+.more-menu-list button {
+    display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 9px;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+.more-menu-list button:hover:not(:disabled) {
+    background: var(--muted);
+}
+
+.more-menu-list button.danger:hover:not(:disabled) {
+    background: var(--danger-soft);
 }
 
 .scroll {
     min-height: 0;
+    flex: 1;
+    border-top: 1px solid var(--border-soft);
     overflow: auto;
 }
 
@@ -105,99 +133,81 @@
     width: 100%;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    gap: 5px 10px;
+    gap: 2px 10px;
     border: 0;
     border-bottom: 1px solid var(--border-soft);
     border-radius: 0;
     background: transparent;
-    padding: 13px 14px;
+    padding: 11px 16px 11px 28px;
     text-align: left;
     position: relative;
+    font-weight: 400;
 }
 
-.mail-row.unread {
-    background: color-mix(in srgb, var(--primary-soft) 48%, transparent);
+.mail-row.unread::before {
+    content: "";
+    position: absolute;
+    top: 18px;
+    left: 12px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--primary);
 }
 
 .mail-row:hover {
     background: var(--muted);
 }
 
+.mail-row:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+}
+
 .mail-row.selected {
     background: var(--primary-soft);
 }
 
-.mail-row .subj {
+.mail-row .from,
+.mail-row .subj,
+.mail-row .to {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--foreground);
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    gap: 7px;
 }
 
-.mail-row.unread .subj {
-    font-weight: 850;
-}
-
-.mail-row.read .subj {
-    font-weight: 650;
-    color: var(--muted-foreground);
-}
-
-.read-badge {
-    flex: 0 0 auto;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 1px 6px;
-    font-size: 10px;
-    font-weight: 850;
-    line-height: 1.5;
-}
-
-.read-badge.unread {
-    border-color: var(--primary);
-    background: var(--primary);
-    color: var(--primary-foreground);
-}
-
-.read-badge.read {
-    background: var(--muted);
-    color: var(--muted-foreground);
-}
-
-.mail-row .time {
-    color: var(--muted-foreground);
-    font-size: 11px;
-}
-
-.mail-row .meta {
+.mail-row .subj,
+.mail-row .to {
     grid-column: 1 / -1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+}
+
+.mail-row.unread .from,
+.mail-row.unread .subj {
+    font-weight: 600;
+}
+
+.mail-row .time,
+.mail-row .to {
     color: var(--muted-foreground);
     font-size: 12px;
 }
 
-.mail-row .from {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.mail-row .time {
+    align-self: center;
 }
 
-.mail-row .att {
-    color: var(--primary);
+.mail-row .subj svg {
+    display: inline;
+    margin-left: 6px;
+    color: var(--muted-foreground);
+    vertical-align: -2px;
 }
 
 .list-resizer {
-    width: 18px;
+    width: 8px;
+    margin-left: -4px;
+    z-index: 2;
     cursor: col-resize;
     position: relative;
     touch-action: none;
@@ -239,110 +249,117 @@
 .detail-empty {
     flex: 1;
     display: grid;
-    place-items: center;
+    place-content: center;
+    justify-items: center;
+    gap: 6px;
     color: var(--muted-foreground);
     padding: 40px;
     text-align: center;
-    font-size: 20px;
-    font-weight: 850;
+}
+
+.detail-empty svg {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 6px;
+    color: var(--text-4);
+    stroke-width: 1.4;
 }
 
 .detail-empty small {
-    display: block;
-    margin-top: 8px;
     color: var(--text-4);
-    font-size: 12px;
-    font-weight: 650;
+    font-size: 13px;
 }
 
 .detail-head {
     border-bottom: 1px solid var(--border-soft);
-    padding: 18px 20px;
+    margin: 0 28px;
+    padding: 22px 0 18px;
 }
 
-.detail-head .crumbs {
+.detail-title {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.detail-title h2 {
+    margin: 0;
+    font-size: 20px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.detail-title button:hover {
+    color: var(--danger);
+}
+
+.detail-sender {
     display: flex;
     align-items: center;
-    gap: 8px;
-    color: var(--muted-foreground);
-    font-size: 11px;
-    margin-bottom: 8px;
+    gap: 12px;
+    margin-top: 16px;
 }
 
-.detail-delete {
-    margin-left: auto;
-    padding: 6px 10px;
-    font-size: 12px;
-}
-
-.detail-head h2 {
-    margin: 0 0 12px;
-    color: var(--foreground);
-    font-size: 20px;
-    line-height: 1.25;
-    letter-spacing: -0.03em;
-}
-
-.detail-head dl {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
-    gap: 6px 12px;
-    margin: 0;
-    color: var(--muted-foreground);
-    font-size: 12px;
-}
-
-.detail-head dt {
-    color: var(--muted-foreground);
-}
-
-.detail-head dd {
-    margin: 0;
+.detail-sender > div {
+    min-width: 0;
     overflow-wrap: anywhere;
-    color: var(--foreground);
-    font-weight: 700;
+}
+
+.detail-sender small {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 13px;
+}
+
+.avatar {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 15px;
+    font-weight: 600;
 }
 
 .detail-body {
     min-height: 0;
     flex: 1;
     overflow: auto;
-    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 28px;
 }
 
-.detail-body .frame {
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    background: white;
-}
-
+/* 邮件 HTML 自带浅色排版，深色模式下也保持白底。 */
 .detail-body iframe {
     width: 100%;
     min-height: 420px;
+    flex: 1;
     border: 0;
+    border-radius: var(--radius);
     background: white;
+    color-scheme: light;
 }
 
 .detail-body pre {
     margin: 0;
-    border: 1px solid var(--border);
-    border-radius: 18px;
-    background: var(--muted);
-    color: var(--foreground);
-    padding: 18px;
+    max-width: 78ch;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.7;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.75;
 }
 
 .attachments {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 0 20px 12px;
+    padding: 0 28px 14px;
 }
 
 .attachments .label {
@@ -353,19 +370,27 @@
 .attachments a {
     width: fit-content;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--muted);
     color: var(--foreground);
     padding: 7px 10px;
-    font-size: 12px;
-    font-weight: 750;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.reply-note {
+    margin: 0;
+    border-top: 1px solid var(--border-soft);
+    color: var(--text-4);
+    padding: 12px 28px;
+    font-size: 13px;
 }
 
 .reply-box {
     display: grid;
     gap: 10px;
     border-top: 1px solid var(--border-soft);
-    padding: 14px 20px 18px;
+    padding: 14px 28px 18px;
 }
 
 .reply-box .head,
@@ -381,7 +406,7 @@
     gap: 12px;
     flex-wrap: wrap;
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .reply-box label {
@@ -392,5 +417,5 @@
 
 .reply-box textarea {
     background: var(--card-strong);
-    font-size: 12px;
+    font-size: 13px;
 }

@@ -4,7 +4,7 @@
     display: grid;
     gap: 0;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: var(--card-strong);
     box-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
     animation: confirm-in 120ms ease-out;
@@ -15,7 +15,7 @@
     display: grid;
     gap: 0;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: var(--card-strong);
     box-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
     animation: confirm-in 120ms ease-out;
@@ -37,7 +37,7 @@
 .confirm-copy p {
     margin: 0;
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.55;
 }
 
@@ -46,13 +46,13 @@
     display: grid;
     gap: 2px;
     margin: 14px 20px 0;
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--muted);
     padding: 10px 11px;
 }
 
 .confirm-mail strong {
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.35;
 }
 
@@ -81,8 +81,8 @@
     display: grid;
     gap: 6px;
     color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 850;
+    font-size: 12px;
+    font-weight: 600;
 }
 
 .credential-form input,
@@ -90,8 +90,8 @@
     width: 100%;
     color: var(--foreground);
     font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 500;
 }
 
 .credential-form .credential-select-trigger {
@@ -118,13 +118,14 @@
     padding: 0 12px;
 }
 
+/* 弹窗用 transform 居中，动画只能改 scale，否则会先偏到右下角。 */
 @keyframes confirm-in {
     from {
-        transform: translateY(4px) scale(0.99);
+        scale: 0.98;
         opacity: 0;
     }
     to {
-        transform: none;
+        scale: 1;
         opacity: 1;
     }
 }
@@ -134,7 +135,6 @@
     inset: 0;
     z-index: 100;
     background: rgba(15, 23, 42, 0.42);
-    backdrop-filter: blur(3px);
 }
 
 .drawer {
@@ -176,13 +176,13 @@
     margin: 0;
     font-size: 22px;
     line-height: 1.2;
-    letter-spacing: -0.03em;
+    letter-spacing: 0;
 }
 
 .drawer .head .num,
 .drawer-subtitle {
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .drawer .body {
@@ -204,8 +204,8 @@
 
 .drawer .body .field label {
     color: var(--muted-foreground);
-    font-size: 12px;
-    font-weight: 750;
+    font-size: 13px;
+    font-weight: 500;
     padding-top: 8px;
 }
 
@@ -217,7 +217,7 @@
 .drawer .body .field .from-val {
     padding-top: 8px;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     color: var(--primary);
     overflow-wrap: anywhere;
 }
@@ -226,7 +226,7 @@
     display: flex;
     gap: 12px;
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .drawer .opts label {
@@ -246,7 +246,7 @@
 
 .drawer .actions .left {
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .drawer .actions .right {
@@ -258,7 +258,7 @@
     display: grid;
     gap: 12px;
     border: 1px solid var(--border);
-    border-radius: 18px;
+    border-radius: var(--radius-card);
     background: var(--muted);
     padding: 14px;
 }
@@ -266,8 +266,8 @@
 .rule-section-title,
 .range-title {
     color: var(--muted-foreground);
-    font-size: 12px;
-    font-weight: 850;
+    font-size: 13px;
+    font-weight: 600;
 }
 
 .rule-options,
@@ -283,7 +283,7 @@
     gap: 9px;
     align-items: start;
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: var(--card-strong);
     padding: 11px;
     text-align: left;
@@ -309,14 +309,14 @@
 
 .rule-option strong {
     display: block;
-    font-size: 12px;
+    font-size: 13px;
 }
 
 .rule-option small {
     display: block;
     margin-top: 3px;
     color: var(--muted-foreground);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1.45;
 }
 
@@ -340,7 +340,7 @@
     display: grid;
     gap: 10px;
     border: 1px solid var(--border);
-    border-radius: 18px;
+    border-radius: var(--radius-card);
     background: var(--card);
     padding: 14px;
 }
@@ -355,8 +355,8 @@
 .listener-card .em {
     overflow-wrap: anywhere;
     font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 800;
+    font-size: 13px;
+    font-weight: 600;
 }
 
 .listener-card dl {
@@ -364,7 +364,7 @@
     grid-template-columns: 72px minmax(0, 1fr);
     gap: 5px 10px;
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .listener-card dt {

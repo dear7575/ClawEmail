@@ -1,9 +1,8 @@
 import type {Mailbox} from "../api";
 import type {DuckMailboxes} from "../hooks/useDuckMailboxes";
-import {ALL_SELECT_VALUE} from "../shared";
+import {MailboxInput} from "./MailboxInput";
 import {Button} from "./ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogTitle} from "./ui/dialog";
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "./ui/select";
 
 /** Duck Token 与地址记录的确认、编辑弹窗。 */
 export function DuckDialogs({duck, activeMailboxes}: { duck: DuckMailboxes; activeMailboxes: Mailbox[] }) {
@@ -163,21 +162,13 @@ export function DuckDialogs({duck, activeMailboxes}: { duck: DuckMailboxes; acti
                         <div className="credential-form">
                             <label>
                                 <span>目标邮箱</span>
-                                <Select
-                                    value={duckAddressEditorForwardingMailbox || ALL_SELECT_VALUE}
-                                    onValueChange={(value) => setDuckAddressEditorForwardingMailbox(value === ALL_SELECT_VALUE ? "" : value)}
+                                <MailboxInput
+                                    value={duckAddressEditorForwardingMailbox}
+                                    onChange={setDuckAddressEditorForwardingMailbox}
+                                    mailboxes={activeMailboxes}
+                                    placeholder="留空表示不绑定，可输入搜索"
                                     disabled={duckAddressEditorBusy}
-                                >
-                                    <SelectTrigger className="toolbar-select credential-select-trigger">
-                                        <SelectValue placeholder="选择目标邮箱"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value={ALL_SELECT_VALUE}>不绑定目标邮箱</SelectItem>
-                                        {activeMailboxes.map((mailbox) => (
-                                            <SelectItem key={mailbox.id} value={mailbox.email}>{mailbox.email}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                />
                             </label>
                             <label>
                                 <span>备注</span>
