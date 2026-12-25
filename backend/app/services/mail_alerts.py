@@ -117,21 +117,26 @@ def format_new_mail_rich_message(
         keyboard = {"inline_keyboard": [[{"text": "打开 ClawEmail", "url": base_url}]]}
 
     rows = [
-        _rich_row("主题", subject),
-        _rich_row("发件人", source),
-        _rich_row("收件", mailbox),
-        _rich_row("时间", received_at),
-        _rich_row("附件", attachments),
+        _rich_row("├ 主题", subject),
+        _rich_row("├ 发件人", source),
+        _rich_row("├ 收件", mailbox),
+        _rich_row("├ 时间", received_at),
+        _rich_row("└ 附件", attachments),
     ]
-    parts = ["<h2>📬 新邮件</h2>", "<table compact striped>" + "".join(rows) + "</table>"]
+    parts = [
+        "<h2>📬 新邮件</h2>",
+        f"<p><b>{html.escape(subject)}</b></p>",
+        "<p><b>✉️ 邮件信息</b></p>",
+        "<table compact striped>" + "".join(rows) + "</table>",
+    ]
     if code:
-        parts.append("<h3>🔑 验证码</h3>")
+        parts.append("<p><b>🔑 验证码</b></p>")
         parts.append(
-            "<table compact striped><tr><td>验证码</td>"
+            "<table compact striped><tr><td>└ 验证码</td>"
             f"<td><code>{html.escape(code)}</code></td></tr></table>"
         )
     if preview:
-        parts.append("<h3>📄 正文预览</h3>")
+        parts.append("<p><b>📄 正文预览</b></p>")
         parts.append(f"<p>{html.escape(preview)}</p>")
     return "".join(parts), keyboard
 
