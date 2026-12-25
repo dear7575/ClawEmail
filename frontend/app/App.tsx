@@ -12,10 +12,12 @@ import {
     fetchMail,
     fetchMailboxes,
     fetchMails,
+    fetchMailStats,
     getAdminPassword,
     type ListenerSnapshot,
     type Mailbox,
     type MailDetail,
+    type MailStats,
     type MailSummary,
     refreshConnection,
     setAdminPassword,
@@ -60,6 +62,7 @@ type ToastItem = {
 const VIEW_STORAGE_KEY = "claw.currentView";
 const LIVE_LISTENER_STATUSES = new Set(["running", "open"]);
 const MAIL_EVENT_DEBOUNCE_MS = 300;
+const ALL_MAILPIT_VALUE = "__mailpit";
 
 function readInitialView(): View {
     if (typeof localStorage === "undefined") return "dashboard";
@@ -112,6 +115,10 @@ export function App() {
     const [selectedConnectionId, setSelectedConnectionId] = useState("");
     const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
     const [selectedMailbox, setSelectedMailbox] = useState("");
+    // 未选中具体邮箱时的来源筛选；空值表示全部来源。
+    const [mailSource, setMailSource] = useState<"" | typeof INBUCKET_CONNECTION_ID>("");
+    const [mailStats, setMailStats] = useState<MailStats>({total: 0, unread: 0});
+    const [connectionsLoaded, setConnectionsLoaded] = useState(false);
     const [mails, setMails] = useState<MailSummary[]>([]);
     const [mailTotalCount, setMailTotalCount] = useState(0);
     const [mailOffset, setMailOffset] = useState(0);
@@ -160,9 +167,18 @@ export function App() {
 
     // 旧版 Inbucket 留下的记录只有邮箱名、没有域名，不能作为 Duck 的转发目标。
     const forwardingMailboxes = useMemo(
-        () => activeMailboxes.filter((mailbox) => mailbox.email.includes("@")),
-        [activeMailboxes]
+        () => [...clawMailboxes, ...inbucketMailboxes].filter((mailbox) => mailbox.email.includes("@")),
+        [clawMailboxes, inbucketMailboxes]
     );
+
+    // 所属连接不在线或已删除的 Claw 邮箱可能无法继续收信，需要提示检查。
+    const offlineMailboxCount = useMemo(() => {
+        if (!connectionsLoaded) return 0;
+        const connectionIds = new Set(
+            activeConnections.filter((connection) => connection.connected).map((connection) => connection.id)
+        );
+        return clawMailboxes.filter((mailbox) => !connectionIds.has(mailbox.connection_id)).length;
+    }, [activeConnections, clawMailboxes, connectionsLoaded]);
 
     const visibleMailboxes = useMemo(() => (
         selectedConnection
@@ -180,12 +196,12 @@ export function App() {
     const listenerSummary = useMemo(() => {
         let running = 0;
         let errors = 0;
-        for (const item of visibleListeners) {
+        for (const item of listenerItems) {
             if (LIVE_LISTENER_STATUSES.has(item.status)) running++;
             if (item.status === "error" || item.error) errors++;
         }
-        return {running, total: visibleListeners.length, errors};
-    }, [visibleListeners]);
+        return {running, total: listenerItems.length, errors};
+    }, [listenerItems]);
 
     const preferences = usePreferences();
     const {showListenerReconnectNotice, inboxAutoRefresh, listenerStatusRefreshInterval} = preferences;
@@ -266,6 +282,7 @@ export function App() {
     async function loadConnections(): Promise<ClawAuthStatus[]> {
         const items = await fetchConnections();
         setConnections(items);
+        setConnectionsLoaded(true);
         setSelectedConnectionId((current) => {
             if (current && items.some((item) => item.id === current && item.status !== "disconnected")) return current;
             return "";
@@ -280,8 +297,12 @@ export function App() {
     }
 
     function mailConnectionFilter(mailbox = selectedMailbox): string | undefined {
-        if (!mailbox) return undefined;
+        if (!mailbox) return mailSource || undefined;
         return activeMailboxes.find((item) => item.email === mailbox)?.connection_id ?? undefined;
+    }
+
+    async function loadMailStats() {
+        setMailStats(await fetchMailStats());
     }
 
     async function loadMails(mailbox = selectedMailbox, sync = false, connectionId = mailConnectionFilter(mailbox)) {
@@ -294,6 +315,7 @@ export function App() {
             connectionId ?? undefined,
             mailKeyword.trim() || undefined
         );
+        loadMailStats().catch(reportError);
         // 期间已有更新的列表请求时丢弃本次结果，避免旧页码或旧关键字覆盖当前列表。
         const superseded = requestSeq !== mailRequestSeqRef.current;
         if (!superseded) {
@@ -331,12 +353,13 @@ export function App() {
         setMails((items) => items.map((mail) => (
             mail.id === detail.id ? {...mail, read_at: detail.read_at} : mail
         )));
+        loadMailStats().catch(reportError);
     }
 
     // 供长连接和定时回调读取最新状态，避免闭包停留在旧页码或旧关键字。
-    const latestRef = useRef({loadMails, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t});
+    const latestRef = useRef({loadMails, loadMailStats, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t});
     useEffect(() => {
-        latestRef.current = {loadMails, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t};
+        latestRef.current = {loadMails, loadMailStats, loadMailboxes, activeMailboxes, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t};
     });
 
     async function loadListeners() {
@@ -378,15 +401,17 @@ export function App() {
         if (!password) return;
         const events = createEventSource();
         let timer: number | undefined;
+        let hasNewMailbox = false;
         events.addEventListener("mail", (event) => {
-            const {activeMailboxes: known, loadMailboxes: reload, reportError: report} = latestRef.current;
-            if (isNewInbucketMailbox(event.data, known)) reload().catch(report);
-            if (!latestRef.current.inboxAutoRefresh) return;
+            hasNewMailbox ||= isNewInbucketMailbox(event.data, latestRef.current.activeMailboxes);
             // 批量同步会连续推送事件，合并为一次刷新。
             window.clearTimeout(timer);
             timer = window.setTimeout(() => {
                 const latest = latestRef.current;
-                latest.loadMails().catch(latest.reportError);
+                if (hasNewMailbox) latest.loadMailboxes().catch(latest.reportError);
+                hasNewMailbox = false;
+                // 关闭自动刷新时只更新统计，不改动正在查看的列表。
+                (latest.inboxAutoRefresh ? latest.loadMails() : latest.loadMailStats()).catch(latest.reportError);
             }, MAIL_EVENT_DEBOUNCE_MS);
         });
         events.onerror = () => {
@@ -420,12 +445,12 @@ export function App() {
     useEffect(() => {
         if (!password) return;
         loadMails(selectedMailbox, false, mailConnectionFilter(selectedMailbox)).catch(reportError);
-    }, [password, selectedMailbox, mailOffset, mailPageSize, mailKeyword]);
+    }, [password, selectedMailbox, mailSource, mailOffset, mailPageSize, mailKeyword]);
 
     useEffect(() => {
         setMailOffset(0);
         setSelectedMail(null);
-    }, [selectedMailbox, selectedConnection?.id]);
+    }, [selectedMailbox, mailSource, selectedConnection?.id]);
 
     async function handleCreateMailbox() {
         try {
@@ -459,20 +484,25 @@ export function App() {
     }
 
     function handleSelectInboxMailbox(value: string) {
-        if (value === ALL_SELECT_VALUE) {
+        if (value === ALL_SELECT_VALUE || value === ALL_MAILPIT_VALUE) {
+            setMailSource(value === ALL_MAILPIT_VALUE ? INBUCKET_CONNECTION_ID : "");
             setSelectedMailbox("");
             return;
         }
         const mailbox = activeMailboxes.find((item) => item.email === value);
-        if (mailbox?.connection_id) {
-            setSelectedConnectionId(isInbucketMailbox(mailbox) ? "" : mailbox.connection_id);
-        }
-        setSelectedMailbox(value);
+        if (mailbox) selectMailbox(mailbox);
+    }
+
+    function selectMailbox(mailbox: Mailbox) {
+        setMailSource("");
+        setSelectedConnectionId(isInbucketMailbox(mailbox) ? "" : mailbox.connection_id ?? "");
+        setSelectedMailbox(mailbox.email);
     }
 
     function handleOpenMailbox(mailbox: Mailbox) {
-        setSelectedConnectionId(isInbucketMailbox(mailbox) ? "" : mailbox.connection_id ?? "");
-        setSelectedMailbox(mailbox.email);
+        selectMailbox(mailbox);
+        // 从邮箱页打开时应看到该邮箱的全部邮件，不沿用之前的搜索词。
+        setMailKeyword("");
         setView("inbox");
     }
 
@@ -575,6 +605,9 @@ export function App() {
         setLoginInput("");
         setLoginError("");
         setConnections([]);
+        setConnectionsLoaded(false);
+        setMailSource("");
+        setMailStats({total: 0, unread: 0});
         duck.reset();
         setSelectedConnectionId("");
         setListenerItems([]);
@@ -601,9 +634,8 @@ export function App() {
         );
     }
 
-    const mailTotal = mails.length;
-    const readCount = mails.filter((mail) => mail.read_at).length;
-    const unreadCount = mailTotal - readCount;
+    const {total: mailTotal, unread: unreadCount} = mailStats;
+    const issueCount = listenerSummary.errors + offlineMailboxCount;
     const onlineConnections = activeConnections.filter((connection) => connection.connected).length;
     const duckAddressCount = duck.duckAddressGlobalCount;
     const inbucketSelected = inbucketMailboxes.some((mailbox) => mailbox.email === selectedMailbox);
@@ -710,10 +742,9 @@ export function App() {
                         <span>连接在线</span><span>{onlineConnections} / {activeConnections.length}</span></div>
                     <div className="health-row">
                         <span>监听通道</span><span>{listenerSummary.running} / {listenerSummary.total}</span></div>
-                    <div className="health-row"><span>Duck 邮箱</span><span>{duckAddressCount}</span></div>
-                    <div className="health-row"><span>待处理异常</span><span>{listenerSummary.errors}</span></div>
-                    <div className="health-row"><span>邮件总共</span><span>{mailTotal}</span></div>
-                    <div className="health-row"><span>已读/未读</span><span>{readCount} / {unreadCount}</span></div>
+                    <div className="health-row"><span>待处理异常</span><span>{issueCount}</span></div>
+                    <div className="health-row"><span>邮件总数</span><span>{mailTotal}</span></div>
+                    <div className="health-row"><span>未读邮件</span><span>{unreadCount}</span></div>
                 </div>
             </aside>
 
@@ -746,7 +777,7 @@ export function App() {
                         )}
                         {view === "inbox" && (
                             <Select
-                                value={selectedMailbox || ALL_SELECT_VALUE}
+                                value={selectedMailbox || (mailSource ? ALL_MAILPIT_VALUE : ALL_SELECT_VALUE)}
                                 onValueChange={handleSelectInboxMailbox}
                             >
                                 <SelectTrigger className="toolbar-select mailbox-select">
@@ -754,9 +785,14 @@ export function App() {
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value={ALL_SELECT_VALUE}>全部邮箱</SelectItem>
-                                    {activeMailboxes.map((mailbox) => (
+                                    <SelectItem value={ALL_MAILPIT_VALUE}>全部 Mailpit 邮箱</SelectItem>
+                                    {/* Mailpit 每个收件地址都是一个邮箱，数量不限，只列出当前打开的那个。 */}
+                                    {inbucketSelected && (
+                                        <SelectItem value={selectedMailbox}>Mailpit · {selectedMailbox}</SelectItem>
+                                    )}
+                                    {clawMailboxes.map((mailbox) => (
                                         <SelectItem key={mailbox.id} value={mailbox.email}>
-                                            {isInbucketMailbox(mailbox) ? "Mailpit" : "Claw"} · {mailbox.email}
+                                            Claw · {mailbox.email}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -796,10 +832,9 @@ export function App() {
                         inbucketMailboxCount={inbucketMailboxes.length}
                         duckAddressCount={duckAddressCount}
                         mailTotal={mailTotal}
-                        readCount={readCount}
                         unreadCount={unreadCount}
                         listenerSummary={listenerSummary}
-                        selectedMailbox={selectedMailbox}
+                        offlineMailboxCount={offlineMailboxCount}
                         refreshing={mailRefreshBusy}
                         onRefresh={handleRefreshMails}
                         onNavigate={setView}
@@ -835,6 +870,7 @@ export function App() {
                     <InbucketView
                         mailboxes={inbucketMailboxes}
                         configured={Boolean(settings.inbucketBaseUrlInput)}
+                        onRefresh={() => loadMailboxes().catch(reportError)}
                         onOpen={handleOpenMailbox}
                         onRemove={handleDeleteMailbox}
                         onOpenSettings={() => setView("settings")}
@@ -846,6 +882,8 @@ export function App() {
                 {view === "inbox" && (
                     <InboxView
                         selectedMailbox={selectedMailbox}
+                        connectionId={mailConnectionFilter()}
+                        scopeLabel={selectedMailbox || (mailSource ? "全部 Mailpit 邮箱" : "全部邮箱")}
                         mails={mails}
                         total={mailTotalCount}
                         offset={mailOffset}
@@ -887,6 +925,7 @@ export function App() {
                         onDeleted={(id, msg) => {
                             setMails((items) => items.filter((mail) => mail.id !== id));
                             setMailTotalCount((count) => Math.max(0, count - 1));
+                            loadMailStats().catch(reportError);
                             setSelectedMail(null);
                             showStatus(msg);
                         }}

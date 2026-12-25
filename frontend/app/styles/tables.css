@@ -190,10 +190,15 @@
 }
 
 .inbox-pager {
+    flex-wrap: wrap;
     border-width: 0 0 1px;
     border-radius: 0;
     background: transparent;
     padding: 8px 12px;
+}
+
+.inbox-pager .table-pager-filters {
+    flex: 1 1 180px;
 }
 
 .inbox-pager .pager-search {

@@ -411,6 +411,15 @@ class MailRepository:
         total = count["count"] if count else 0
         return {"items": items, "count": total, "total": total, "limit": limit, "offset": offset}
 
+    def count_mails(self) -> dict[str, int]:
+        """统计全部本地邮件数量和未读数量。"""
+
+        with self.engine.connect() as connection:
+            row = connection.execute(text(
+                "SELECT COUNT(*) AS total, COUNT(*) - COUNT(read_at) AS unread FROM mails"
+            )).mappings().one()
+        return {"total": row["total"], "unread": row["unread"]}
+
     def list_recent_mail_summaries(self, limit: int = 5, unread_only: bool = False) -> list[dict[str, Any]]:
         """列出最近邮件摘要，可选仅返回未读邮件。"""
 

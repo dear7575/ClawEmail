@@ -1,9 +1,9 @@
 import {Pencil, Trash2} from "lucide-react";
 import type {Mailbox} from "../api";
 import type {DuckMailboxes} from "../hooks/useDuckMailboxes";
-import {ALL_SELECT_VALUE, formatServerTime} from "../shared";
+import {formatServerTime} from "../shared";
+import {MailboxInput} from "./MailboxInput";
 import {TablePager} from "./TablePager";
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "./ui/select";
 
 /** Duck 邮箱页：绑定 Token、生成地址和管理记录。 */
 export function DuckView({duck, activeMailboxes}: { duck: DuckMailboxes; activeMailboxes: Mailbox[] }) {
@@ -80,21 +80,13 @@ export function DuckView({duck, activeMailboxes}: { duck: DuckMailboxes; activeM
                             <strong>生成 Private Duck Address</strong>
                             <p>{selectedDuckAccount ? `${selectedDuckAccount.label} · ${selectedDuckAccount.token_prefix ?? "********"}···${selectedDuckAccount.token_suffix ?? "****"}` : "请选择 Duck Token"}</p>
                         </div>
-                        <Select
-                            value={duckForwardingMailbox || ALL_SELECT_VALUE}
-                            onValueChange={(value) => setDuckForwardingMailbox(value === ALL_SELECT_VALUE ? "" : value)}
-                            disabled={activeMailboxes.length === 0}
-                        >
-                            <SelectTrigger className="toolbar-select mailbox-select">
-                                <SelectValue placeholder="转发目标"/>
-                            </SelectTrigger>
-                            <SelectContent>
-                                {activeMailboxes.map((mailbox) => (
-                                    <SelectItem key={mailbox.id}
-                                                value={mailbox.email}>{mailbox.email}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
+                        <MailboxInput
+                            value={duckForwardingMailbox}
+                            onChange={setDuckForwardingMailbox}
+                            mailboxes={activeMailboxes}
+                            placeholder="目标邮箱，可输入搜索"
+                            disabled={duckBusy}
+                        />
                         <input
                             value={duckNote}
                             onChange={(event) => setDuckNote(event.target.value)}

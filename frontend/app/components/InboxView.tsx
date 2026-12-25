@@ -10,6 +10,9 @@ import { TablePager, type PageSizeOption } from "./TablePager";
 
 type Props = {
   selectedMailbox: string;
+  /** 当前列表的来源筛选，批量操作必须使用同一范围。 */
+  connectionId?: string;
+  scopeLabel: string;
   mails: MailSummary[];
   total: number;
   offset: number;
@@ -64,6 +67,8 @@ function mailTime(mail: MailSummary | MailDetail): { value: string | null; sourc
 
 export function InboxView({
   selectedMailbox,
+  connectionId,
+  scopeLabel,
   mails,
   total,
   offset,
@@ -158,6 +163,7 @@ export function InboxView({
     try {
       const result = await clearMails({
         mailbox: selectedMailbox || undefined,
+        connectionId,
         keyword: keyword.trim() || undefined
       });
       setClearConfirmOpen(false);
@@ -180,6 +186,7 @@ export function InboxView({
     try {
       const result = await markMailsRead({
         mailbox: selectedMailbox || undefined,
+        connectionId,
         keyword: keyword.trim() || undefined
       });
       onMarkedRead(result.updated, result.updated > 0 ? `已标记 ${result.updated} 封邮件为已读` : "没有未读邮件");
@@ -190,6 +197,31 @@ export function InboxView({
     }
   }
 
+  function renderMailRow(mail: MailSummary, recipient?: string) {
+    const time = mailTime(mail);
+    const unread = !mail.read_at;
+    return (
+      <button
+        key={mail.id}
+        className={`mail-row ${selectedMail?.id === mail.id ? "selected" : ""} ${unread ? "unread" : "read"}`}
+        onClick={() => onSelectMail(mail.id)}
+      >
+        <span className="subj">
+          {mail.subject || t("inbox.subject.empty")}
+          <span className={`read-badge ${unread ? "unread" : "read"}`}>
+            {unread ? "未读" : "已读"}
+          </span>
+        </span>
+        <span className="time">{fmtTime(time.value, time.source)}</span>
+        <span className="meta">
+          <span className="from">{mail.source || t("inbox.unknownSender")}</span>
+          {recipient && <span className="from">→ {recipient}</span>}
+          {mail.has_attachments ? <span className="att">◇</span> : null}
+        </span>
+      </button>
+    );
+  }
+
   return (
     <div
       className="inbox"
@@ -197,9 +229,9 @@ export function InboxView({
     >
       <section className="list-pane">
         <div className="pane-head">
-          <span className="label">{selectedMailbox || t("inbox.list.noMailbox")}</span>
+          <span className="label">{scopeLabel}</span>
           <span className="inbox-actions">
-            <span className="tag muted">{plural(t, "inbox.list.count", mails.length)}</span>
+            <span className="tag muted">{plural(t, "inbox.list.count", total)}</span>
             <span className="inbox-action-buttons">
               <button
                 onClick={handleMarkAllRead}
@@ -228,7 +260,7 @@ export function InboxView({
           onPageSizeChange={onPageSizeChange}
           onRefresh={onRefresh}
           refreshing={refreshing}
-          placeholder="搜索发件人、主题、正文"
+          placeholder="搜索邮箱、发件人、主题、正文"
         />
         <div className="scroll">
           {mails.length === 0 && (
@@ -238,6 +270,9 @@ export function InboxView({
             </div>
           )}
           {groupedMails.map((group) => {
+            // 只有一个收件地址或地址下只有一封邮件时，折叠分组只会多一次点击。
+            if (groupedMails.length === 1) return group.items.map((mail) => renderMailRow(mail));
+            if (group.items.length === 1) return renderMailRow(group.items[0], group.label);
             const expanded = expandedMailboxGroups.has(group.key);
             const unreadCount = group.items.filter((mail) => !mail.read_at).length;
             return (
@@ -259,29 +294,7 @@ export function InboxView({
                     {group.items.length} 封{unreadCount ? ` · ${unreadCount} 未读` : ""}
                   </span>
                 </button>
-                {expanded && group.items.map((mail) => {
-                  const time = mailTime(mail);
-                  const unread = !mail.read_at;
-                  return (
-                    <button
-                      key={mail.id}
-                      className={`mail-row ${selectedMail?.id === mail.id ? "selected" : ""} ${unread ? "unread" : "read"}`}
-                      onClick={() => onSelectMail(mail.id)}
-                    >
-                      <span className="subj">
-                        {mail.subject || t("inbox.subject.empty")}
-                        <span className={`read-badge ${unread ? "unread" : "read"}`}>
-                          {unread ? "未读" : "已读"}
-                        </span>
-                      </span>
-                      <span className="time">{fmtTime(time.value, time.source)}</span>
-                      <span className="meta">
-                        <span className="from">{mail.source || t("inbox.unknownSender")}</span>
-                        {mail.has_attachments ? <span className="att">◇</span> : null}
-                      </span>
-                    </button>
-                  );
-                })}
+                {expanded && group.items.map((mail) => renderMailRow(mail))}
               </section>
             );
           })}
@@ -477,7 +490,7 @@ export function InboxView({
             </DialogDescription>
           </div>
           <div className="confirm-mail">
-            <strong>{selectedMailbox || "全部邮箱"}</strong>
+            <strong>{scopeLabel}</strong>
             <span className="mono">{total} 封邮件</span>
           </div>
           <div className="confirm-actions">

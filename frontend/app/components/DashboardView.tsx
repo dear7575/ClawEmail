@@ -7,10 +7,9 @@ type DashboardViewProps = {
     inbucketMailboxCount: number;
     duckAddressCount: number;
     mailTotal: number;
-    readCount: number;
     unreadCount: number;
     listenerSummary: { running: number; total: number; errors: number };
-    selectedMailbox: string;
+    offlineMailboxCount: number;
     refreshing: boolean;
     onRefresh: () => void;
     onNavigate: (view: View) => void;
@@ -24,22 +23,23 @@ export function DashboardView({
     inbucketMailboxCount,
     duckAddressCount,
     mailTotal,
-    readCount,
     unreadCount,
     listenerSummary,
-    selectedMailbox,
+    offlineMailboxCount,
     refreshing,
     onRefresh,
     onNavigate
 }: DashboardViewProps) {
+    const issues = [
+        offlineMailboxCount > 0 && `${offlineMailboxCount} 个 Claw 邮箱的连接不在线，可能收不到新邮件，请到连接管理检查或重新绑定。`,
+        listenerSummary.errors > 0 && `${listenerSummary.errors} 个监听通道异常，请到连接管理处理。`
+    ].filter(Boolean);
+
     return (
         <section className="dashboard-page">
             <div className="hero-board">
-                <h2>{onlineConnections} 个连接正在服务 {mailboxCount} 个 Claw 邮箱，当前列表共 {mailTotal} 封邮件。</h2>
-                <p>
-                    {listenerSummary.errors > 0 ? "存在监听异常，建议先进入连接管理处理。" : "连接和监听状态正常，可以继续管理邮箱或查看收件。"}
-                    {selectedMailbox ? ` 当前邮件统计范围：${selectedMailbox}。` : " 当前邮件统计范围：全部邮箱。"}
-                </p>
+                <h2>共 {mailTotal} 封邮件，{unreadCount} 封未读。</h2>
+                <p>{issues.length > 0 ? issues.join(" ") : "没有需要处理的异常。"}</p>
                 <div className="hero-actions">
                     <button className="primary" onClick={() => onNavigate("connections")}>查看连接</button>
                     <button onClick={() => onNavigate("mailboxes")}>管理邮箱</button>
@@ -64,10 +64,10 @@ export function DashboardView({
                 <div className="stat-card"><span>Duck 邮箱</span><strong>{duckAddressCount}</strong>
                 </div>
                 <div className="stat-card">
-                    <span>当前列表总共</span><strong>{mailTotal}</strong>
+                    <span>邮件总数</span><strong>{mailTotal}</strong>
                 </div>
                 <div className="stat-card">
-                    <span>已读/未读</span><strong>{readCount} / {unreadCount}</strong>
+                    <span>未读邮件</span><strong>{unreadCount}</strong>
                 </div>
             </div>
         </section>

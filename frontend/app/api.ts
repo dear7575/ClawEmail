@@ -317,6 +317,15 @@ export async function fetchMails(
   return requestJson(`/api/mails?${params.toString()}`);
 }
 
+export type MailStats = {
+  total: number;
+  unread: number;
+};
+
+export async function fetchMailStats(): Promise<MailStats> {
+  return requestJson<MailStats>("/api/mails/stats");
+}
+
 export async function fetchMail(id: number): Promise<MailDetail> {
   return requestJson(`/api/mails/${id}`);
 }

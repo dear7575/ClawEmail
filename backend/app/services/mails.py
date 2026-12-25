@@ -135,6 +135,11 @@ class MailService:
             keyword=keyword.strip() if keyword else None,
         )
 
+    def stats(self) -> dict[str, int]:
+        """返回全部邮件的总数与未读数。"""
+
+        return self.repository.count_mails()
+
     def detail(self, mail_id: int, connection_id: str | None = None, mailbox_email: str | None = None) -> dict | None:
         """读取单封邮件详情并仅将该邮件标记为已读。"""
 
@@ -305,7 +310,11 @@ class MailService:
         """同步指定连接下所有本地活跃邮箱及已配置的 Mailpit 邮箱。"""
 
         errors = self.sync_inbucket_inboxes() if connection_id in (None, CONNECTION_ID) else []
-        mailboxes = self.repository.list_active_mailboxes(connection_id)
+        # Mailpit 邮件由监控连接实时接收，无需逐个邮箱同步。
+        mailboxes = [
+            mailbox for mailbox in self.repository.list_active_mailboxes(connection_id)
+            if mailbox.get("connection_id") != INBUCKET_CONNECTION_ID
+        ]
 
         def sync_one(mailbox: dict) -> dict[str, str | None] | None:
             """同步单个邮箱，返回可展示的错误。"""
