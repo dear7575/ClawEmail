@@ -2,9 +2,10 @@ import json
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 from app.db.claw_repository import LEGACY_CONNECTION_ID
+from app.db.mail_time import utc_sort_time
 from app.db.settings_repository import create_settings_engine
 
 
@@ -52,6 +53,7 @@ def ensure_mail_tables(engine: Engine) -> None:
               has_attachments INTEGER NOT NULL DEFAULT 0,
               read_at TEXT,
               received_at TEXT,
+              sort_at TEXT,
               created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
               UNIQUE(mailbox_email, provider_mail_id)
             )
@@ -60,15 +62,24 @@ def ensure_mail_tables(engine: Engine) -> None:
         connection.execute(text("CREATE INDEX IF NOT EXISTS idx_mails_created_at ON mails(created_at)"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS idx_mails_connection_id ON mails(connection_id)"))
         connection.execute(text("CREATE INDEX IF NOT EXISTS idx_mails_connection_mailbox ON mails(connection_id, mailbox_email)"))
+        ensure_mail_sort_time(connection)
+        for index_name in (
+            "idx_mails_mailbox_created_id",
+            "idx_mails_connection_created_id",
+            "idx_mails_connection_mailbox_created_id",
+        ):
+            # 旧索引服务于按入库时间排序，已由 sort_at 索引取代。
+            connection.execute(text(f"DROP INDEX IF EXISTS {index_name}"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS idx_mails_sort_id ON mails(sort_at DESC, id DESC)"))
         connection.execute(text(
-            "CREATE INDEX IF NOT EXISTS idx_mails_mailbox_created_id ON mails(mailbox_email, created_at DESC, id DESC)"
+            "CREATE INDEX IF NOT EXISTS idx_mails_mailbox_sort_id ON mails(mailbox_email, sort_at DESC, id DESC)"
         ))
         connection.execute(text(
-            "CREATE INDEX IF NOT EXISTS idx_mails_connection_created_id ON mails(connection_id, created_at DESC, id DESC)"
+            "CREATE INDEX IF NOT EXISTS idx_mails_connection_sort_id ON mails(connection_id, sort_at DESC, id DESC)"
         ))
         connection.execute(text(
-            "CREATE INDEX IF NOT EXISTS idx_mails_connection_mailbox_created_id "
-            "ON mails(connection_id, mailbox_email, created_at DESC, id DESC)"
+            "CREATE INDEX IF NOT EXISTS idx_mails_connection_mailbox_sort_id "
+            "ON mails(connection_id, mailbox_email, sort_at DESC, id DESC)"
         ))
         connection.execute(text("""
             CREATE TABLE IF NOT EXISTS attachments (
@@ -96,6 +107,31 @@ def ensure_mail_tables(engine: Engine) -> None:
             "CREATE INDEX IF NOT EXISTS idx_telegram_notification_jobs_due "
             "ON telegram_notification_jobs(next_attempt_at)"
         ))
+
+
+def ensure_mail_sort_time(connection: Connection) -> None:
+    """补齐统一的 UTC 排序时间列，并回填旧版本写入的邮件。"""
+
+    columns = {row["name"] for row in connection.execute(text("PRAGMA table_info(mails)")).mappings()}
+    if "sort_at" not in columns:
+        connection.execute(text("ALTER TABLE mails ADD COLUMN sort_at TEXT"))
+    rows = connection.execute(text(
+        "SELECT id, received_at, created_at FROM mails WHERE sort_at IS NULL"
+    )).mappings().all()
+    if rows:
+        connection.execute(text("UPDATE mails SET sort_at = :sort_at WHERE id = :id"), [
+            {"id": row["id"], "sort_at": utc_sort_time(row["received_at"]) or row["created_at"]}
+            for row in rows
+        ])
+
+
+KEYWORD_FILTER_SQL = """(
+    mailbox_email LIKE :keyword
+    OR source LIKE :keyword
+    OR address LIKE :keyword
+    OR subject LIKE :keyword
+    OR text LIKE :keyword
+)"""
 
 
 class MailRepository:
@@ -272,12 +308,13 @@ class MailRepository:
                 INSERT INTO mails
                   (
                     connection_id, provider_mail_id, mailbox_email, source, address, subject, text,
-                    html, raw_json, header_raw, has_attachments, received_at
+                    html, raw_json, header_raw, has_attachments, received_at, sort_at
                   )
                 VALUES
                   (
                     :connection_id, :provider_mail_id, :mailbox_email, :source, :address, :subject, :text,
-                    :html, :raw_json, :header_raw, :has_attachments, :received_at
+                    :html, :raw_json, :header_raw, :has_attachments, :received_at,
+                    COALESCE(:sort_at, CURRENT_TIMESTAMP)
                   )
                 ON CONFLICT(mailbox_email, provider_mail_id) DO UPDATE SET
                   connection_id = excluded.connection_id,
@@ -289,7 +326,8 @@ class MailRepository:
                   raw_json = excluded.raw_json,
                   header_raw = excluded.header_raw,
                   has_attachments = excluded.has_attachments,
-                  received_at = excluded.received_at
+                  received_at = excluded.received_at,
+                  sort_at = CASE WHEN :sort_at IS NULL THEN mails.sort_at ELSE excluded.sort_at END
             """), {
                 "connection_id": connection_id,
                 "provider_mail_id": input_value["provider_mail_id"],
@@ -303,6 +341,7 @@ class MailRepository:
                 "header_raw": input_value.get("header_raw"),
                 "has_attachments": 1 if input_value.get("has_attachments") else 0,
                 "received_at": input_value.get("received_at"),
+                "sort_at": utc_sort_time(input_value.get("received_at")),
             })
             row = connection.execute(text("""
                 SELECT * FROM mails
@@ -353,13 +392,7 @@ class MailRepository:
             where.append("mailbox_email = :mailbox_email")
             params["mailbox_email"] = mailbox_email
         if keyword:
-            where.append("""(
-                mailbox_email LIKE :keyword
-                OR source LIKE :keyword
-                OR address LIKE :keyword
-                OR subject LIKE :keyword
-                OR text LIKE :keyword
-            )""")
+            where.append(KEYWORD_FILTER_SQL)
             params["keyword"] = f"%{keyword}%"
         where_sql = f"WHERE {' AND '.join(where)}" if where else ""
         with self.engine.connect() as connection:
@@ -369,7 +402,7 @@ class MailRepository:
                   SUBSTR(text, 1, 512) AS text, NULL AS html, has_attachments, read_at, received_at, created_at
                 FROM mails
                 {where_sql}
-                ORDER BY created_at DESC, id DESC
+                ORDER BY sort_at DESC, id DESC
                 LIMIT :limit OFFSET :offset
             """), params).mappings().all()]
             count = connection.execute(text(f"SELECT COUNT(*) AS count FROM mails {where_sql}"), {
@@ -387,7 +420,7 @@ class MailRepository:
                 SELECT id, mailbox_email, source, subject, has_attachments, received_at, created_at
                 FROM mails
                 WHERE 1 = 1 {unread_clause}
-                ORDER BY COALESCE(received_at, created_at) DESC, id DESC
+                ORDER BY sort_at DESC, id DESC
                 LIMIT :limit
             """), {"limit": max(1, min(limit, 10))}).mappings().all()
         return [dict(row) for row in rows]
@@ -494,20 +527,51 @@ class MailRepository:
                 "last_error": error[:1000],
             })
 
-    def enqueue_telegram_notification(self, mail_id: int) -> None:
-        """确保邮件存在对应的待发送通知任务。"""
+    def get_telegram_notification_attempts(self, mail_id: int) -> int | None:
+        """读取通知任务已尝试次数；任务不存在时返回 None。"""
+
+        with self.engine.connect() as connection:
+            attempts = connection.execute(text(
+                "SELECT attempts FROM telegram_notification_jobs WHERE mail_id = :mail_id"
+            ), {"mail_id": mail_id}).scalar()
+        return int(attempts) if attempts is not None else None
+
+    def clear_telegram_notifications(self) -> int:
+        """清空全部待发送通知，返回清理数量。"""
 
         with self.engine.begin() as connection:
-            connection.execute(text("""
-                INSERT OR IGNORE INTO telegram_notification_jobs (mail_id)
-                SELECT id FROM mails WHERE id = :mail_id
-            """), {"mail_id": mail_id})
+            result = connection.execute(text("DELETE FROM telegram_notification_jobs"))
+        return max(result.rowcount, 0)
 
-    def list_mails_for_deletion(self, connection_id: str | None = None, mailbox_email: str | None = None) -> list[dict[str, Any]]:
-        """列出准备执行远端删除的本地邮件。"""
+    def is_historical_mail(self, mail_id: int) -> bool:
+        """判断邮件是否在邮箱接入本系统之前就已收到。
+
+        Inbucket 邮箱由首封邮件自动创建，没有独立的接入时间，因此不适用。
+        """
+
+        with self.engine.connect() as connection:
+            row = connection.execute(text("""
+                SELECT 1 FROM mails AS m
+                JOIN mailboxes AS b ON lower(b.email) = lower(m.mailbox_email)
+                WHERE m.id = :mail_id
+                  AND m.connection_id != 'inbucket'
+                  AND m.sort_at < datetime(b.created_at, '-5 minutes')
+            """), {"mail_id": mail_id}).first()
+        return row is not None
+
+    def list_mails_for_deletion(
+        self,
+        connection_id: str | None = None,
+        mailbox_email: str | None = None,
+        keyword: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """列出准备执行远端删除的本地邮件，筛选条件与列表查询一致。"""
 
         where: list[str] = []
         params: dict[str, Any] = {}
+        if keyword:
+            where.append(KEYWORD_FILTER_SQL)
+            params["keyword"] = f"%{keyword}%"
         if connection_id:
             where.append("connection_id = :connection_id")
             params["connection_id"] = connection_id
@@ -540,11 +604,19 @@ class MailRepository:
             """), {"id": mail_id})
         return self.get_mail(mail_id)
 
-    def mark_mails_read(self, connection_id: str | None = None, mailbox_email: str | None = None) -> int:
+    def mark_mails_read(
+        self,
+        connection_id: str | None = None,
+        mailbox_email: str | None = None,
+        keyword: str | None = None,
+    ) -> int:
         """批量将匹配范围内的未读邮件标记为已读。"""
 
         where = ["read_at IS NULL"]
         params: dict[str, Any] = {}
+        if keyword:
+            where.append(KEYWORD_FILTER_SQL)
+            params["keyword"] = f"%{keyword}%"
         if connection_id:
             where.append("connection_id = :connection_id")
             params["connection_id"] = connection_id

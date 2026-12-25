@@ -73,19 +73,13 @@ class InboxSyncScheduler:
 
         while not self.stop_event.is_set():
             interval = self.current_interval_seconds()
-            if interval is None:
-                # 手动模式：不自动同步，由前端主动触发
-                self.wake_event.wait(30)  # 阻塞等待设置变化
-                continue
-
-            wait_seconds = 5 if interval is None else interval
-            self.wake_event.wait(wait_seconds)
+            # 手动模式不自动同步，仅定期醒来检查设置。
+            woken = self.wake_event.wait(30 if interval is None else interval)
+            # 每次醒来都要清除标志，否则后续 wait 会立即返回并空转。
+            self.wake_event.clear()
             if self.stop_event.is_set():
                 break
-            if self.wake_event.is_set():
-                self.wake_event.clear()
-                continue
-            if interval is None:
+            if woken or interval is None:
                 continue
             self.sync_once()
 

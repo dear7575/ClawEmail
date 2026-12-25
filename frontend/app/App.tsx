@@ -1,97 +1,57 @@
 import {useEffect, useMemo, useRef, useState} from "react";
-import {CommunicationRulesDrawer} from "./components/CommunicationRulesDrawer";
-import {ComposeDrawer} from "./components/ComposeDrawer";
-import {InboxView} from "./components/InboxView";
-import {ListenersDrawer} from "./components/ListenersDrawer";
-import {MailboxesView} from "./components/MailboxesView";
-import {TablePager, type PageSizeOption} from "./components/TablePager";
-import {Button} from "./components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogTitle} from "./components/ui/dialog";
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "./components/ui/select";
-import {PrefsBar, usePrefs} from "./i18n";
-import {parseServerTime} from "./time";
-import {LogOut, Menu, Pencil, Trash2, X} from "lucide-react";
+import {LogOut, Menu, X} from "lucide-react";
 import {
     type ClawAuthStatus,
-    createDuckAccount,
     createEventSource,
     createMailbox,
-    deleteDuckAccount,
-    deleteDuckAddress,
     deleteConnection,
     deleteMailbox,
     disconnectConnection,
-    type DuckAccount,
-    type DuckAddress,
     fetchConnections,
-    fetchInbucketSettings,
-    fetchDuckAccounts,
-    fetchDuckAddressOpenAiPassword,
-    fetchDuckAddresses,
     fetchListeners,
-    fetchListenerSettings,
     fetchMail,
     fetchMailboxes,
     fetchMails,
-    fetchSystemNetworkSettings,
-    fetchTelegramSettings,
-    generateDuckAddress,
     getAdminPassword,
-    type ListenerSettings,
-    type InbucketSettings,
     type ListenerSnapshot,
     type Mailbox,
     type MailDetail,
     type MailSummary,
     refreshConnection,
-    sendConnectionLoginCode,
-    installTelegramCommands,
-    sendTelegramNotification,
     setAdminPassword,
-    type TelegramSettings,
-    uninstallTelegramCommands,
-    updateDuckAccountToken,
-    updateInbucketSettings,
-    updateDuckAddress,
-    updateDuckAddressOpenAiPassword,
-    updateListenerSettings,
-    updateSystemNetworkSettings,
-    updateTelegramSettings,
-    verifyAdminPassword,
-    verifyConnectionLoginCode
+    verifyAdminPassword
 } from "./api";
+import {CommunicationRulesDrawer} from "./components/CommunicationRulesDrawer";
+import {ComposeDrawer} from "./components/ComposeDrawer";
+import {ConnectionsView} from "./components/ConnectionsView";
+import {DashboardView} from "./components/DashboardView";
+import {DuckDialogs} from "./components/DuckDialogs";
+import {DuckToolbar} from "./components/DuckToolbar";
+import {DuckView} from "./components/DuckView";
+import {InboxView} from "./components/InboxView";
+import {ListenersDrawer} from "./components/ListenersDrawer";
+import {LoginView} from "./components/LoginView";
+import {MailboxesView} from "./components/MailboxesView";
+import {NotificationsView} from "./components/NotificationsView";
+import {SettingsView} from "./components/SettingsView";
+import type {PageSizeOption} from "./components/TablePager";
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "./components/ui/select";
+import {useClawLogin} from "./hooks/useClawLogin";
+import {useDuckMailboxes} from "./hooks/useDuckMailboxes";
+import {usePreferences} from "./hooks/usePreferences";
+import {useSystemSettings} from "./hooks/useSystemSettings";
+import {PrefsBar, usePrefs} from "./i18n";
+import {ALL_SELECT_VALUE, DEFAULT_LIST_PAGE_SIZE, REFRESH_INTERVAL_MS, type View} from "./shared";
 
-type View = "dashboard" | "connections" | "mailboxes" | "duck" | "inbox" | "notifications" | "settings";
 type ToastItem = {
     id: number;
     type: "success" | "error";
     message: string;
 };
-type RefreshInterval = "manual" | "30" | "60" | "300";
 
 const VIEW_STORAGE_KEY = "claw.currentView";
-const LISTENER_RECONNECT_NOTICE_STORAGE_KEY = "claw.listener.reconnectNotice";
-const INBOX_AUTO_REFRESH_STORAGE_KEY = "claw.inbox.autoRefresh";
-const LISTENER_STATUS_REFRESH_STORAGE_KEY = "claw.listener.statusRefresh";
-const DUCK_ADDRESS_REFRESH_STORAGE_KEY = "claw.duck.addressRefresh";
 const LIVE_LISTENER_STATUSES = new Set(["running", "open"]);
-const CLAW_LOGIN_NAME_PATTERN = /^[^\s@]+$/;
-const CLAW_LOGIN_DOMAIN = "@163.com";
-const ALL_SELECT_VALUE = "__all";
-const DEFAULT_LIST_PAGE_SIZE: PageSizeOption = 20;
-const REFRESH_INTERVAL_MS: Record<RefreshInterval, number | null> = {
-    manual: null,
-    "30": 30_000,
-    "60": 60_000,
-    "300": 300_000
-};
-
-function formatServerTime(value: string | null | undefined): string {
-    if (!value) return "—";
-    const date = parseServerTime(value);
-    if (Number.isNaN(date.getTime())) return value;
-    return date.toLocaleString("sv-SE", {hour12: false});
-}
+const MAIL_EVENT_DEBOUNCE_MS = 300;
 
 function readInitialView(): View {
     if (typeof localStorage === "undefined") return "dashboard";
@@ -116,50 +76,6 @@ function titleForView(view: View): string {
     return map[ view ];
 }
 
-function readBooleanPreference(key: string, fallback: boolean): boolean {
-    if (typeof localStorage === "undefined") return fallback;
-    const saved = localStorage.getItem(key);
-    if (saved === "true") return true;
-    if (saved === "false") return false;
-    return fallback;
-}
-
-function readRefreshInterval(key: string): RefreshInterval {
-    if (typeof localStorage === "undefined") return "manual";
-    const saved = localStorage.getItem(key);
-    return saved === "30" || saved === "60" || saved === "300" ? saved : "manual";
-}
-
-function statusLabel(connection: ClawAuthStatus): string {
-    if (connection.connected) return "在线";
-    if (connection.status === "disconnected") return "已断开";
-    return "未完整";
-}
-
-function normalizeLoginName(value: string): string {
-    const normalized = value.trim().replace(/＠/g, "@").toLowerCase();
-    return normalized.endsWith(CLAW_LOGIN_DOMAIN)
-        ? normalized.slice(0, -CLAW_LOGIN_DOMAIN.length)
-        : normalized;
-}
-
-function loginEmailFromName(value: string): string {
-    return `${normalizeLoginName(value)}${CLAW_LOGIN_DOMAIN}`;
-}
-
-function containsKeyword(value: string | null | undefined, keyword: string): boolean {
-    return Boolean(value?.toLowerCase().includes(keyword));
-}
-
-function duckAddressMatchesKeyword(address: DuckAddress, keyword: string): boolean {
-    return [
-        address.address,
-        address.local_part,
-        address.forwarding_mailbox_email,
-        address.note
-    ].some((value) => containsKeyword(value, keyword));
-}
-
 export function App() {
     const {t} = usePrefs();
 
@@ -182,25 +98,8 @@ export function App() {
     const [mailKeyword, setMailKeyword] = useState("");
     const [mailRefreshBusy, setMailRefreshBusy] = useState(false);
     const mailRefreshInFlightRef = useRef(false);
+    const mailRequestSeqRef = useRef(0);
     const [selectedMail, setSelectedMail] = useState<MailDetail | null>(null);
-    const [duckAccounts, setDuckAccounts] = useState<DuckAccount[]>([]);
-    const [duckAddresses, setDuckAddresses] = useState<DuckAddress[]>([]);
-    const [duckAddressTotalCount, setDuckAddressTotalCount] = useState(0);
-    const [duckAddressGlobalCount, setDuckAddressGlobalCount] = useState(0);
-    const [duckAddressRefreshBusy, setDuckAddressRefreshBusy] = useState(false);
-    const [duckAddressOffset, setDuckAddressOffset] = useState(0);
-    const [duckAddressPageSize, setDuckAddressPageSize] = useState<PageSizeOption>(DEFAULT_LIST_PAGE_SIZE);
-    const [duckAddressKeyword, setDuckAddressKeyword] = useState("");
-    const [selectedDuckAccountId, setSelectedDuckAccountId] = useState("");
-    const [duckLabel, setDuckLabel] = useState("");
-    const [duckToken, setDuckToken] = useState("");
-    const [duckForwardingMailbox, setDuckForwardingMailbox] = useState("");
-    const [duckNote, setDuckNote] = useState("");
-    const [duckBusy, setDuckBusy] = useState(false);
-    const [duckAccountToRemove, setDuckAccountToRemove] = useState<DuckAccount | null>(null);
-    const [duckAccountToUpdate, setDuckAccountToUpdate] = useState<DuckAccount | null>(null);
-    const [duckAddressToDelete, setDuckAddressToDelete] = useState<DuckAddress | null>(null);
-    const [duckTokenUpdate, setDuckTokenUpdate] = useState("");
 
     const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -209,61 +108,12 @@ export function App() {
     const [rulesMailbox, setRulesMailbox] = useState<Mailbox | null>(null);
     const [composeOpen, setComposeOpen] = useState(false);
 
-    const [clawLoginName, setClawLoginName] = useState("");
-    const [clawLoginCode, setClawLoginCode] = useState("");
-    const [clawCodeSent, setClawCodeSent] = useState(false);
     const [clawBusy, setClawBusy] = useState(false);
 
     const [listenerItems, setListenerItems] = useState<ListenerSnapshot[]>([]);
     const [listenerBusy, setListenerBusy] = useState(false);
     const listenerLoadRef = useRef<Promise<void> | null>(null);
     const [listenersDrawerOpen, setListenersDrawerOpen] = useState(false);
-    const [showListenerReconnectNotice, setShowListenerReconnectNotice] = useState(() => (
-        readBooleanPreference(LISTENER_RECONNECT_NOTICE_STORAGE_KEY, false)
-    ));
-    const [inboxAutoRefresh, setInboxAutoRefresh] = useState(() => (
-        readBooleanPreference(INBOX_AUTO_REFRESH_STORAGE_KEY, true)
-    ));
-    const [listenerStatusRefreshInterval, setListenerStatusRefreshInterval] =
-        useState<RefreshInterval>(() => readRefreshInterval(LISTENER_STATUS_REFRESH_STORAGE_KEY));
-    const [duckAddressRefreshInterval, setDuckAddressRefreshInterval] =
-        useState<RefreshInterval>(() => readRefreshInterval(DUCK_ADDRESS_REFRESH_STORAGE_KEY));
-    const [serverListenerSettings, setServerListenerSettings] = useState<ListenerSettings>({
-        logMode: "quiet",
-        reconnectMode: "standard",
-        inboxSyncInterval: "manual"
-    });
-    const [systemProxyInput, setSystemProxyInput] = useState("");
-    const [systemTimeoutInput, setSystemTimeoutInput] = useState("10000");
-    const [inbucketBaseUrlInput, setInbucketBaseUrlInput] = useState("");
-    const [inbucketUsernameInput, setInbucketUsernameInput] = useState("");
-    const [inbucketPasswordInput, setInbucketPasswordInput] = useState("");
-    const [inbucketHasPassword, setInbucketHasPassword] = useState(false);
-    const [telegramSettings, setTelegramSettings] = useState<TelegramSettings>({
-        enabled: false,
-        chatId: "",
-        hasBotToken: false,
-        botTokenPreview: null,
-        webhookBaseUrl: "",
-        messageFormat: "html",
-        commandsInstalled: false,
-        webhookBaseUrlConfigured: false
-    });
-    const [telegramEnabledInput, setTelegramEnabledInput] = useState(false);
-    const [telegramBotTokenInput, setTelegramBotTokenInput] = useState("");
-    const [telegramChatIdInput, setTelegramChatIdInput] = useState("");
-    const [telegramWebhookBaseUrlInput, setTelegramWebhookBaseUrlInput] = useState("");
-    const [telegramMessageFormatInput, setTelegramMessageFormatInput] = useState<"html" | "plain">("html");
-    const [telegramCommandsBusy, setTelegramCommandsBusy] = useState(false);
-    const [settingsBusy, setSettingsBusy] = useState(false);
-    const [telegramMessage, setTelegramMessage] = useState("");
-    const [telegramSendBusy, setTelegramSendBusy] = useState(false);
-    const [openAiPasswordCopyBusyDuckAddressId, setOpenAiPasswordCopyBusyDuckAddressId] = useState<number | null>(null);
-    const [duckAddressEditorAddress, setDuckAddressEditorAddress] = useState<DuckAddress | null>(null);
-    const [duckAddressEditorForwardingMailbox, setDuckAddressEditorForwardingMailbox] = useState("");
-    const [duckAddressEditorNote, setDuckAddressEditorNote] = useState("");
-    const [openAiCredentialPasswordInput, setOpenAiCredentialPasswordInput] = useState("");
-    const [duckAddressEditorBusy, setDuckAddressEditorBusy] = useState(false);
 
     const activeConnections = useMemo(
         () => connections.filter((connection) => connection.status !== "disconnected"),
@@ -292,57 +142,6 @@ export function App() {
             : listenerItems
     ), [listenerItems, selectedConnection]);
 
-    const activeDuckAccounts = useMemo(
-        () => duckAccounts.filter((account) => account.status !== "disabled"),
-        [duckAccounts]
-    );
-
-    const selectedDuckAccount = useMemo(
-        () => duckAccounts.find((account) => account.id === selectedDuckAccountId) ?? null,
-        [duckAccounts, selectedDuckAccountId]
-    );
-
-    const visibleDuckAddresses = useMemo(() => {
-        return selectedDuckAccount?.id
-            ? duckAddresses.filter((address) => address.account_id === selectedDuckAccount.id)
-            : duckAddresses;
-    }, [duckAddresses, selectedDuckAccount?.id]);
-
-    const lastDuckForwardingMailbox = useMemo(() => {
-        const item = duckAddresses
-            .filter((address) => (
-                address.account_id === selectedDuckAccount?.id &&
-                address.forwarding_mailbox_email &&
-                activeMailboxes.some((mailbox) => mailbox.email === address.forwarding_mailbox_email)
-            ))
-            .sort((a, b) => b.id - a.id)[ 0 ];
-        return item?.forwarding_mailbox_email ?? "";
-    }, [activeMailboxes, duckAddresses, selectedDuckAccount?.id]);
-
-    const labeledDuckForwardingMailbox = useMemo(() => {
-        const label = selectedDuckAccount?.label.trim().toLowerCase();
-        if (!label || !label.includes("@")) return "";
-        return activeMailboxes.find((mailbox) => mailbox.email.toLowerCase() === label)?.email ?? "";
-    }, [activeMailboxes, selectedDuckAccount?.label]);
-
-    const defaultDuckForwardingMailbox = useMemo(() => {
-        if (labeledDuckForwardingMailbox) return labeledDuckForwardingMailbox;
-        if (lastDuckForwardingMailbox) return lastDuckForwardingMailbox;
-        if (selectedConnection?.id) {
-            const rootEmail = selectedConnection.rootPrefix && selectedConnection.domain
-                ? `${selectedConnection.rootPrefix}@${selectedConnection.domain}`
-                : null;
-            const rootMailbox = rootEmail
-                ? activeMailboxes.find((mailbox) =>
-                    mailbox.connection_id === selectedConnection.id && mailbox.email === rootEmail
-                )
-                : null;
-            return rootMailbox?.email
-                ?? activeMailboxes.find((mailbox) => mailbox.connection_id === selectedConnection.id)?.email
-                ?? "";
-        }
-        return activeMailboxes[ 0 ]?.email ?? "";
-    }, [activeMailboxes, labeledDuckForwardingMailbox, lastDuckForwardingMailbox, selectedConnection]);
 
     const listenerSummary = useMemo(() => {
         let running = 0;
@@ -354,6 +153,27 @@ export function App() {
         return {running, total: visibleListeners.length, errors};
     }, [visibleListeners]);
 
+    const preferences = usePreferences();
+    const {showListenerReconnectNotice, inboxAutoRefresh, listenerStatusRefreshInterval} = preferences;
+    const notifier = {showStatus, showError, reportError};
+    const settings = useSystemSettings({...notifier, password, onSaved: () => loadMailboxes(false)});
+    const duck = useDuckMailboxes({
+        ...notifier,
+        password,
+        active: view === "duck",
+        refreshInterval: preferences.duckAddressRefreshInterval,
+        activeMailboxes,
+        selectedConnection
+    });
+    const clawLogin = useClawLogin({
+        ...notifier,
+        setBusy: setClawBusy,
+        onBound: async () => {
+            await loadConnections();
+            await loadMailboxes();
+            loadListeners();
+        }
+    });
 
     function removeToast(id: number) {
         setToasts((items) => items.filter((item) => item.id !== id));
@@ -431,6 +251,7 @@ export function App() {
     }
 
     async function loadMails(mailbox = selectedMailbox, sync = false, connectionId = mailConnectionFilter(mailbox)) {
+        const requestSeq = ++mailRequestSeqRef.current;
         const data = await fetchMails(
             mailbox || undefined,
             mailPageSize,
@@ -439,12 +260,16 @@ export function App() {
             connectionId ?? undefined,
             mailKeyword.trim() || undefined
         );
-        setMails(data.items);
-        setMailTotalCount(data.total ?? data.count ?? data.items.length);
-        if (selectedMail && !data.items.some((mail) => mail.id === selectedMail.id)) {
-            setSelectedMail(null);
+        // 期间已有更新的列表请求时丢弃本次结果，避免旧页码或旧关键字覆盖当前列表。
+        const superseded = requestSeq !== mailRequestSeqRef.current;
+        if (!superseded) {
+            setMails(data.items);
+            setMailTotalCount(data.total ?? data.count ?? data.items.length);
+            setSelectedMail((current) => (
+                current && data.items.some((mail) => mail.id === current.id) ? current : null
+            ));
         }
-        return data.syncErrors ?? [];
+        return {syncErrors: data.syncErrors ?? [], superseded};
     }
 
     async function handleRefreshMails() {
@@ -452,7 +277,9 @@ export function App() {
         mailRefreshInFlightRef.current = true;
         setMailRefreshBusy(true);
         try {
-            const syncErrors = await loadMails(selectedMailbox, true, mailConnectionFilter(selectedMailbox));
+            const {syncErrors, superseded} = await loadMails(selectedMailbox, true, mailConnectionFilter(selectedMailbox));
+            // 同步期间切换过列表时，按当前筛选条件重新读取同步后的结果。
+            if (superseded) await latestRef.current.loadMails();
             if (syncErrors.length > 0) {
                 showError(`邮件列表已更新，但 ${syncErrors.length} 个邮箱同步失败：${syncErrors[0].mailbox}`);
             }
@@ -472,6 +299,12 @@ export function App() {
         )));
     }
 
+    // 供长连接和定时回调读取最新状态，避免闭包停留在旧页码或旧关键字。
+    const latestRef = useRef({loadMails, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t});
+    useEffect(() => {
+        latestRef.current = {loadMails, inboxAutoRefresh, showListenerReconnectNotice, showStatus, reportError, t};
+    });
+
     async function loadListeners() {
         if (listenerLoadRef.current) return listenerLoadRef.current;
         const task = (async () => {
@@ -490,68 +323,6 @@ export function App() {
         return task;
     }
 
-    async function loadDuckAccounts(): Promise<DuckAccount[]> {
-        const items = await fetchDuckAccounts();
-        setDuckAccounts(items);
-        setSelectedDuckAccountId((current) => {
-            if (current && items.some((item) => item.id === current && item.status !== "disabled")) return current;
-            return "";
-        });
-        return items;
-    }
-
-    async function loadDuckAddresses(accountId = selectedDuckAccountId): Promise<DuckAddress[]> {
-        const data = await fetchDuckAddresses({
-            accountId: accountId || undefined,
-            limit: duckAddressPageSize,
-            offset: duckAddressOffset,
-            keyword: duckAddressKeyword.trim() || undefined
-        });
-        const normalizedKeyword = duckAddressKeyword.trim().toLowerCase();
-        const hasUnmatchedDuckAddress = Boolean(normalizedKeyword)
-            && data.items.some((address) => !duckAddressMatchesKeyword(address, normalizedKeyword));
-        const items = normalizedKeyword
-            ? data.items.filter((address) => duckAddressMatchesKeyword(address, normalizedKeyword))
-            : data.items;
-        setDuckAddressTotalCount(
-            hasUnmatchedDuckAddress ? items.length : data.total ?? data.count ?? items.length
-        );
-        setDuckAddresses((current) => {
-            if (!accountId) return items;
-            // 当前账号的列表由后端分页和搜索结果完全决定，避免旧页数据混入搜索结果。
-            const others = duckAddressKeyword.trim()
-                ? []
-                : current.filter((item) => item.account_id !== accountId);
-            return [...items, ...others];
-        });
-        return items;
-    }
-
-    async function loadDuckAddressGlobalCount(): Promise<number> {
-        const data = await fetchDuckAddresses({
-            limit: 1,
-            offset: 0
-        });
-        const count = data.total ?? data.count ?? data.items.length;
-        setDuckAddressGlobalCount(count);
-        return count;
-    }
-
-    async function handleRefreshDuckAddresses() {
-        if (duckBusy || duckAddressRefreshBusy) return;
-        setDuckAddressRefreshBusy(true);
-        try {
-            await Promise.all([
-                loadDuckAddresses(selectedDuckAccountId),
-                loadDuckAddressGlobalCount()
-            ]);
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setDuckAddressRefreshBusy(false);
-        }
-    }
-
     useEffect(() => {
         const savedPassword = getAdminPassword();
         if (!savedPassword) return;
@@ -563,53 +334,35 @@ export function App() {
     }, [view]);
 
     useEffect(() => {
-        localStorage.setItem(LISTENER_RECONNECT_NOTICE_STORAGE_KEY, String(showListenerReconnectNotice));
-    }, [showListenerReconnectNotice]);
-
-    useEffect(() => {
-        localStorage.setItem(INBOX_AUTO_REFRESH_STORAGE_KEY, String(inboxAutoRefresh));
-    }, [inboxAutoRefresh]);
-
-    useEffect(() => {
-        localStorage.setItem(LISTENER_STATUS_REFRESH_STORAGE_KEY, listenerStatusRefreshInterval);
-    }, [listenerStatusRefreshInterval]);
-
-    useEffect(() => {
-        localStorage.setItem(DUCK_ADDRESS_REFRESH_STORAGE_KEY, duckAddressRefreshInterval);
-    }, [duckAddressRefreshInterval]);
-
-    useEffect(() => {
         if (!password) return;
         setAdminPassword(password);
         loadConnections().catch(reportError);
         loadMailboxes().catch(reportError);
-        loadServerListenerSettings().catch(reportError);
-        loadSystemNetworkSettings().catch(reportError);
-        loadInbucketSettings().catch(reportError);
-        loadTelegramSettings().catch(reportError);
-        loadDuckAccounts()
-            .then(() => fetchDuckAddresses({limit: DEFAULT_LIST_PAGE_SIZE, offset: 0}))
-            .then((data) => {
-                setDuckAddresses(data.items);
-                setDuckAddressTotalCount(data.total ?? data.count ?? data.items.length);
-                loadDuckAddressGlobalCount().catch(reportError);
-            })
-            .catch(reportError);
     }, [password]);
 
     useEffect(() => {
         if (!password) return;
         const events = createEventSource();
+        let timer: number | undefined;
         events.addEventListener("mail", () => {
-            if (!inboxAutoRefresh) return;
-            loadMails().catch(reportError);
+            if (!latestRef.current.inboxAutoRefresh) return;
+            // 批量同步会连续推送事件，合并为一次刷新。
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+                const latest = latestRef.current;
+                latest.loadMails().catch(latest.reportError);
+            }, MAIL_EVENT_DEBOUNCE_MS);
         });
         events.onerror = () => {
-            if (!showListenerReconnectNotice) return;
-            showStatus(t("flash.events.reconnecting"));
+            const latest = latestRef.current;
+            if (!latest.showListenerReconnectNotice) return;
+            latest.showStatus(latest.t("flash.events.reconnecting"));
         };
-        return () => events.close();
-    }, [password, selectedConnection?.id, selectedMailbox, inboxAutoRefresh, showListenerReconnectNotice]);
+        return () => {
+            window.clearTimeout(timer);
+            events.close();
+        };
+    }, [password]);
 
     useEffect(() => {
         if (!password) return;
@@ -634,53 +387,9 @@ export function App() {
     }, [password, selectedMailbox, mailOffset, mailPageSize, mailKeyword]);
 
     useEffect(() => {
-        if (!password || view !== "duck") return;
-        loadDuckAddresses(selectedDuckAccountId).catch(reportError);
-    }, [password, view, selectedDuckAccountId, duckAddressOffset, duckAddressPageSize, duckAddressKeyword]);
-
-    useEffect(() => {
-        if (!password || view !== "duck") return;
-        const intervalMs = REFRESH_INTERVAL_MS[ duckAddressRefreshInterval ];
-        if (!intervalMs) return;
-        const timer = window.setInterval(() => {
-            if (duckBusy || duckAddressRefreshBusy) return;
-            handleRefreshDuckAddresses();
-        }, intervalMs);
-        return () => window.clearInterval(timer);
-    }, [
-        password,
-        view,
-        duckAddressRefreshInterval,
-        selectedDuckAccountId,
-        duckAddressOffset,
-        duckAddressPageSize,
-        duckAddressKeyword,
-        duckBusy,
-        duckAddressRefreshBusy
-    ]);
-
-    useEffect(() => {
-        if (!password || view !== "duck") return;
-        if (selectedDuckAccountId && activeDuckAccounts.some((account) => account.id === selectedDuckAccountId)) return;
-        if (selectedDuckAccountId) {
-            setSelectedDuckAccountId("");
-        }
-    }, [activeDuckAccounts, password, selectedDuckAccountId, view]);
-
-    useEffect(() => {
         setMailOffset(0);
         setSelectedMail(null);
     }, [selectedMailbox, selectedConnection?.id]);
-
-    useEffect(() => {
-        setDuckAddressOffset(0);
-    }, [selectedDuckAccountId]);
-
-    useEffect(() => {
-        if (!password || view !== "duck") return;
-        if (!defaultDuckForwardingMailbox) return;
-        setDuckForwardingMailbox(defaultDuckForwardingMailbox);
-    }, [password, view, defaultDuckForwardingMailbox]);
 
     async function handleCreateMailbox() {
         try {
@@ -718,59 +427,6 @@ export function App() {
             setSelectedConnectionId(mailbox.connection_id);
         }
         setSelectedMailbox(value);
-    }
-
-    function handleSelectDuckAccount(value: string) {
-        setSelectedDuckAccountId(value === ALL_SELECT_VALUE ? "" : value);
-        setDuckAddressOffset(0);
-    }
-
-    async function handleSendClawCode() {
-        setClawBusy(true);
-        try {
-            const loginName = normalizeLoginName(clawLoginName);
-            if (!CLAW_LOGIN_NAME_PATTERN.test(loginName)) {
-                showError(t("conn.error.emailFormat"));
-                return;
-            }
-            setClawLoginName(loginName);
-            await sendConnectionLoginCode(loginEmailFromName(loginName));
-            setClawCodeSent(true);
-            showStatus(t("flash.code.sent"));
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setClawBusy(false);
-        }
-    }
-
-    async function handleVerifyClawCode() {
-        setClawBusy(true);
-        try {
-            const loginName = normalizeLoginName(clawLoginName);
-            const code = clawLoginCode.trim();
-            if (!CLAW_LOGIN_NAME_PATTERN.test(loginName)) {
-                showError(t("conn.error.emailFormat"));
-                return;
-            }
-            if (!/^\d+$/.test(code)) {
-                showError(t("conn.error.codeFormat"));
-                return;
-            }
-            setClawLoginName(loginName);
-            const result = await verifyConnectionLoginCode(loginEmailFromName(loginName), code);
-            setClawLoginCode("");
-            setClawCodeSent(false);
-            setClawLoginName("");
-            showStatus(t("flash.claw.bound", {n: result.syncedMailboxes}));
-            await loadConnections();
-            await loadMailboxes();
-            loadListeners();
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setClawBusy(false);
-        }
     }
 
     async function handleRefreshConnection(connectionId = selectedConnection?.id) {
@@ -859,295 +515,11 @@ export function App() {
         }
     }
 
-    async function loadServerListenerSettings() {
-        try {
-            setServerListenerSettings(await fetchListenerSettings());
-        } catch (err) {
-            reportError(err);
-        }
-    }
-
-    async function loadSystemNetworkSettings() {
-        try {
-            const settings = await fetchSystemNetworkSettings();
-            setSystemProxyInput(settings.proxyUrl);
-            setSystemTimeoutInput(String(settings.timeoutMs));
-        } catch (err) {
-            reportError(err);
-        }
-    }
-
-    async function handleSaveSettings() {
-        const timeoutMs = Number(systemTimeoutInput);
-        if (!Number.isFinite(timeoutMs)) {
-            showError("系统请求超时时间必须是数字");
-            return;
-        }
-        setSettingsBusy(true);
-        try {
-            const [listenerSaved, networkSaved, inbucketSaved, telegramSaved] = await Promise.all([
-                updateListenerSettings(serverListenerSettings),
-                updateSystemNetworkSettings({
-                    proxyUrl: systemProxyInput.trim(),
-                    timeoutMs
-                }),
-                updateInbucketSettings({
-                    baseUrl: inbucketBaseUrlInput.trim(),
-                    username: inbucketUsernameInput.trim(),
-                    password: inbucketPasswordInput || undefined
-                }),
-                updateTelegramSettings({
-                    enabled: telegramEnabledInput,
-                    chatId: telegramChatIdInput.trim(),
-                    messageFormat: telegramMessageFormatInput,
-                    webhookBaseUrl: telegramWebhookBaseUrlInput.trim(),
-                    botToken: telegramBotTokenInput.trim() || undefined
-                })
-            ]);
-            setServerListenerSettings(listenerSaved);
-            setSystemProxyInput(networkSaved.proxyUrl);
-            setSystemTimeoutInput(String(networkSaved.timeoutMs));
-            setInbucketBaseUrlInput(inbucketSaved.baseUrl);
-            setInbucketUsernameInput(inbucketSaved.username);
-            setInbucketHasPassword(inbucketSaved.hasPassword);
-            setInbucketPasswordInput("");
-            await loadMailboxes(false);
-            applyTelegramSettings(telegramSaved);
-            showStatus("系统配置已保存");
-        } catch (err) {
-            reportError(err);
-            await Promise.all([
-                loadServerListenerSettings(),
-                loadSystemNetworkSettings(),
-                loadInbucketSettings(),
-                loadTelegramSettings()
-            ]);
-        } finally {
-            setSettingsBusy(false);
-        }
-    }
-
-    function applyTelegramSettings(settings: TelegramSettings) {
-        setTelegramSettings(settings);
-        setTelegramEnabledInput(settings.enabled);
-        setTelegramChatIdInput(settings.chatId);
-        setTelegramWebhookBaseUrlInput(settings.webhookBaseUrl);
-        setTelegramBotTokenInput("");
-        setTelegramMessageFormatInput(settings.messageFormat);
-    }
-
-    async function loadInbucketSettings() {
-        try {
-            const settings = await fetchInbucketSettings();
-            setInbucketBaseUrlInput(settings.baseUrl);
-            setInbucketUsernameInput(settings.username);
-            setInbucketHasPassword(settings.hasPassword);
-            setInbucketPasswordInput("");
-        } catch (err) {
-            reportError(err);
-        }
-    }
-
-    async function loadTelegramSettings() {
-        try {
-            applyTelegramSettings(await fetchTelegramSettings());
-        } catch (err) {
-            reportError(err);
-        }
-    }
-
-    async function handleCopyDuckOpenAiPassword(address: DuckAddress) {
-        if (!address.has_openai_password) return;
-        setOpenAiPasswordCopyBusyDuckAddressId(address.id);
-        try {
-            const passwordValue = await fetchDuckAddressOpenAiPassword(address.id);
-            await navigator.clipboard.writeText(passwordValue);
-            showStatus("OpenAI 密码已复制");
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setOpenAiPasswordCopyBusyDuckAddressId(null);
-        }
-    }
-
-    function handleCopyDuckAddress(address: DuckAddress) {
-        navigator.clipboard.writeText(address.address).catch(reportError);
-        showStatus("Duck 邮箱已复制");
-    }
-
-    async function handleOpenDuckAddressEditor(address: DuckAddress) {
-        setDuckAddressEditorAddress(address);
-        setDuckAddressEditorForwardingMailbox(address.forwarding_mailbox_email ?? "");
-        setDuckAddressEditorNote(address.note ?? "");
-        setOpenAiCredentialPasswordInput("");
-        setDuckAddressEditorBusy(true);
-        try {
-            const passwordValue = address.has_openai_password
-                ? await fetchDuckAddressOpenAiPassword(address.id).catch(() => "")
-                : "";
-            setOpenAiCredentialPasswordInput(passwordValue);
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setDuckAddressEditorBusy(false);
-        }
-    }
-
-    async function handleSaveDuckAddressEditor() {
-        if (!duckAddressEditorAddress) return;
-        setDuckAddressEditorBusy(true);
-        try {
-            await updateDuckAddress(duckAddressEditorAddress.id, {
-                forwardingMailboxEmail: duckAddressEditorForwardingMailbox || null,
-                note: duckAddressEditorNote || null
-            });
-            const row = await updateDuckAddressOpenAiPassword(duckAddressEditorAddress.id, {
-                password: openAiCredentialPasswordInput || null
-            });
-            setDuckAddresses((items) => items.map((item) => item.id === row.id ? row : item));
-            setDuckAddressEditorAddress(null);
-            showStatus("Duck 邮箱记录已保存");
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setDuckAddressEditorBusy(false);
-        }
-    }
-
-    async function handleTelegramCommands(action: "install" | "uninstall") {
-        setTelegramCommandsBusy(true);
-        try {
-            if (action === "install") {
-                await installTelegramCommands();
-                showStatus("Telegram 邮件命令已安装");
-            } else {
-                await uninstallTelegramCommands();
-                showStatus("Telegram 邮件命令已卸载");
-            }
-            await loadTelegramSettings();
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setTelegramCommandsBusy(false);
-        }
-    }
-
-    async function handleSendTelegramMessage() {
-        const text = telegramMessage.trim();
-        if (!text) {
-            showError("请输入要发送的消息内容");
-            return;
-        }
-        setTelegramSendBusy(true);
-        try {
-            await sendTelegramNotification(text);
-            setTelegramMessage("");
-            showStatus("Telegram 消息已发送");
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setTelegramSendBusy(false);
-        }
-    }
-
     function handleOpenConnectionListeners(connection: ClawAuthStatus) {
         if (connection.id) {
             setSelectedConnectionId(connection.id);
         }
         setListenersDrawerOpen(true);
-    }
-
-    async function handleCreateDuckAccount() {
-        setDuckBusy(true);
-        try {
-            const account = await createDuckAccount({
-                label: duckLabel.trim(),
-                token: duckToken.trim()
-            });
-            setDuckLabel("");
-            setDuckToken("");
-            showStatus(`Duck Token 已保存 · ${account.label}`);
-            await loadDuckAccounts();
-            await loadDuckAddressGlobalCount();
-            await loadDuckAddresses(selectedDuckAccountId);
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setDuckBusy(false);
-        }
-    }
-
-    async function handleGenerateDuckAddress() {
-        if (!selectedDuckAccount?.id) return;
-        setDuckBusy(true);
-        try {
-            const row = await generateDuckAddress(selectedDuckAccount.id, {
-                forwardingMailboxEmail: duckForwardingMailbox || undefined,
-                note: duckNote || undefined
-            });
-            setDuckNote("");
-            showStatus(`已生成 Duck 邮箱 · ${row.address}`);
-            await loadDuckAccounts();
-            await loadDuckAddressGlobalCount();
-            await loadDuckAddresses(selectedDuckAccount.id);
-        } catch (err) {
-            reportError(err);
-            await loadDuckAccounts().catch(() => undefined);
-        } finally {
-            setDuckBusy(false);
-        }
-    }
-
-    async function handleDeleteDuckAddress() {
-        if (!duckAddressToDelete) return;
-        const address = duckAddressToDelete;
-        setDuckBusy(true);
-        try {
-            await deleteDuckAddress(address.id);
-            setDuckAddressToDelete(null);
-            setDuckAddresses((items) => items.filter((item) => item.id !== address.id));
-            setDuckAddressTotalCount((count) => Math.max(0, count - 1));
-            setDuckAddressGlobalCount((count) => Math.max(0, count - 1));
-            showStatus(`Duck 邮箱记录已删除 · ${address.address}`);
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setDuckBusy(false);
-        }
-    }
-
-    async function handleDisableDuckAccount() {
-        if (!duckAccountToRemove) return;
-        setDuckBusy(true);
-        try {
-            const removedId = duckAccountToRemove.id;
-            await deleteDuckAccount(removedId);
-            showStatus(`Duck Token 已删除 · ${duckAccountToRemove.label}`);
-            setDuckAccountToRemove(null);
-            setDuckAddresses((items) => items.filter((item) => item.account_id !== removedId));
-            await loadDuckAccounts();
-            await loadDuckAddressGlobalCount();
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setDuckBusy(false);
-        }
-    }
-
-    async function handleUpdateDuckAccountToken() {
-        if (!duckAccountToUpdate || !duckTokenUpdate.trim()) return;
-        setDuckBusy(true);
-        try {
-            const account = await updateDuckAccountToken(duckAccountToUpdate.id, duckTokenUpdate.trim());
-            setDuckAccountToUpdate(null);
-            setDuckTokenUpdate("");
-            setDuckAccounts((items) => items.map((item) => item.id === account.id ? account : item));
-            showStatus(`Duck Token 已更新 · ${account.label}`);
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setDuckBusy(false);
-        }
     }
 
     function handleLogout() {
@@ -1156,11 +528,7 @@ export function App() {
         setLoginInput("");
         setLoginError("");
         setConnections([]);
-        setDuckAccounts([]);
-        setDuckAddresses([]);
-        setSelectedDuckAccountId("");
-        setDuckAccountToUpdate(null);
-        setDuckAddressEditorAddress(null);
+        duck.reset();
         setSelectedConnectionId("");
         setListenerItems([]);
         setListenersDrawerOpen(false);
@@ -1172,61 +540,17 @@ export function App() {
     }
 
     if (!password) {
-        const stamp = new Date()
-            .toLocaleString("sv-SE", {timeZone: "Asia/Shanghai", hour12: false})
-            .slice(0, 19);
         return (
-            <main className="login-shell">
-                <PrefsBar variant="login"/>
-                <section className="stage">
-                    <div className="brand-row">
-                        <span className="mark">C</span>
-                        <span className="brand-name">ClawEmail</span>
-                        <span className="version">v0.1</span>
-                    </div>
-                    <div className="pitch">
-                        <h1>
-                            {t("login.headline.1")}<br/>
-                            <span className="lime">{t("login.headline.2")}</span>
-                        </h1>
-                        <p>{t("login.pitch")}</p>
-                    </div>
-                    <div className="stamp">
-                        {t("login.stamp.session")} · {stamp} utc+8
-                        <span style={{marginLeft: 14, color: "var(--accent-fg)"}}>● {t("login.stamp.online")}</span>
-                    </div>
-                </section>
-
-                <section className="login-form">
-                    <div className="field">
-                        <label>{t("login.field.password")}</label>
-                        <div className="login-password-row">
-                            <input
-                                type="password"
-                                autoFocus
-                                value={loginInput}
-                                placeholder={t("login.placeholder.password")}
-                                disabled={loginBusy}
-                                onChange={(event) => {
-                                    setLoginInput(event.target.value);
-                                    setLoginError("");
-                                }}
-                                onKeyDown={(event) => {
-                                    if (event.key === "Enter") handleLogin();
-                                }}
-                            />
-                            <button
-                                className="primary"
-                                onClick={() => handleLogin()}
-                                disabled={loginBusy || !loginInput}
-                            >
-                                {loginBusy ? t("login.btn.verifying") : t("login.btn.enter")}
-                            </button>
-                        </div>
-                    </div>
-                    {loginError && <div className="err" style={{marginTop: 18}}>{loginError}</div>}
-                </section>
-            </main>
+            <LoginView
+                value={loginInput}
+                error={loginError}
+                busy={loginBusy}
+                onChange={(value) => {
+                    setLoginInput(value);
+                    setLoginError("");
+                }}
+                onSubmit={() => handleLogin()}
+            />
         );
     }
 
@@ -1234,7 +558,7 @@ export function App() {
     const readCount = mails.filter((mail) => mail.read_at).length;
     const unreadCount = mailTotal - readCount;
     const onlineConnections = activeConnections.filter((connection) => connection.connected).length;
-    const duckAddressCount = duckAddressGlobalCount;
+    const duckAddressCount = duck.duckAddressGlobalCount;
 
     return (
         <main className="app-shell resource-shell">
@@ -1407,174 +731,37 @@ export function App() {
                                 <span>{mailboxSyncBusy ? t("toolbar.syncing") : t("toolbar.sync")}</span>
                             </button>
                         )}
-                        {view === "duck" && activeDuckAccounts.length > 0 && (
-                            <>
-                                <Select
-                                    value={selectedDuckAccountId || ALL_SELECT_VALUE}
-                                    onValueChange={handleSelectDuckAccount}
-                                >
-                                    <SelectTrigger className="toolbar-select">
-                                        <SelectValue placeholder="全部 Duck Token"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value={ALL_SELECT_VALUE}>全部 Duck Token</SelectItem>
-                                        {activeDuckAccounts.map((account) => (
-                                            <SelectItem key={account.id} value={account.id}>
-                                                {account.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                {selectedDuckAccount && (
-                                    <>
-                                        <button
-                                            onClick={() => {
-                                                setDuckAccountToUpdate(selectedDuckAccount);
-                                                setDuckTokenUpdate("");
-                                            }}
-                                            disabled={duckBusy}
-                                        >
-                                            更新当前 Token
-                                        </button>
-                                        <button
-                                            className="danger"
-                                            onClick={() => setDuckAccountToRemove(selectedDuckAccount)}
-                                            disabled={duckBusy}
-                                        >
-                                            删除当前 Token
-                                        </button>
-                                    </>
-                                )}
-                            </>
-                        )}
+                        {view === "duck" && <DuckToolbar duck={duck}/>}
                     </div>
                 </header>
 
                 {view === "dashboard" && (
-                    <section className="dashboard-page">
-                        <div className="hero-board">
-                            <h2>{onlineConnections} 个连接正在服务 {activeMailboxes.length} 个子邮箱，当前列表共 {mailTotal} 封邮件。</h2>
-                            <p>
-                                {listenerSummary.errors > 0 ? "存在监听异常，建议先进入连接管理处理。" : "连接和监听状态正常，可以继续管理邮箱或查看收件。"}
-                                {selectedMailbox ? ` 当前邮件统计范围：${selectedMailbox}。` : " 当前邮件统计范围：全部邮箱。"}
-                            </p>
-                            <div className="hero-actions">
-                                <button className="primary" onClick={() => setView("connections")}>查看连接</button>
-                                <button onClick={() => setView("mailboxes")}>管理邮箱</button>
-                                <button onClick={() => setView("inbox")}>查看邮件</button>
-                                <button
-                                    disabled={mailRefreshBusy}
-                                    onClick={handleRefreshMails}
-                                >
-                                    {mailRefreshBusy ? "刷新中..." : "刷新统计"}
-                                </button>
-                            </div>
-                        </div>
-                        <div className="stats-grid">
-                            <div className="stat-card">
-                                <span>连接在线</span><strong>{onlineConnections} / {activeConnections.length}</strong>
-                            </div>
-                            <div className="stat-card">
-                                <span>监听通道</span><strong>{listenerSummary.running} / {listenerSummary.total}</strong>
-                            </div>
-                            <div className="stat-card"><span>子邮箱总数</span><strong>{activeMailboxes.length}</strong>
-                            </div>
-                            <div className="stat-card"><span>Duck 邮箱</span><strong>{duckAddressCount}</strong>
-                            </div>
-                            <div className="stat-card">
-                                <span>当前列表总共</span><strong>{mailTotal}</strong>
-                            </div>
-                            <div className="stat-card">
-                                <span>已读/未读</span><strong>{readCount} / {unreadCount}</strong>
-                            </div>
-                        </div>
-                    </section>
+                    <DashboardView
+                        onlineConnections={onlineConnections}
+                        connectionCount={activeConnections.length}
+                        mailboxCount={activeMailboxes.length}
+                        duckAddressCount={duckAddressCount}
+                        mailTotal={mailTotal}
+                        readCount={readCount}
+                        unreadCount={unreadCount}
+                        listenerSummary={listenerSummary}
+                        selectedMailbox={selectedMailbox}
+                        refreshing={mailRefreshBusy}
+                        onRefresh={handleRefreshMails}
+                        onNavigate={setView}
+                    />
                 )}
 
                 {view === "connections" && (
-                    <section className="connections-page">
-                        <div className="connection-bind">
-                            <div>
-                                <strong>新增连接</strong>
-                                <p>连接管理只负责绑定、刷新、断开和监听健康。</p>
-                            </div>
-                            <div className="login-name-field">
-                                <input
-                                    type="text"
-                                    inputMode="email"
-                                    value={clawLoginName}
-                                    onChange={(event) => setClawLoginName(normalizeLoginName(event.target.value))}
-                                    placeholder={t("conn.input.email")}
-                                    disabled={clawBusy}
-                                />
-                                <span>{CLAW_LOGIN_DOMAIN}</span>
-                            </div>
-                            {clawCodeSent && (
-                                <input
-                                    value={clawLoginCode}
-                                    onChange={(event) => setClawLoginCode(event.target.value.replace(/\D/g, ""))}
-                                    placeholder={t("conn.input.code")}
-                                    disabled={clawBusy}
-                                />
-                            )}
-                            <div className="actions">
-                                <button onClick={handleSendClawCode} disabled={clawBusy || !clawLoginName}>
-                                    {clawCodeSent ? t("conn.action.resendCode") : t("conn.action.sendCode")}
-                                </button>
-                                {clawCodeSent && (
-                                    <button className="primary" onClick={handleVerifyClawCode}
-                                            disabled={clawBusy || !clawLoginCode}>
-                                        {t("conn.action.bind")}
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-
-                        <div className="connection-grid">
-                            {connections.map((connection) => (
-                                <article className="connection-card"
-                                         key={connection.id ?? connection.userEmail ?? "unknown"}>
-                                    <div className="card-head">
-                                        <div>
-                                            <h2>{connection.label ?? connection.userEmail ?? connection.workspaceName ?? "未命名连接"}</h2>
-                                            <div
-                                                className="subtle">{connection.workspaceName ?? connection.workspaceId ?? "未识别工作区"}</div>
-                                        </div>
-                                        <span
-                                            className={`tag ${connection.connected ? "ok" : connection.status === "disconnected" ? "muted" : "danger"}`}>
-                      <span
-                          className={`dot ${connection.connected ? "live" : connection.status === "disconnected" ? "" : "danger"}`}/>
-                                            {statusLabel(connection)}
-                    </span>
-                                    </div>
-                                    <dl className="connection-meta">
-                                        <dt>账号</dt>
-                                        <dd>{connection.userEmail ?? "—"}</dd>
-                                        <dt>根邮箱</dt>
-                                        <dd>{connection.rootPrefix && connection.domain ? `${connection.rootPrefix}@${connection.domain}` : "—"}</dd>
-                                        <dt>API Key</dt>
-                                        <dd>{connection.apiKeyPrefix ? `${connection.apiKeyPrefix}···${connection.apiKeySuffix}` : "—"}</dd>
-                                    </dl>
-                                    <div className="card-actions">
-                                        <button onClick={() => connection.id && handleRefreshConnection(connection.id)}
-                                                disabled={clawBusy || !connection.id}>刷新
-                                        </button>
-                                        <button onClick={() => handleOpenConnectionListeners(connection)}>监听</button>
-                                        <button className="danger"
-                                                onClick={() => connection.id && handleDisconnectConnection(connection.id)}
-                                                disabled={clawBusy || !connection.id || connection.status === "disconnected"}>断开
-                                        </button>
-                                        {!connection.connected && (
-                                            <button className="danger"
-                                                    onClick={() => handleDeleteConnection(connection)}
-                                                    disabled={clawBusy || !connection.id}>删除
-                                            </button>
-                                        )}
-                                    </div>
-                                </article>
-                            ))}
-                        </div>
-                    </section>
+                    <ConnectionsView
+                        login={clawLogin}
+                        connections={connections}
+                        busy={clawBusy}
+                        onRefresh={handleRefreshConnection}
+                        onOpenListeners={handleOpenConnectionListeners}
+                        onDisconnect={handleDisconnectConnection}
+                        onDelete={handleDeleteConnection}
+                    />
                 )}
 
                 {view === "mailboxes" && (
@@ -1594,167 +781,7 @@ export function App() {
                     />
                 )}
 
-                {view === "duck" && (
-                    <section className="duck-page">
-                        <div className="duck-bind">
-                            <div>
-                                <strong>绑定 Duck Token</strong>
-                                <p>Token 只保存在后端数据库，前端只显示掩码。接口来自 DuckDuckGo Email Protection
-                                    的非公开地址生成请求。</p>
-                            </div>
-                            <input
-                                value={duckLabel}
-                                onChange={(event) => setDuckLabel(event.target.value)}
-                                placeholder="标签，例如 DDG 主账号"
-                                disabled={duckBusy}
-                            />
-                            <input
-                                type="password"
-                                value={duckToken}
-                                onChange={(event) => setDuckToken(event.target.value)}
-                                placeholder="Bearer Token"
-                                disabled={duckBusy}
-                            />
-                            <button
-                                className="primary"
-                                onClick={handleCreateDuckAccount}
-                                disabled={duckBusy || !duckLabel.trim() || !duckToken.trim()}
-                            >
-                                保存 Token
-                            </button>
-                        </div>
-
-                        {activeDuckAccounts.length === 0 ? (
-                            <div className="empty-state">
-                                <span className="big">暂无 Duck Token</span>
-                                先从 DuckDuckGo 扩展或页面请求里复制 Authorization Bearer Token，然后保存到这里。
-                            </div>
-                        ) : (
-                            <>
-                                <div className="duck-generate">
-                                    <div>
-                                        <strong>生成 Private Duck Address</strong>
-                                        <p>{selectedDuckAccount ? `${selectedDuckAccount.label} · ${selectedDuckAccount.token_prefix ?? "********"}···${selectedDuckAccount.token_suffix ?? "****"}` : "请选择 Duck Token"}</p>
-                                    </div>
-                                    <Select
-                                        value={duckForwardingMailbox || ALL_SELECT_VALUE}
-                                        onValueChange={(value) => setDuckForwardingMailbox(value === ALL_SELECT_VALUE ? "" : value)}
-                                        disabled={activeMailboxes.length === 0}
-                                    >
-                                        <SelectTrigger className="toolbar-select mailbox-select">
-                                            <SelectValue placeholder="转发目标"/>
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {activeMailboxes.map((mailbox) => (
-                                                <SelectItem key={mailbox.id}
-                                                            value={mailbox.email}>{mailbox.email}</SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <input
-                                        value={duckNote}
-                                        onChange={(event) => setDuckNote(event.target.value)}
-                                        placeholder="备注，例如注册用途"
-                                        disabled={duckBusy}
-                                    />
-                                    <button
-                                        className="primary"
-                                        onClick={handleGenerateDuckAddress}
-                                        disabled={duckBusy || !selectedDuckAccount}
-                                    >
-                                        {duckBusy ? "生成中" : "生成地址"}
-                                    </button>
-                                </div>
-                                <div className="duck-note-line">
-                                    <span>
-                                        Duck 邮箱记录：{selectedDuckAccount?.label ?? "未选择 Token"} · {duckAddressTotalCount} 条
-                                    </span>
-                                </div>
-                                <TablePager
-                                    keyword={duckAddressKeyword}
-                                    onKeywordChange={setDuckAddressKeyword}
-                                    offset={duckAddressOffset}
-                                    total={duckAddressTotalCount}
-                                    pageSize={duckAddressPageSize}
-                                    onOffsetChange={setDuckAddressOffset}
-                                    onPageSizeChange={setDuckAddressPageSize}
-                                    onRefresh={handleRefreshDuckAddresses}
-                                    refreshing={duckAddressRefreshBusy}
-                                    disabled={duckBusy}
-                                    placeholder="搜索 Duck、目标邮箱、备注"
-                                />
-
-                                <div className="duck-table">
-                                    <div className="duck-row head">
-                                        <span>Duck 邮箱</span>
-                                        <span>目标邮箱</span>
-                                        <span>OpenAI 密码</span>
-                                        <span>备注</span>
-                                        <span>创建于</span>
-                                        <span>操作</span>
-                                    </div>
-                                    {visibleDuckAddresses.length === 0 ? (
-                                        <div className="empty-state">
-                                            <span className="big">暂无生成记录</span>
-                                            点击“生成地址”后会保存到这里。
-                                        </div>
-                                    ) : visibleDuckAddresses.map((item) => (
-                                        <div className="duck-row" key={item.id}>
-                                            <div className="email-cell" data-label="Duck 邮箱">
-                                                <button
-                                                    type="button"
-                                                    className="email-copy-button"
-                                                    onClick={() => handleCopyDuckAddress(item)}
-                                                    title="点击复制 Duck 邮箱"
-                                                >
-                                                    <span className="e">{item.address}</span>
-                                                </button>
-                                            </div>
-                                            <span className="time-cell" data-label="目标邮箱">{item.forwarding_mailbox_email ?? "—"}</span>
-                                            <div className="password-cell" data-label="OpenAI 密码">
-                                                {item.has_openai_password ? (
-                                                    <button
-                                                        type="button"
-                                                        className="password-copy-button"
-                                                        onClick={() => handleCopyDuckOpenAiPassword(item)}
-                                                        disabled={openAiPasswordCopyBusyDuckAddressId === item.id}
-                                                        title="点击复制 OpenAI 密码"
-                                                    >
-                                                        <span className="mono">
-                                                            {openAiPasswordCopyBusyDuckAddressId === item.id ? "复制中..." : "********"}
-                                                        </span>
-                                                    </button>
-                                                ) : (
-                                                    <span className="mono muted">—</span>
-                                                )}
-                                            </div>
-                                            <span className="time-cell" data-label="备注">{item.note ?? "—"}</span>
-                                            <span className="time-cell" data-label="创建于">{formatServerTime(item.created_at)}</span>
-                                            <div className="ops" data-label="操作">
-                                                <button
-                                                    className="icon-btn"
-                                                    onClick={() => handleOpenDuckAddressEditor(item)}
-                                                    title="编辑记录"
-                                                    aria-label="编辑记录"
-                                                >
-                                                    <Pencil size={14} aria-hidden="true"/>
-                                                </button>
-                                                <button
-                                                    className="icon-btn danger"
-                                                    onClick={() => setDuckAddressToDelete(item)}
-                                                    title="删除"
-                                                    aria-label="删除"
-                                                >
-                                                    <Trash2 size={14} aria-hidden="true"/>
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </>
-                        )}
-                    </section>
-                )}
+                {view === "duck" && <DuckView duck={duck} activeMailboxes={activeMailboxes}/>}
 
                 {view === "inbox" && (
                     <InboxView
@@ -1809,363 +836,15 @@ export function App() {
                     />
                 )}
 
-                {view === "notifications" && (
-                    <section className="notifications-page">
-                        <div className="notify-panel">
-                            <div className="notify-head">
-                                <div>
-                                    <strong>Telegram 消息发送</strong>
-                                    <p>把要转发的内容粘贴到这里，点击发送后由已配置的机器人发送到指定 Chat。</p>
-                                </div>
-                                <span
-                                    className={`tag ${telegramSettings.enabled && telegramSettings.hasBotToken && telegramSettings.chatId ? "ok" : "muted"}`}>
-                                    <span
-                                        className={`dot ${telegramSettings.enabled && telegramSettings.hasBotToken && telegramSettings.chatId ? "live" : ""}`}/>
-                                    {telegramSettings.enabled ? "已启用" : "未启用"}
-                                </span>
-                            </div>
-                            <div className="notify-actions">
-                                <span>
-                                    {telegramSettings.commandsInstalled
-                                        ? "邮件命令已安装：/latest、/unread、/help"
-                                        : telegramSettings.webhookBaseUrlConfigured
-                                            ? "可安装 /latest、/unread、/help 邮件查询命令"
-                                            : "请在系统设置中填写公开 HTTPS 地址"}
-                                </span>
-                                {telegramSettings.commandsInstalled ? (
-                                    <button
-                                        onClick={() => handleTelegramCommands("uninstall")}
-                                        disabled={telegramCommandsBusy}
-                                    >
-                                        {telegramCommandsBusy ? "处理中" : "卸载命令"}
-                                    </button>
-                                ) : (
-                                    <>
-                                        <button
-                                            onClick={() => handleTelegramCommands("install")}
-                                            disabled={telegramCommandsBusy || !telegramSettings.webhookBaseUrlConfigured || !telegramSettings.enabled || !telegramSettings.hasBotToken || !telegramSettings.chatId}
-                                        >
-                                            {telegramCommandsBusy ? "处理中" : "安装邮件命令"}
-                                        </button>
-                                    </>
-                                )}
-                            </div>
-                            <textarea
-                                className="notify-textarea"
-                                value={telegramMessage}
-                                onChange={(event) => setTelegramMessage(event.target.value)}
-                                placeholder="输入要发送到 Telegram 的内容"
-                                maxLength={4096}
-                                disabled={telegramSendBusy}
-                            />
-                            <div className="notify-actions">
-                                <span>{telegramMessage.trim().length} / 4096</span>
-                                <button
-                                    className="primary"
-                                    onClick={handleSendTelegramMessage}
-                                    disabled={telegramSendBusy || !telegramMessage.trim()}
-                                >
-                                    {telegramSendBusy ? "发送中" : "发送消息"}
-                                </button>
-                            </div>
-                            {( !telegramSettings.enabled || !telegramSettings.hasBotToken || !telegramSettings.chatId ) && (
-                                <div className="empty-state">
-                                    <span className="big">Telegram 尚未配置完整</span>
-                                    请先到系统设置里填写 Bot Token、Chat ID 并启用消息通知。
-                                </div>
-                            )}
-                        </div>
-                    </section>
-                )}
+                {view === "notifications" && <NotificationsView settings={settings}/>}
 
                 {view === "settings" && (
-                    <section className="settings-page">
-                        <div className="settings-panel">
-                            <div>
-                                <strong>监听与刷新</strong>
-                                <p>后台同步设置保存在服务端；页面刷新设置只影响当前浏览器的展示。</p>
-                            </div>
-                            <label className="setting-row">
-                                <span>
-                                    <strong>监听重连提示</strong>
-                                    <small>实时通道断开时是否弹出右上角消息。</small>
-                                </span>
-                                <input
-                                    type="checkbox"
-                                    checked={showListenerReconnectNotice}
-                                    onChange={(event) => setShowListenerReconnectNotice(event.target.checked)}
-                                />
-                            </label>
-                            <label className="setting-row">
-                                <span>
-                                    <strong>收件自动刷新</strong>
-                                    <small>收到实时新邮件事件后自动刷新当前收件列表。</small>
-                                </span>
-                                <input
-                                    type="checkbox"
-                                    checked={inboxAutoRefresh}
-                                    onChange={(event) => setInboxAutoRefresh(event.target.checked)}
-                                />
-                            </label>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>后台收件同步</strong>
-                                    <small>API 进程运行时按固定频率同步全部活跃邮箱，新邮件入库后会执行 Telegram 告警规则。</small>
-                                </span>
-                                <Select
-                                    value={serverListenerSettings.inboxSyncInterval}
-                                    onValueChange={(value) => setServerListenerSettings({
-                                        ...serverListenerSettings,
-                                        inboxSyncInterval: value as ListenerSettings["inboxSyncInterval"]
-                                    })}
-                                    disabled={settingsBusy}
-                                >
-                                    <SelectTrigger className="toolbar-select">
-                                        <SelectValue placeholder="同步频率"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="manual">仅手动</SelectItem>
-                                        <SelectItem value="30">30 秒</SelectItem>
-                                        <SelectItem value="60">60 秒</SelectItem>
-                                        <SelectItem value="300">5 分钟</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>监听状态刷新</strong>
-                                    <small>控制连接管理里监听状态的自动刷新频率。</small>
-                                </span>
-                                <Select
-                                    value={listenerStatusRefreshInterval}
-                                    onValueChange={(value) => setListenerStatusRefreshInterval(value as RefreshInterval)}
-                                >
-                                    <SelectTrigger className="toolbar-select">
-                                        <SelectValue placeholder="刷新频率"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="manual">仅手动</SelectItem>
-                                        <SelectItem value="30">30 秒</SelectItem>
-                                        <SelectItem value="60">60 秒</SelectItem>
-                                        <SelectItem value="300">5 分钟</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>Duck 地址状态刷新</strong>
-                                    <small>Duck 邮箱页面打开时，按固定频率刷新推送状态和授权状态。</small>
-                                </span>
-                                <Select
-                                    value={duckAddressRefreshInterval}
-                                    onValueChange={(value) => setDuckAddressRefreshInterval(value as RefreshInterval)}
-                                >
-                                    <SelectTrigger className="toolbar-select">
-                                        <SelectValue placeholder="刷新频率"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="manual">仅手动</SelectItem>
-                                        <SelectItem value="30">30 秒</SelectItem>
-                                        <SelectItem value="60">60 秒</SelectItem>
-                                        <SelectItem value="300">5 分钟</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>服务端控制台日志</strong>
-                                    <small>控制后端是否输出监听连接/断开流水。默认静默，只保留真正异常。</small>
-                                </span>
-                                <Select
-                                    value={serverListenerSettings.logMode}
-                                    onValueChange={(value) => setServerListenerSettings({
-                                        ...serverListenerSettings,
-                                        logMode: value as ListenerSettings["logMode"]
-                                    })}
-                                    disabled={settingsBusy}
-                                >
-                                    <SelectTrigger className="toolbar-select">
-                                        <SelectValue placeholder="日志模式"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="quiet">静默</SelectItem>
-                                        <SelectItem value="lifecycle">连接/断开</SelectItem>
-                                        <SelectItem value="verbose">详细</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>服务端重连策略</strong>
-                                    <small>控制后端邮箱 WebSocket 断线后的重连间隔。</small>
-                                </span>
-                                <Select
-                                    value={serverListenerSettings.reconnectMode}
-                                    onValueChange={(value) => setServerListenerSettings({
-                                        ...serverListenerSettings,
-                                        reconnectMode: value as ListenerSettings["reconnectMode"]
-                                    })}
-                                    disabled={settingsBusy}
-                                >
-                                    <SelectTrigger className="toolbar-select">
-                                        <SelectValue placeholder="重连策略"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="standard">标准</SelectItem>
-                                        <SelectItem value="slow">慢速</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>系统代理地址</strong>
-                                    <small>容器无法直连外部服务时填写，例如 http://host.docker.internal:7890。Duck 和 Telegram 都会复用该代理。</small>
-                                </span>
-                                <input
-                                    value={systemProxyInput}
-                                    onChange={(event) => setSystemProxyInput(event.target.value)}
-                                    placeholder="http://host:port"
-                                    disabled={settingsBusy}
-                                />
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>系统请求超时</strong>
-                                    <small>访问外部服务时等待响应的最长时间，单位毫秒。</small>
-                                </span>
-                                <input
-                                    type="number"
-                                    min={1000}
-                                    max={120000}
-                                    step={1000}
-                                    value={systemTimeoutInput}
-                                    onChange={(event) => setSystemTimeoutInput(event.target.value)}
-                                    disabled={settingsBusy}
-                                />
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>Inbucket 服务地址</strong>
-                                    <small>Inbucket Web 界面的服务地址，例如 http://inbucket:9000。</small>
-                                </span>
-                                <input
-                                    type="url"
-                                    value={inbucketBaseUrlInput}
-                                    onChange={(event) => setInbucketBaseUrlInput(event.target.value)}
-                                    placeholder="http://localhost:9000"
-                                    disabled={settingsBusy}
-                                />
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>NPM 用户名</strong>
-                                    <small>用于访问 Inbucket 的代理访问列表认证。</small>
-                                </span>
-                                <input
-                                    autoComplete="username"
-                                    value={inbucketUsernameInput}
-                                    onChange={(event) => setInbucketUsernameInput(event.target.value)}
-                                    placeholder="用户名"
-                                    disabled={settingsBusy}
-                                />
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>NPM 密码</strong>
-                                    <small>{inbucketHasPassword ? "已配置；留空则保留当前密码。" : "用于访问 Inbucket 的代理访问列表认证。"}</small>
-                                </span>
-                                <input
-                                    type="password"
-                                    autoComplete="new-password"
-                                    value={inbucketPasswordInput}
-                                    onChange={(event) => setInbucketPasswordInput(event.target.value)}
-                                    placeholder={inbucketHasPassword ? "留空则保留当前密码" : "密码"}
-                                    disabled={settingsBusy}
-                                />
-                            </div>
-                            <label className="setting-row">
-                                <span>
-                                    <strong>Telegram 消息通知</strong>
-                                    <small>配置 Bot 后，新收到的邮件会自动发送到指定 Chat；消息通知页可发送自定义文本。</small>
-                                </span>
-                                <input
-                                    type="checkbox"
-                                    checked={telegramEnabledInput}
-                                    onChange={(event) => setTelegramEnabledInput(event.target.checked)}
-                                    disabled={settingsBusy}
-                                />
-                            </label>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>Telegram Bot Token</strong>
-                                    <small>{telegramSettings.botTokenPreview ? `当前已配置：${telegramSettings.botTokenPreview}` : "从 BotFather 获取，保存后不会明文显示。"}</small>
-                                </span>
-                                <input
-                                    type="password"
-                                    value={telegramBotTokenInput}
-                                    onChange={(event) => setTelegramBotTokenInput(event.target.value)}
-                                    placeholder={telegramSettings.hasBotToken ? "留空则保留当前 Token" : "Bot Token"}
-                                    disabled={settingsBusy}
-                                />
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>Telegram Chat ID</strong>
-                                    <small>私聊、群组或频道的 Chat ID。机器人需要先能向该 Chat 发言。</small>
-                                </span>
-                                <input
-                                    value={telegramChatIdInput}
-                                    onChange={(event) => setTelegramChatIdInput(event.target.value)}
-                                    placeholder="Chat ID"
-                                    disabled={settingsBusy}
-                                />
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>Telegram Webhook 公网地址</strong>
-                                    <small>填写外网可访问的 HTTPS 根地址，用于 Bot 命令回调和通知里的跳转按钮。</small>
-                                </span>
-                                <input
-                                    type="url"
-                                    value={telegramWebhookBaseUrlInput}
-                                    onChange={(event) => setTelegramWebhookBaseUrlInput(event.target.value)}
-                                    placeholder="https://mail.example.com"
-                                    disabled={settingsBusy || telegramSettings.commandsInstalled}
-                                />
-                            </div>
-                            <div className="setting-row">
-                                <span>
-                                    <strong>邮件通知格式</strong>
-                                    <small>HTML 会转义邮件字段，并在已配置 Webhook 地址时附带打开 ClawEmail 按钮。</small>
-                                </span>
-                                <Select
-                                    value={telegramMessageFormatInput}
-                                    onValueChange={(value) => setTelegramMessageFormatInput(value as "html" | "plain")}
-                                    disabled={settingsBusy}
-                                >
-                                    <SelectTrigger className="toolbar-select">
-                                        <SelectValue placeholder="通知格式"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="html">富文本</SelectItem>
-                                        <SelectItem value="plain">纯文本</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="settings-actions">
-                                <button onClick={() => loadListeners()} disabled={listenerBusy}>
-                                    {listenerBusy ? "刷新中" : "立即刷新监听状态"}
-                                </button>
-                                <button
-                                    className="primary"
-                                    onClick={handleSaveSettings}
-                                    disabled={settingsBusy}
-                                >
-                                    {settingsBusy ? "保存中" : "保存配置"}
-                                </button>
-                            </div>
-                        </div>
-                    </section>
+                    <SettingsView
+                        settings={settings}
+                        preferences={preferences}
+                        listenerBusy={listenerBusy}
+                        onRefreshListeners={() => loadListeners()}
+                    />
                 )}
             </section>
 
@@ -2197,257 +876,7 @@ export function App() {
                 onRefresh={loadListeners}
             />
 
-            <Dialog
-                open={Boolean(duckAccountToRemove)}
-                onOpenChange={(open) => {
-                    if (!duckBusy && !open) setDuckAccountToRemove(null);
-                }}
-            >
-                {duckAccountToRemove ? (
-                    <DialogContent
-                        className="confirm-dialog"
-                        onEscapeKeyDown={(event) => {
-                            if (duckBusy) event.preventDefault();
-                        }}
-                        onPointerDownOutside={(event) => {
-                            if (duckBusy) event.preventDefault();
-                        }}
-                    >
-                        <div className="confirm-copy">
-                            <DialogTitle>移除 Duck Token</DialogTitle>
-                            <DialogDescription>
-                                这会从本地数据库删除该 Token 以及它下面的生成记录。此操作不会调用 DuckDuckGo 远端停用地址。
-                            </DialogDescription>
-                        </div>
-                        <div className="confirm-mail">
-                            <strong>{duckAccountToRemove.label}</strong>
-                            <span className="mono">
-                                {duckAccountToRemove.token_prefix
-                                    ? `${duckAccountToRemove.token_prefix}···${duckAccountToRemove.token_suffix}`
-                                    : "未保存掩码"}
-                            </span>
-                        </div>
-                        <div className="confirm-actions">
-                            <Button
-                                variant="ghost"
-                                onClick={() => setDuckAccountToRemove(null)}
-                                disabled={duckBusy}
-                            >
-                                取消
-                            </Button>
-                            <Button
-                                variant="danger"
-                                onClick={handleDisableDuckAccount}
-                                disabled={duckBusy}
-                            >
-                                {duckBusy ? "删除中..." : "确认删除"}
-                            </Button>
-                        </div>
-                    </DialogContent>
-                ) : null}
-            </Dialog>
-
-            <Dialog
-                open={Boolean(duckAddressToDelete)}
-                onOpenChange={(open) => {
-                    if (!duckBusy && !open) setDuckAddressToDelete(null);
-                }}
-            >
-                {duckAddressToDelete ? (
-                    <DialogContent
-                        className="confirm-dialog"
-                        onEscapeKeyDown={(event) => {
-                            if (duckBusy) event.preventDefault();
-                        }}
-                        onPointerDownOutside={(event) => {
-                            if (duckBusy) event.preventDefault();
-                        }}
-                    >
-                        <div className="confirm-copy">
-                            <DialogTitle>删除 Duck 邮箱记录</DialogTitle>
-                            <DialogDescription>
-                                这只会删除本项目保存的生成记录，不会停用 DuckDuckGo 远端邮箱，也不会影响已经生成邮箱的转发能力。
-                            </DialogDescription>
-                        </div>
-                        <div className="confirm-mail">
-                            <strong>{duckAddressToDelete.address}</strong>
-                            <span className="mono">
-                                目标邮箱：{duckAddressToDelete.forwarding_mailbox_email ?? "未记录"}
-                            </span>
-                        </div>
-                        <div className="confirm-actions">
-                            <Button
-                                variant="ghost"
-                                onClick={() => setDuckAddressToDelete(null)}
-                                disabled={duckBusy}
-                            >
-                                取消
-                            </Button>
-                            <Button
-                                variant="danger"
-                                onClick={handleDeleteDuckAddress}
-                                disabled={duckBusy}
-                            >
-                                {duckBusy ? "删除中..." : "确认删除"}
-                            </Button>
-                        </div>
-                    </DialogContent>
-                ) : null}
-            </Dialog>
-
-            <Dialog
-                open={Boolean(duckAddressEditorAddress)}
-                onOpenChange={(open) => {
-                    if (!duckAddressEditorBusy && !open) setDuckAddressEditorAddress(null);
-                }}
-            >
-                {duckAddressEditorAddress ? (
-                    <DialogContent
-                        className="credential-dialog"
-                        onEscapeKeyDown={(event) => {
-                            if (duckAddressEditorBusy) event.preventDefault();
-                        }}
-                        onPointerDownOutside={(event) => {
-                            if (duckAddressEditorBusy) event.preventDefault();
-                        }}
-                    >
-                        <div className="confirm-copy">
-                            <DialogTitle>编辑 Duck 邮箱记录</DialogTitle>
-                            <DialogDescription>
-                                目标邮箱、备注和 OpenAI 密码会一起保存。
-                            </DialogDescription>
-                        </div>
-                        <div className="confirm-mail">
-                            <strong>{duckAddressEditorAddress.address}</strong>
-                            <span className="mono">
-                                当前目标邮箱：{duckAddressEditorAddress.forwarding_mailbox_email ?? "未记录"}
-                            </span>
-                        </div>
-                        <div className="credential-form">
-                            <label>
-                                <span>目标邮箱</span>
-                                <Select
-                                    value={duckAddressEditorForwardingMailbox || ALL_SELECT_VALUE}
-                                    onValueChange={(value) => setDuckAddressEditorForwardingMailbox(value === ALL_SELECT_VALUE ? "" : value)}
-                                    disabled={duckAddressEditorBusy}
-                                >
-                                    <SelectTrigger className="toolbar-select credential-select-trigger">
-                                        <SelectValue placeholder="选择目标邮箱"/>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value={ALL_SELECT_VALUE}>不绑定目标邮箱</SelectItem>
-                                        {activeMailboxes.map((mailbox) => (
-                                            <SelectItem key={mailbox.id} value={mailbox.email}>{mailbox.email}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </label>
-                            <label>
-                                <span>备注</span>
-                                <input
-                                    value={duckAddressEditorNote}
-                                    onChange={(event) => setDuckAddressEditorNote(event.target.value)}
-                                    disabled={duckAddressEditorBusy}
-                                    maxLength={300}
-                                />
-                            </label>
-                            <label>
-                                <span>OpenAI 密码</span>
-                                <input
-                                    type="text"
-                                    value={openAiCredentialPasswordInput}
-                                    onChange={(event) => setOpenAiCredentialPasswordInput(event.target.value)}
-                                    disabled={duckAddressEditorBusy}
-                                    autoFocus
-                                    spellCheck={false}
-                                />
-                            </label>
-                        </div>
-                        <div className="confirm-actions">
-                            <Button
-                                variant="ghost"
-                                onClick={() => setDuckAddressEditorAddress(null)}
-                                disabled={duckAddressEditorBusy}
-                            >
-                                取消
-                            </Button>
-                            <Button
-                                variant="default"
-                                onClick={handleSaveDuckAddressEditor}
-                                disabled={duckAddressEditorBusy}
-                            >
-                                {duckAddressEditorBusy ? "保存中..." : "保存"}
-                            </Button>
-                        </div>
-                    </DialogContent>
-                ) : null}
-            </Dialog>
-
-            <Dialog
-                open={Boolean(duckAccountToUpdate)}
-                onOpenChange={(open) => {
-                    if (!duckBusy && !open) {
-                        setDuckAccountToUpdate(null);
-                        setDuckTokenUpdate("");
-                    }
-                }}
-            >
-                {duckAccountToUpdate ? (
-                    <DialogContent
-                        className="confirm-dialog"
-                        onEscapeKeyDown={(event) => {
-                            if (duckBusy) event.preventDefault();
-                        }}
-                        onPointerDownOutside={(event) => {
-                            if (duckBusy) event.preventDefault();
-                        }}
-                    >
-                        <div className="confirm-copy">
-                            <DialogTitle>更新 Duck Token</DialogTitle>
-                            <DialogDescription>
-                                替换当前保存的 Bearer Token。已有 Duck 邮箱记录会保留，后续生成邮箱会使用新 Token。
-                            </DialogDescription>
-                        </div>
-                        <div className="confirm-mail">
-                            <strong>{duckAccountToUpdate.label}</strong>
-                            <span className="mono">
-                                {duckAccountToUpdate.token_prefix
-                                    ? `${duckAccountToUpdate.token_prefix}···${duckAccountToUpdate.token_suffix}`
-                                    : "未保存掩码"}
-                            </span>
-                        </div>
-                        <div className="confirm-input">
-                            <input
-                                type="password"
-                                autoFocus
-                                value={duckTokenUpdate}
-                                onChange={(event) => setDuckTokenUpdate(event.target.value)}
-                                placeholder="新的 Bearer Token"
-                                disabled={duckBusy}
-                            />
-                        </div>
-                        <div className="confirm-actions">
-                            <Button
-                                variant="ghost"
-                                onClick={() => {
-                                    setDuckAccountToUpdate(null);
-                                    setDuckTokenUpdate("");
-                                }}
-                                disabled={duckBusy}
-                            >
-                                取消
-                            </Button>
-                            <Button
-                                variant="primary"
-                                onClick={handleUpdateDuckAccountToken}
-                                disabled={duckBusy || !duckTokenUpdate.trim()}
-                            >
-                                {duckBusy ? "更新中..." : "确认更新"}
-                            </Button>
-                        </div>
-                    </DialogContent>
-                ) : null}
-            </Dialog>
+            <DuckDialogs duck={duck} activeMailboxes={activeMailboxes}/>
         </main>
     );
 }

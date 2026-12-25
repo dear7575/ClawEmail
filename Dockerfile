@@ -34,8 +34,8 @@ RUN apt-get update \
 
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 
-COPY backend/requirements.txt ./backend/requirements.txt
-RUN pip install --no-cache-dir -r ./backend/requirements.txt
+COPY backend/requirements.lock ./backend/requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r ./backend/requirements.lock
 
 COPY backend ./backend
 COPY --from=frontend-build /app/frontend/.next/standalone ./frontend

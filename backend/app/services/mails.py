@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import httpx
@@ -16,7 +17,9 @@ from app.services.sse import sse_hub
 
 
 logger = logging.getLogger(__name__)
-SYNC_RECOVERABLE_ERRORS = (RuntimeError, httpx.HTTPError, OSError)
+SYNC_RECOVERABLE_ERRORS = (RuntimeError, ValueError, httpx.HTTPError, OSError)
+MAX_PARALLEL_MAILBOX_SYNCS = 4
+MAX_CONSECUTIVE_READ_FAILURES = 3
 
 
 def _header_value(headers: object, name: str) -> object | None:
@@ -184,15 +187,28 @@ class MailService:
             connection_id,
         )
         saved_count = 0
+        failed_count = 0
+        consecutive_failures = 0
+        local_id_set = set(local_ids)
         for provider_mail_id in remote_ids:
-            if self.repository.get_mail_by_provider_id(normalized_mailbox, provider_mail_id, connection_id):
+            if provider_mail_id in local_id_set:
                 continue
-            mail = self.mail_client.read_mail(
-                normalized_mailbox,
-                provider_mail_id,
-                connection_id=connection_id,
-                mark_read=False,
-            )
+            try:
+                mail = self.mail_client.read_mail(
+                    normalized_mailbox,
+                    provider_mail_id,
+                    connection_id=connection_id,
+                    mark_read=False,
+                )
+            except SYNC_RECOVERABLE_ERRORS as exc:
+                # 单封邮件损坏不影响其余邮件；连续失败视为上游故障并提前结束。
+                failed_count += 1
+                consecutive_failures += 1
+                logger.warning("读取远端邮件失败：mailbox=%s providerMailId=%s error=%s", normalized_mailbox, provider_mail_id, exc)
+                if consecutive_failures >= MAX_CONSECUTIVE_READ_FAILURES:
+                    raise
+                continue
+            consecutive_failures = 0
             saved_mail = self.repository.save_mail(mail_to_repository_input(normalized_mailbox, mail, connection_id))
             # Telegram 通知失败不影响收件箱同步。
             self.alert_service.notify_new_mail(saved_mail)
@@ -211,6 +227,8 @@ class MailService:
             removed,
             saved_count,
         )
+        if failed_count:
+            raise RuntimeError(f"{failed_count} 封邮件读取失败，将在下次同步时重试")
 
     def receive_inbucket_event(self, event: dict) -> None:
         variant = event.get("variant")
@@ -288,11 +306,14 @@ class MailService:
 
         errors = self.sync_inbucket_inboxes() if connection_id in (None, CONNECTION_ID) else []
         mailboxes = self.repository.list_active_mailboxes(connection_id)
-        for mailbox in mailboxes:
+
+        def sync_one(mailbox: dict) -> dict[str, str | None] | None:
+            """同步单个邮箱，返回可展示的错误。"""
+
             resolved_connection_id = mailbox.get("connection_id") or connection_id
             if not resolved_connection_id:
                 logger.warning("跳过未绑定连接的邮箱收件箱同步：mailbox=%s", mailbox["email"])
-                continue
+                return None
             try:
                 self.sync_mailbox_inbox(resolved_connection_id, mailbox["email"])
             except SYNC_RECOVERABLE_ERRORS as exc:
@@ -302,7 +323,13 @@ class MailService:
                     mailbox["email"],
                     exc,
                 )
-                errors.append(self.sync_error_payload(resolved_connection_id, mailbox["email"], exc))
+                return self.sync_error_payload(resolved_connection_id, mailbox["email"], exc)
+            return None
+
+        if mailboxes:
+            workers = min(MAX_PARALLEL_MAILBOX_SYNCS, len(mailboxes))
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mail-sync") as executor:
+                errors.extend(error for error in executor.map(sync_one, mailboxes) if error)
         logger.info(
             "全部邮箱收件箱同步完成：connection=%s mailboxCount=%s failed=%s",
             connection_id or "all",
@@ -365,10 +392,19 @@ class MailService:
         logger.info("邮件删除完成：mailId=%s success=%s", mail_id, deleted)
         return deleted
 
-    def clear_remote(self, connection_id: str | None = None, mailbox_email: str | None = None) -> dict:
+    def clear_remote(
+        self,
+        connection_id: str | None = None,
+        mailbox_email: str | None = None,
+        keyword: str | None = None,
+    ) -> dict:
         """批量删除远端邮件并清理本地缓存并广播 SSE。"""
         normalized_mailbox = mailbox_email.strip().lower() if mailbox_email else None
-        mails = self.repository.list_mails_for_deletion(connection_id=connection_id, mailbox_email=normalized_mailbox)
+        mails = self.repository.list_mails_for_deletion(
+            connection_id=connection_id,
+            mailbox_email=normalized_mailbox,
+            keyword=keyword,
+        )
         logger.info(
             "开始批量删除邮件：connection=%s mailbox=%s total=%s",
             connection_id or "all",
@@ -439,10 +475,19 @@ class MailService:
             "data": data,
         })
 
-    def mark_read(self, connection_id: str | None = None, mailbox_email: str | None = None) -> dict[str, int | bool]:
+    def mark_read(
+        self,
+        connection_id: str | None = None,
+        mailbox_email: str | None = None,
+        keyword: str | None = None,
+    ) -> dict[str, int | bool]:
         """批量将本地邮件标记为已读并广播 SSE。"""
         normalized_mailbox = mailbox_email.strip().lower() if mailbox_email else None
-        updated = self.repository.mark_mails_read(connection_id=connection_id, mailbox_email=normalized_mailbox)
+        updated = self.repository.mark_mails_read(
+            connection_id=connection_id,
+            mailbox_email=normalized_mailbox,
+            keyword=keyword,
+        )
 
         if updated > 0:
             self._broadcast_mail_event("mark_read", connection_id, normalized_mailbox, {"updated": updated})
@@ -504,12 +549,20 @@ class MailService:
             logger.warning("下载附件失败，邮件不存在：mailId=%s partId=%s", mail_id, part_id)
             return None
         logger.info("准备下载附件：mailId=%s partId=%s mailbox=%s", mail_id, part_id, mail["mailbox_email"])
-        return self.mail_client.download_attachment(
+        attachment = self.mail_client.download_attachment(
             mail["mailbox_email"],
             mail["provider_mail_id"],
             part_id,
             mail.get("connection_id"),
         )
+        # 入库的文件名来自 JSON，编码可靠，优先于上游响应头。
+        stored = next((
+            item for item in self.repository.list_attachments(mail_id)
+            if item["provider_part_id"] == part_id and item.get("filename")
+        ), None)
+        if stored:
+            attachment.filename = stored["filename"]
+        return attachment
 
 
 mail_service = MailService()

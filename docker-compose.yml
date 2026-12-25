@@ -16,7 +16,9 @@ services:
       FRONTEND_PORT: ${FRONTEND_PORT:-3000}
       BACKEND_URL: ${BACKEND_URL:-http://127.0.0.1:8000}
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin@123456}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请先在 .env 中设置 ADMIN_PASSWORD}
+      # 可选：设置后加密数据库中的 API Key、Cookie 和 Token；密钥丢失后这些凭据无法恢复。
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-}
       DATABASE_PATH: /app/data/app.db
     volumes:
       - ${DATA_DIR:-./data}:/app/data

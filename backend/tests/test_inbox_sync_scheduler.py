@@ -1,3 +1,5 @@
+import time
+
 from app.services.inbox_sync_scheduler import InboxSyncScheduler
 from app.services.listener_settings import ListenerSettings
 
@@ -73,3 +75,26 @@ def test_inbox_sync_scheduler_keeps_running_after_sync_error() -> None:
     scheduler.sync_once()
 
     assert service.calls == 1
+
+
+def test_inbox_sync_scheduler_does_not_spin_after_reload_in_manual_mode() -> None:
+    class CountingSettings(FakeSettingsService):
+        reads = 0
+
+        def get(self) -> ListenerSettings:
+            self.reads += 1
+            return super().get()
+
+    settings = CountingSettings("manual")
+    service = FakeMailService()
+    scheduler = InboxSyncScheduler(service, settings)
+    scheduler.start()
+    try:
+        scheduler.reload_settings()
+        time.sleep(0.2)
+        assert settings.reads <= 3
+        assert not scheduler.wake_event.is_set()
+        assert service.calls == 0
+    finally:
+        scheduler.shutdown()
+    assert not scheduler.thread.is_alive()

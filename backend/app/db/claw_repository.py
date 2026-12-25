@@ -4,10 +4,17 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.core.config import get_settings
+from app.core.credentials import decrypt_fields, encrypt_credential
 from app.db.settings_repository import SettingsRepository, create_settings_engine, settings_repository
 
 
 LEGACY_CONNECTION_ID = "legacy"
+
+
+def connection_row(row: Any) -> dict[str, Any]:
+    """将数据库行转换为凭据已解密的连接记录。"""
+
+    return decrypt_fields(dict(row), "api_key", "dashboard_cookie")
 
 
 def ensure_connection_table(engine: Engine) -> None:
@@ -55,7 +62,7 @@ class ClawRepository:
 
         where = "" if include_disconnected else "WHERE status != 'disconnected'"
         with self.engine.connect() as connection:
-            return [dict(row) for row in connection.execute(text(f"""
+            return [connection_row(row) for row in connection.execute(text(f"""
                 SELECT * FROM connections
                 {where}
                 ORDER BY created_at ASC
@@ -93,7 +100,7 @@ class ClawRepository:
                 text("SELECT * FROM connections WHERE id = :id"),
                 {"id": connection_id},
             ).mappings().first()
-        return dict(row) if row else None
+        return connection_row(row) if row else None
 
     def get_default_connection(self) -> dict[str, Any] | None:
         """读取最早创建的未断开连接。"""
@@ -105,7 +112,7 @@ class ClawRepository:
                 ORDER BY created_at ASC
                 LIMIT 1
             """)).mappings().first()
-        return dict(row) if row else None
+        return connection_row(row) if row else None
 
     def upsert_connection(self, input_value: dict[str, Any]) -> dict[str, Any]:
         """新增或更新 Claw 连接记录。"""
@@ -145,8 +152,8 @@ class ClawRepository:
                 "parent_mailbox_id": input_value.get("parent_mailbox_id"),
                 "root_prefix": input_value.get("root_prefix"),
                 "domain": input_value.get("domain") or settings.claw_domain,
-                "api_key": input_value.get("api_key"),
-                "dashboard_cookie": input_value.get("dashboard_cookie"),
+                "api_key": encrypt_credential(input_value.get("api_key")),
+                "dashboard_cookie": encrypt_credential(input_value.get("dashboard_cookie")),
                 "status": input_value.get("status") or "active",
                 "last_synced_at": input_value.get("last_synced_at"),
             })

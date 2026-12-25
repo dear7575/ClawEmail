@@ -61,9 +61,9 @@ class ListenerSettingsService:
         })
 
     def save(self, update: ListenerSettingsUpdate) -> ListenerSettings:
-        """保存监听器与后台刷新设置。"""
+        """保存监听器与后台刷新设置，未传字段保持现值。"""
 
-        settings = normalize_listener_settings(update.model_dump(exclude_none=True))
+        settings = normalize_listener_settings({**self.get().model_dump(), **update.model_dump(exclude_none=True)})
         self.repository.set(LOG_MODE_KEY, settings.logMode)
         self.repository.set(RECONNECT_MODE_KEY, settings.reconnectMode)
         self.repository.set(INBOX_SYNC_INTERVAL_KEY, settings.inboxSyncInterval)

@@ -12,6 +12,8 @@ backend/**/__pycache__
 backend/**/*.pyc
 dist
 data
+temp
+tmp
 npm-debug.log*
 .next
 .pytest_cache
