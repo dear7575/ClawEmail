@@ -1,7 +1,7 @@
 import json
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, Engine
 
 from app.db.claw_repository import LEGACY_CONNECTION_ID
@@ -380,6 +380,7 @@ class MailRepository:
         limit: int = 50,
         offset: int = 0,
         keyword: str | None = None,
+        unread_only: bool = False,
     ) -> dict[str, Any]:
         """分页查询本地邮件列表。"""
 
@@ -394,6 +395,8 @@ class MailRepository:
         if keyword:
             where.append(KEYWORD_FILTER_SQL)
             params["keyword"] = f"%{keyword}%"
+        if unread_only:
+            where.append("read_at IS NULL")
         where_sql = f"WHERE {' AND '.join(where)}" if where else ""
         with self.engine.connect() as connection:
             items = [dict(row) for row in connection.execute(text(f"""
@@ -419,6 +422,42 @@ class MailRepository:
                 "SELECT COUNT(*) AS total, COUNT(*) - COUNT(read_at) AS unread FROM mails"
             )).mappings().one()
         return {"total": row["total"], "unread": row["unread"]}
+
+    def count_mails_by_day(self, since: str, utc_offset_minutes: int = 0) -> dict[str, int]:
+        """按指定时区的日期统计收信数量，只返回有邮件的日期。
+
+        参数:
+            since: 起始时间，格式与 sort_at 相同（UTC）。
+            utc_offset_minutes: 时区相对 UTC 的分钟数，东八区为 480。
+        """
+
+        with self.engine.connect() as connection:
+            rows = connection.execute(text("""
+                SELECT date(sort_at, :shift) AS day, COUNT(*) AS count
+                FROM mails
+                WHERE sort_at >= :since
+                GROUP BY day
+            """), {"shift": f"{utc_offset_minutes:+d} minutes", "since": since}).mappings().all()
+        return {row["day"]: row["count"] for row in rows}
+
+    def summarize_mailboxes(self, connection_id: str, mailbox_emails: list[str]) -> list[dict[str, Any]]:
+        """返回指定邮箱的邮件数、未读数和最近一封邮件的主题。"""
+
+        if not mailbox_emails:
+            return []
+        # SQLite 保证只有一个 MAX() 时，subject 取自最大值所在的行。
+        statement = text("""
+            SELECT mailbox_email AS email, COUNT(*) AS total, COUNT(*) - COUNT(read_at) AS unread,
+              subject AS latest_subject, MAX(sort_at) AS latest_at
+            FROM mails
+            WHERE connection_id = :connection_id AND mailbox_email IN :emails
+            GROUP BY mailbox_email
+        """).bindparams(bindparam("emails", expanding=True))
+        with self.engine.connect() as connection:
+            rows = connection.execute(statement, {
+                "connection_id": connection_id, "emails": mailbox_emails,
+            }).mappings().all()
+        return [dict(row) for row in rows]
 
     def list_recent_mail_summaries(self, limit: int = 5, unread_only: bool = False) -> list[dict[str, Any]]:
         """列出最近邮件摘要，可选仅返回未读邮件。"""

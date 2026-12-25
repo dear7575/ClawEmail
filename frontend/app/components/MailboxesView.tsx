@@ -1,6 +1,7 @@
 import type { ClawAuthStatus, Mailbox } from "../api";
 import { usePrefs } from "../i18n";
 import { parseServerTime } from "../time";
+import { Avatar } from "./InboxView";
 
 type Props = {
   mailboxes: Mailbox[];
@@ -115,14 +116,17 @@ export function MailboxesView({
           </div>
           {mailboxes.map((mailbox) => (
             <div className="mb-row" key={mailbox.id}>
-              <div className="email-cell">
-                <span className="e">{mailbox.email}</span>
-                <span className="pref">
-                  {isPrimary(mailbox)
-                    ? t("mb.row.primary")
-                    : t("mb.row.prefix", { p: mailbox.prefix })}
+              <button type="button" className="mailbox-link" onClick={() => onOpen(mailbox)}>
+                <Avatar name={mailbox.email} />
+                <span className="email-cell">
+                  <span className="e">{mailbox.email}</span>
+                  <span className="pref">
+                    {isPrimary(mailbox)
+                      ? t("mb.row.primary")
+                      : t("mb.row.prefix", { p: mailbox.prefix })}
+                  </span>
                 </span>
-              </div>
+              </button>
               <div>
                 <span className={`tag ${mailbox.status === "active" ? "ok" : "muted"}`}>
                   <span className={`dot ${mailbox.status === "active" ? "live" : ""}`} />

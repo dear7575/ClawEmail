@@ -307,13 +307,15 @@ export async function fetchMails(
   offset = 0,
   sync = false,
   connectionId?: string,
-  keyword?: string
+  keyword?: string,
+  unreadOnly = false
 ): Promise<MailListResult> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (mailbox) params.set("mailbox", mailbox);
   if (sync) params.set("sync", "true");
   if (connectionId) params.set("connectionId", connectionId);
   if (keyword) params.set("keyword", keyword);
+  if (unreadOnly) params.set("unread", "true");
   return requestJson(`/api/mails?${params.toString()}`);
 }
 
@@ -324,6 +326,34 @@ export type MailStats = {
 
 export async function fetchMailStats(): Promise<MailStats> {
   return requestJson<MailStats>("/api/mails/stats");
+}
+
+export type DailyMailCount = {
+  date: string;
+  count: number;
+};
+
+/** 按浏览器所在时区读取最近每天的收信数量，最后一项是今天。 */
+export async function fetchDailyMailCounts(days = 14): Promise<DailyMailCount[]> {
+  const params = new URLSearchParams({ days: String(days), utcOffset: String(-new Date().getTimezoneOffset()) });
+  const data = await requestJson<{ items: DailyMailCount[] }>(`/api/mails/daily?${params.toString()}`);
+  return data.items;
+}
+
+export type MailboxSummary = {
+  email: string;
+  total: number;
+  unread: number;
+  latest_subject: string | null;
+  latest_at: string | null;
+};
+
+/** 读取一页邮箱各自的邮件数和最近主题，最多 100 个。 */
+export async function fetchMailboxSummaries(connectionId: string, emails: string[]): Promise<MailboxSummary[]> {
+  const params = new URLSearchParams({ connectionId });
+  for (const email of emails) params.append("mailbox", email);
+  const data = await requestJson<{ items: MailboxSummary[] }>(`/api/mails/mailbox-summary?${params.toString()}`);
+  return data.items;
 }
 
 export async function fetchMail(id: number): Promise<MailDetail> {

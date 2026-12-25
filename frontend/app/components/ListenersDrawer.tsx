@@ -46,7 +46,7 @@ export function ListenersDrawer({ open, busy, items, onClose, onRefresh }: Props
           <div>
             <h2>
               {t("lis.drawer.title")}
-              <span style={{ color: "var(--accent-fg)" }}>.</span>
+              <span style={{ color: "var(--accent)" }}>.</span>
             </h2>
           </div>
           <button className="ghost icon-btn" onClick={onClose} aria-label={t("lis.drawer.close")}>×</button>

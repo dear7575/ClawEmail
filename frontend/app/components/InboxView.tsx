@@ -1,8 +1,10 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
-import { CheckCheck, MailOpen, Paperclip, RefreshCw, SquarePen, Trash2 } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, CheckCheck, MailOpen, Paperclip, RefreshCw, SquarePen, Trash2 } from "lucide-react";
 import { clearMails, deleteMail, markMailsRead, replyMail, type MailDetail, type MailSummary } from "../api";
 import { useResizableWidth } from "../hooks/useResizableWidth";
 import { plural, usePrefs } from "../i18n";
+import { copyText } from "../lib/clipboard";
+import { mailVerificationCode } from "../lib/verificationCode";
 import { parseMailTime, parseServerTime } from "../time";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -24,10 +26,15 @@ type Props = {
   pageSize: PageSizeOption;
   keyword: string;
   onKeywordChange: (value: string) => void;
+  unreadOnly: boolean;
+  onUnreadOnlyChange: (value: boolean) => void;
   onOffsetChange: (value: number) => void;
   onPageSizeChange: (value: PageSizeOption) => void;
   selectedMail: MailDetail | null;
   onSelectMail: (id: number) => void;
+  /** 手机上从正文返回列表。 */
+  onCloseMail: () => void;
+  onCopied: (msg: string) => void;
   onRefresh: () => void;
   refreshing?: boolean;
   replyUnavailable?: boolean;
@@ -38,6 +45,11 @@ type Props = {
   onError: (msg: string) => void;
   adminPassword: string;
 };
+
+/** 发件人首字头像。 */
+export function Avatar({ name }: { name: string }) {
+  return <span className="avatar" aria-hidden="true">{(Array.from(name)[0] ?? "?").toUpperCase()}</span>;
+}
 
 function recipientAddress(value: string | null | undefined): string {
   const raw = value?.trim() || "";
@@ -71,16 +83,16 @@ export function fmtTime(value: string | null, source: "mail" | "db" = "db"): str
   const today = new Date();
   const sameDay = date.toDateString() === today.toDateString();
   if (sameDay) {
-    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   }
-  return date.toLocaleDateString([], { month: "short", day: "2-digit" });
+  return date.toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
 }
 
 function fmtFull(value: string | null, source: "mail" | "db" = "db"): string {
   if (!value) return "—";
   const date = source === "mail" ? parseMailTime(value) : parseServerTime(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  return date.toLocaleString("zh-CN", { dateStyle: "long", timeStyle: "short", hour12: false });
 }
 
 export function mailTime(mail: MailSummary | MailDetail): { value: string | null; source: "mail" | "db" } {
@@ -102,10 +114,14 @@ export function InboxView({
   pageSize,
   keyword,
   onKeywordChange,
+  unreadOnly,
+  onUnreadOnlyChange,
   onOffsetChange,
   onPageSizeChange,
   selectedMail,
   onSelectMail,
+  onCloseMail,
+  onCopied,
   onRefresh,
   refreshing = false,
   replyUnavailable = false,
@@ -119,8 +135,8 @@ export function InboxView({
   const { t } = usePrefs();
   const list = useResizableWidth({
     storageKey: "inbox.listWidth",
-    initial: 360,
-    min: 260,
+    initial: 388,
+    min: 300,
     max: 560
   });
   const [replyBody, setReplyBody] = useState("");
@@ -132,6 +148,11 @@ export function InboxView({
   const [markReadBusy, setMarkReadBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+
+  const verificationCode = useMemo(
+    () => (selectedMail ? mailVerificationCode(selectedMail) : null),
+    [selectedMail]
+  );
 
   useEffect(() => {
     setDeleteConfirmOpen(false);
@@ -216,6 +237,7 @@ export function InboxView({
     const time = mailTime(mail);
     const unread = !mail.read_at;
     const recipient = recipientAddress(mail.address) || mail.mailbox_email;
+    const senderName = parseSender(mail.source).name || t("inbox.unknownSender");
     return (
       <button
         key={mail.id}
@@ -223,9 +245,10 @@ export function InboxView({
         className={`mail-row ${selectedMail?.id === mail.id ? "selected" : ""} ${unread ? "unread" : "read"}`}
         onClick={() => onSelectMail(mail.id)}
       >
+        <Avatar name={senderName} />
         <span className="from">
           {unread && <span className="sr-only">未读 </span>}
-          {parseSender(mail.source).name || t("inbox.unknownSender")}
+          {senderName}
         </span>
         <span className="time">{fmtTime(time.value, time.source)}</span>
         <span className="subj">
@@ -239,7 +262,7 @@ export function InboxView({
 
   return (
     <div
-      className="inbox"
+      className={`inbox ${selectedMail ? "reading" : ""}`}
       style={{ ["--list-width" as string]: `${list.width}px` }}
     >
       <section className="list-pane">
@@ -282,7 +305,9 @@ export function InboxView({
                 role="menuitem"
                 className="danger"
                 onClick={() => setClearConfirmOpen(true)}
-                disabled={mails.length === 0 || clearBusy}
+                // 清空会连已读邮件一起删除，只看未读时不提供，避免误删。
+                disabled={mails.length === 0 || clearBusy || unreadOnly}
+                title={unreadOnly ? "切换到“全部”后才能清空" : undefined}
               >
                 <Trash2 size={16} aria-hidden="true" />
                 {clearBusy ? "清空中" : "清空邮件"}
@@ -296,11 +321,15 @@ export function InboxView({
           onOffsetChange={onOffsetChange}
           placeholder="搜索邮件或邮箱地址"
         />
+        <div className="list-tabs" role="group" aria-label="筛选邮件">
+          <button type="button" aria-pressed={!unreadOnly} onClick={() => onUnreadOnlyChange(false)}>全部</button>
+          <button type="button" aria-pressed={unreadOnly} onClick={() => onUnreadOnlyChange(true)}>未读</button>
+        </div>
         <div className="scroll" onKeyDown={handleListKeyDown}>
           {mails.length === 0 && (
             <div className="empty-state">
-              <span className="big">{t("inbox.list.empty.head")}</span>
-              {t("inbox.list.empty.body")}
+              <span className="big">{unreadOnly ? "没有未读邮件" : t("inbox.list.empty.head")}</span>
+              {!unreadOnly && t("inbox.list.empty.body")}
             </div>
           )}
           {mails.map(renderMailRow)}
@@ -337,8 +366,10 @@ export function InboxView({
           return (
           <>
             <div className="detail-head">
-              <div className="detail-title">
-                <h2>{selectedMail.subject || t("inbox.subject.empty")}</h2>
+              <div className="detail-tools">
+                <button type="button" className="ghost icon-btn detail-back" onClick={onCloseMail} aria-label="返回列表">
+                  <ArrowLeft size={18} aria-hidden="true" />
+                </button>
                 <button
                   type="button"
                   className="ghost icon-btn"
@@ -350,17 +381,37 @@ export function InboxView({
                   <Trash2 size={17} aria-hidden="true" />
                 </button>
               </div>
+              <h2>{selectedMail.subject || t("inbox.subject.empty")}</h2>
               <div className="detail-sender">
-                <span className="avatar" aria-hidden="true">{Array.from(senderName)[0].toUpperCase()}</span>
+                <Avatar name={senderName} />
                 <div>
                   <strong>{senderName}</strong>
                   {sender.address !== sender.name && <small>{sender.address}</small>}
                   <small>
-                    发给 {recipientAddress(selectedMail.address) || selectedMail.mailbox_email} · {fmtFull(time.value, time.source)}
+                    发给 {recipientAddress(selectedMail.address) || selectedMail.mailbox_email}
                   </small>
                 </div>
+                <time>{fmtFull(time.value, time.source)}</time>
               </div>
             </div>
+
+            {verificationCode && (
+              <div className="code-card">
+                <div>
+                  <small>验证码</small>
+                  <strong>{verificationCode}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => copyText(verificationCode)
+                    .then(() => onCopied(`已复制验证码 ${verificationCode}`))
+                    .catch((error) => onError(error instanceof Error ? error.message : String(error)))}
+                >
+                  复制
+                </button>
+              </div>
+            )}
 
             <div className="detail-body">
               {selectedMail.html ? (
@@ -387,7 +438,7 @@ export function InboxView({
                   >
                     {item.filename || item.provider_part_id}
                     {item.size ? (
-                      <span style={{ color: "var(--text-4)" }}>
+                      <span className="size">
                         {" · "}{Math.ceil(item.size / 1024)} {t("size.kb")}
                       </span>
                     ) : null}

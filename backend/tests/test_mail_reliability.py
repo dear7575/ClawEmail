@@ -304,6 +304,65 @@ def test_mail_stats_count_all_mail_regardless_of_filters(test_client, monkeypatc
     assert test_client.get("/api/mails/stats").json() == {"total": 25, "unread": 24}
 
 
+def test_mail_list_can_show_unread_only(test_client, monkeypatch, repository) -> None:
+    import app.api.mails as mails_api
+
+    for index in range(3):
+        repository.save_mail({"provider_mail_id": str(index), "mailbox_email": f"m{index}@b.c", "raw_json": "{}"})
+    repository.mark_mails_read(mailbox_email="m1@b.c")
+    monkeypatch.setattr(mails_api, "mail_service", MailService(repository, SimpleNamespace()))
+
+    result = test_client.get("/api/mails?unread=true").json()
+    assert result["total"] == 2
+    assert {item["mailbox_email"] for item in result["items"]} == {"m0@b.c", "m2@b.c"}
+    assert test_client.get("/api/mails").json()["total"] == 3
+
+
+def test_daily_counts_use_browser_timezone(test_client, monkeypatch, repository) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    import app.api.mails as mails_api
+
+    # 东八区今天 00:30 在 UTC 仍是昨天，应计入今天；昨天 23:30 计入昨天。
+    local = timezone(timedelta(hours=8))
+    midnight = datetime.now(local).replace(hour=0, minute=0, second=0, microsecond=0)
+    times = [midnight + timedelta(minutes=30), midnight - timedelta(minutes=30), midnight - timedelta(days=40)]
+    for index, received_at in enumerate(times):
+        repository.save_mail({
+            "provider_mail_id": str(index), "mailbox_email": "a@b.c", "raw_json": "{}",
+            "received_at": received_at.isoformat(),
+        })
+    monkeypatch.setattr(mails_api, "mail_service", MailService(repository, SimpleNamespace()))
+
+    items = test_client.get("/api/mails/daily?days=14&utcOffset=480").json()["items"]
+    assert len(items) == 14
+    assert items[-1] == {"date": midnight.date().isoformat(), "count": 1}
+    assert items[-2]["count"] == 1
+    assert sum(item["count"] for item in items) == 2
+
+
+def test_mailbox_summary_returns_latest_subject(test_client, monkeypatch, repository) -> None:
+    import app.api.mails as mails_api
+
+    for index, (mailbox, received_at) in enumerate([
+        ("a@b.c", "2026-01-02T00:00:00+00:00"), ("a@b.c", "2026-01-01T00:00:00+00:00"),
+        ("other@b.c", "2026-01-03T00:00:00+00:00"),
+    ]):
+        repository.save_mail({
+            "provider_mail_id": str(index), "mailbox_email": mailbox, "connection_id": "inbucket",
+            "subject": f"s{index}", "received_at": received_at, "raw_json": "{}",
+        })
+    monkeypatch.setattr(mails_api, "mail_service", MailService(repository, SimpleNamespace()))
+
+    items = test_client.get(
+        "/api/mails/mailbox-summary?connectionId=inbucket&mailbox=a@b.c&mailbox=none@b.c"
+    ).json()["items"]
+    assert [(item["email"], item["total"], item["unread"], item["latest_subject"]) for item in items] == [
+        ("a@b.c", 2, 2, "s0"),
+    ]
+    assert test_client.get("/api/mails/mailbox-summary?connectionId=inbucket").status_code == 422
+
+
 def test_mailpit_filter_limits_bulk_operations(repository) -> None:
     for connection_id in ("conn", "inbucket"):
         repository.save_mail({

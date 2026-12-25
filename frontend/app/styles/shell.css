@@ -1,59 +1,53 @@
-/* 主界面 */
+/* 主框架：左侧导航直接落在外壳上，右侧是一整块悬浮面板。 */
 .app-shell {
-    min-height: 100vh;
+    height: 100dvh;
     display: grid;
-    grid-template-columns: 216px minmax(0, 1fr);
-    background: var(--background);
+    grid-template-columns: 236px minmax(0, 1fr);
 }
 
-/* 顶栏只在手机上出现；桌面端的品牌和账号操作都在侧栏。 */
-.app-topbar,
-button.rail-close,
-.mobile-rail-veil {
+.mobile-tabs,
+.mobile-rail-veil,
+button.rail-close {
     display: none;
 }
 
-.topbar-brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    font-size: 16px;
-    font-weight: 600;
-}
-
-.brand-mark {
-    width: 28px;
-    height: 28px;
-    flex: 0 0 auto;
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius);
-    background: var(--foreground);
-    color: var(--background);
-}
-
-.brand-mark svg {
-    width: 16px;
-    height: 16px;
-}
-
 .rail {
-    position: sticky;
-    top: 0;
-    height: 100vh;
+    min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    border-right: 1px solid var(--border-soft);
-    background: var(--rail-bg);
-    padding: 18px 12px 12px;
+    padding: 22px 14px 14px;
 }
 
 .rail-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 8px 16px;
+    padding: 0 10px 26px;
+}
+
+.topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 17px;
+    font-weight: 500;
+}
+
+.brand-mark {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: linear-gradient(160deg, #fff, #c9c6c1);
+    color: #111214;
+}
+
+.brand-mark svg {
+    width: 17px;
+    height: 17px;
 }
 
 .rail nav {
@@ -61,286 +55,85 @@ button.rail-close,
     gap: 2px;
 }
 
-.rail nav .nav-group {
-    padding: 16px 10px 4px;
-    color: var(--text-4);
-    font-size: 12px;
+.nav-gap {
+    height: 18px;
 }
 
-.rail nav button {
-    height: 36px;
+.rail nav button,
+.rail-item {
+    width: 100%;
+    height: 42px;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     border: 0;
-    background: transparent;
+    border-radius: 11px;
     color: var(--text-2);
-    padding: 0 10px;
+    padding: 0 12px;
     text-align: left;
-    font-weight: 400;
 }
 
-.rail nav button svg {
-    width: 17px;
-    height: 17px;
+.rail nav button svg,
+.rail-item svg,
+.rail-icon svg {
+    width: 18px;
+    height: 18px;
     flex: 0 0 auto;
-    color: var(--muted-foreground);
 }
 
-.rail nav button:hover {
-    background: var(--line-soft);
+.rail nav button:hover,
+.rail-item:hover,
+.rail-icon:hover {
+    background: transparent;
+    color: var(--text);
 }
 
 .rail nav button.active {
-    background: var(--rail-active);
-    box-shadow: 0 0 0 1px var(--border-soft);
-    color: var(--foreground);
-    font-weight: 500;
-}
-
-.rail nav button.active svg {
-    color: var(--primary);
+    background: var(--card);
+    box-shadow: var(--highlight);
+    color: var(--text);
 }
 
 .rail nav button .count {
     margin-left: auto;
-    color: var(--muted-foreground);
-    font-size: 12px;
-    font-weight: 400;
+    color: var(--text-3);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
 }
 
 .rail-foot {
     margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-top: 18px;
+}
+
+.rail-foot .rail-item {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+}
+
+.rail-icon {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 auto;
     display: grid;
-    gap: 8px;
-    padding-top: 16px;
+    place-items: center;
+    border: 0;
+    border-radius: 11px;
+    color: var(--text-2);
+    padding: 0;
 }
 
-.rail-alert {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    border-color: transparent;
-    background: var(--warning-soft);
-    color: #92400e;
-    text-align: left;
-    font-size: 13px;
+.rail-icon.alert {
+    color: var(--accent);
 }
 
-[data-theme="dark"] .rail-alert {
-    color: var(--warning);
-}
-
-.rail-alert:hover {
-    border-color: var(--warning);
-    background: var(--warning-soft);
-}
-
-.rail-account {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-}
-
-.rail-logout {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border-color: transparent;
-    background: transparent;
-    color: var(--muted-foreground);
-    font-size: 13px;
-    font-weight: 400;
-}
-
-.conn-card {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--card);
-    box-shadow: var(--shadow-sm);
-    padding: 14px;
-}
-
-.conn-card .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 12px;
-}
-
-.conn-card .head strong {
-    font-size: 14px;
-}
-
-.conn-card .head .status {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    border: 1px solid rgba(16, 185, 129, 0.26);
-    border-radius: 999px;
-    background: var(--success-soft);
-    color: #047857;
-    padding: 4px 8px;
-    font-size: 12px;
-    font-weight: 600;
-}
-
-[data-theme="dark"] .conn-card .head .status {
-    color: var(--success);
-}
-
-.conn-card.disconnected .head .status {
-    border-color: rgba(245, 158, 11, 0.28);
-    background: var(--warning-soft);
-    color: #b45309;
-}
-
-.conn-card .actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
-}
-
-.conn-card .actions button {
-    padding: 7px 8px;
-    font-size: 13px;
-}
-
-.conn-card .actions .details-toggle,
-.conn-card .actions .primary {
-    grid-column: 1 / -1;
-}
-
-.conn-card .details {
-    margin-top: 12px;
-    display: grid;
-    gap: 10px;
-}
-
-.conn-card .body {
-    display: grid;
-    gap: 5px 10px;
-    grid-template-columns: 76px minmax(0, 1fr);
-    border-radius: var(--radius);
-    background: var(--muted);
-    padding: 10px;
-    font-size: 12px;
-}
-
-.conn-card .body .key {
-    color: var(--muted-foreground);
-}
-
-.conn-card .body .val {
-    overflow-wrap: anywhere;
-    color: var(--foreground);
-    font-weight: 500;
-}
-
-.lis-summary {
-    display: grid;
-    gap: 8px;
-    border-radius: var(--radius);
-    background: var(--muted);
-    padding: 10px;
-}
-
-.lis-summary-row,
-.lis-stats {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    flex-wrap: wrap;
-}
-
-.lis-label {
-    color: var(--muted-foreground);
-    font-size: 12px;
-}
-
-.lis-running.ok {
-    color: #047857;
-    font-weight: 600;
-}
-
-[data-theme="dark"] .lis-running.ok {
-    color: var(--success);
-}
-
-.lis-errors.err {
-    color: var(--danger);
-    font-weight: 600;
-}
-
-.conn-card.disconnected .form {
-    display: grid;
-    gap: 8px;
-}
-
-.conn-card.disconnected .form input {
-    width: 100%;
-    font-size: 13px;
-}
-
-.prefs-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.prefs-bar-rail {
-    display: flex;
-}
-
-.rail .pref-btn {
-    border-color: transparent;
-    background: transparent;
-    color: var(--muted-foreground);
-}
-
-.prefs-bar-login {
-    position: absolute;
-    top: 24px;
-    right: 28px;
-    z-index: 10;
-}
-
-.pref-btn {
-    min-width: 30px;
-    height: 30px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--card-strong);
-    color: var(--foreground);
-    padding: 0 8px;
-    font-size: 13px;
-}
-
-.pref-btn .pref-text {
-    display: none;
-}
-
-.footer-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-radius: var(--radius-card);
-    background: var(--card);
-    padding: 9px 10px;
-    color: var(--muted-foreground);
-    font-size: 13px;
-}
-
-.footer-row button {
-    color: var(--danger);
-    font-size: 13px;
-    font-weight: 600;
-    padding: 4px 6px;
+.rail-icon.alert:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
 }
 
 .work {
@@ -348,73 +141,60 @@ button.rail-close,
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 20px;
-    padding: 26px 32px;
+    gap: 24px;
+    overflow: auto;
+    margin: 12px 12px 12px 0;
+    border-radius: 22px;
+    background: var(--card);
+    box-shadow: var(--shadow-panel);
+    padding: 36px clamp(24px, 4vw, 56px) 48px;
 }
 
+.dash-work,
 .inbox-work {
-    height: 100vh;
-    overflow: hidden;
+    gap: 0;
     padding: 0;
 }
 
+.inbox-work {
+    overflow: hidden;
+}
+
 .work-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: 18px;
-}
-
-.work-head .meta {
-    min-width: 0;
-}
-
-.work-head .meta .row {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    width: fit-content;
-    margin-bottom: 8px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--card);
-    color: var(--muted-foreground);
-    padding: 3px 9px;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.35;
-    letter-spacing: 0;
-    text-transform: none;
-    box-shadow: var(--shadow-sm);
+    justify-content: space-between;
+    gap: 16px 24px;
+    flex-wrap: wrap;
+}
+
+.h-display {
+    margin: 0;
+    font-size: 38px;
+    font-weight: 300;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
 }
 
 .work-head .actions {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
     gap: 8px;
     flex-wrap: wrap;
 }
 
-.work-head .actions select {
-    height: 34px;
-    max-width: min(360px, 42vw);
-    color: var(--text-2);
-    font-size: 13px;
+.work-head .actions button {
+    min-height: 40px;
 }
 
-/* 页面顶部筛选区：限制连接和邮箱下拉宽度，避免长邮箱地址挤压右侧操作按钮。 */
 .work-head .actions .toolbar-select {
     max-width: min(360px, 42vw);
-}
-
-.work-head .actions .mailbox-select {
-    width: min(320px, 34vw);
 }
 
 .sync-btn {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
 }
 
 .sync-icon {
@@ -422,15 +202,10 @@ button.rail-close,
 }
 
 .sync-btn.syncing .sync-icon {
-    animation: spin 760ms linear infinite;
-}
-
-.flash-line {
-    display: grid;
-    gap: 8px;
+    animation: spin 900ms linear infinite;
 }
 
 .stagger {
     display: grid;
-    gap: 16px;
+    gap: 24px;
 }

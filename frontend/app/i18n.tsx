@@ -351,7 +351,7 @@ const ZH: Dict = {
   "inbox.reply.sending": "发送中…",
   "inbox.unknownSender": "未知发件人",
   "inbox.confirm.title": "删除邮件",
-  "inbox.confirm.delete": "删除后将从 Claw 远端和本地记录中移除，无法恢复。",
+  "inbox.confirm.delete": "删除后将从远端和本地记录中移除，无法恢复。",
   "inbox.confirm.cancel": "取消",
   "inbox.confirm.confirm": "确认删除",
 

@@ -36,6 +36,26 @@ def mail_stats() -> dict[str, int]:
     return mail_service.stats()
 
 
+@router.get("/api/mails/daily")
+def mail_daily_counts(
+    days: int = Query(default=14, ge=1, le=90),
+    utcOffset: int = Query(default=0, ge=-840, le=840),
+) -> dict:
+    """按浏览器所在时区返回最近每天的收信数量。"""
+
+    return {"items": mail_service.daily_counts(days, utcOffset)}
+
+
+@router.get("/api/mails/mailbox-summary")
+def mailbox_summary(
+    connectionId: str = Query(min_length=1),
+    mailbox: list[str] = Query(min_length=1, max_length=100),
+) -> dict:
+    """返回一页邮箱各自的邮件数、未读数和最近主题。"""
+
+    return {"items": mail_service.mailbox_summaries(connectionId, mailbox)}
+
+
 @router.get("/api/mails")
 def list_mails(
     connectionId: str | None = Query(default=None),
@@ -44,6 +64,7 @@ def list_mails(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     keyword: str | None = Query(default=None, max_length=200),
+    unread: bool = Query(default=False),
 ) -> dict:
     """查询邮件列表，可按参数触发远端同步。"""
 
@@ -63,6 +84,7 @@ def list_mails(
         offset=offset,
         keyword=keyword,
         sync=sync == "true",
+        unread_only=unread,
     )
 
 
