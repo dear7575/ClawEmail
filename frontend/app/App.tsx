@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {
-    AtSign, Bell, House, Inbox, Link2, LogOut, Mail, Mailbox as MailboxIcon, Menu, Settings, Shield, TriangleAlert, X
+    AtSign, Bell, Inbox, Layers, LayoutGrid, Link2, LogOut, Mail, Menu, Settings2, Shield, SunMoon, TriangleAlert, X
 } from "lucide-react";
 import {
     type ClawAuthStatus,
@@ -45,7 +45,7 @@ import {useClawLogin} from "./hooks/useClawLogin";
 import {useDuckMailboxes} from "./hooks/useDuckMailboxes";
 import {usePreferences} from "./hooks/usePreferences";
 import {useSystemSettings} from "./hooks/useSystemSettings";
-import {PrefsBar, usePrefs} from "./i18n";
+import {usePrefs} from "./i18n";
 import {
     ALL_SELECT_VALUE,
     DEFAULT_LIST_PAGE_SIZE,
@@ -112,7 +112,7 @@ function Brand() {
 }
 
 export function App() {
-    const {t} = usePrefs();
+    const {t, toggleTheme} = usePrefs();
 
     const initialAdminPassword = getAdminPassword();
     const [password, setPassword] = useState("");
@@ -135,6 +135,7 @@ export function App() {
     const [mailOffset, setMailOffset] = useState(0);
     const [mailPageSize, setMailPageSize] = useState<PageSizeOption>(DEFAULT_LIST_PAGE_SIZE);
     const [mailKeyword, setMailKeyword] = useState("");
+    const [mailUnreadOnly, setMailUnreadOnly] = useState(false);
     const [mailRefreshBusy, setMailRefreshBusy] = useState(false);
     const mailRefreshInFlightRef = useRef(false);
     const mailRequestSeqRef = useRef(0);
@@ -324,7 +325,8 @@ export function App() {
             mailOffset,
             sync,
             connectionId ?? undefined,
-            mailKeyword.trim() || undefined
+            mailKeyword.trim() || undefined,
+            mailUnreadOnly
         );
         loadMailStats().catch(reportError);
         // 期间已有更新的列表请求时丢弃本次结果，避免旧页码或旧关键字覆盖当前列表。
@@ -333,7 +335,8 @@ export function App() {
             setMails(data.items);
             setMailTotalCount(data.total ?? data.count ?? data.items.length);
             setSelectedMail((current) => (
-                current && data.items.some((mail) => mail.id === current.id) ? current : null
+                // “未读”列表刷新后不再包含刚打开的邮件，正在阅读的内容应保留。
+                current && (mailUnreadOnly || data.items.some((mail) => mail.id === current.id)) ? current : null
             ));
         }
         return {syncErrors: data.syncErrors ?? [], superseded};
@@ -456,12 +459,12 @@ export function App() {
     useEffect(() => {
         if (!password) return;
         loadMails(selectedMailbox, false, mailConnectionFilter(selectedMailbox)).catch(reportError);
-    }, [password, selectedMailbox, mailSource, mailOffset, mailPageSize, mailKeyword]);
+    }, [password, selectedMailbox, mailSource, mailOffset, mailPageSize, mailKeyword, mailUnreadOnly]);
 
     useEffect(() => {
         setMailOffset(0);
         setSelectedMail(null);
-    }, [selectedMailbox, mailSource, selectedConnection?.id]);
+    }, [selectedMailbox, mailSource, mailUnreadOnly, selectedConnection?.id]);
 
     async function handleCreateMailbox() {
         try {
@@ -512,8 +515,9 @@ export function App() {
 
     function handleOpenMailbox(mailbox: Mailbox) {
         selectMailbox(mailbox);
-        // 从邮箱页打开时应看到该邮箱的全部邮件，不沿用之前的搜索词。
+        // 从邮箱页打开时应看到该邮箱的全部邮件，不沿用之前的筛选。
         setMailKeyword("");
+        setMailUnreadOnly(false);
         setView("inbox");
     }
 
@@ -522,6 +526,7 @@ export function App() {
         setMailSource("");
         setSelectedMailbox("");
         setMailKeyword("");
+        setMailUnreadOnly(false);
         setMailOffset(0);
         setView("inbox");
         if (mailId !== undefined) loadMail(mailId).catch(reportError);
@@ -628,6 +633,7 @@ export function App() {
         setConnections([]);
         setConnectionsLoaded(false);
         setMailSource("");
+        setMailUnreadOnly(false);
         setMailStats({total: 0, unread: 0});
         duck.reset();
         setSelectedConnectionId("");
@@ -657,6 +663,9 @@ export function App() {
 
     const {total: mailTotal, unread: unreadCount} = mailStats;
     const issueCount = listenerSummary.errors + offlineMailboxCount;
+    const issueLabel = listenerSummary.errors === 0
+        ? `${offlineMailboxCount} 个邮箱离线`
+        : `${issueCount} 项异常待处理`;
     const onlineConnections = activeConnections.filter((connection) => connection.connected).length;
     const duckAddressCount = duck.duckAddressGlobalCount;
     const inbucketSelected = inbucketMailboxes.some((mailbox) => mailbox.email === selectedMailbox);
@@ -687,19 +696,6 @@ export function App() {
 
     return (
         <main className="app-shell resource-shell">
-            <header className="app-topbar">
-                <button
-                    type="button"
-                    className="ghost icon-btn"
-                    onClick={() => setMobileNavOpen(true)}
-                    aria-label="打开菜单"
-                    aria-expanded={mobileNavOpen}
-                >
-                    <Menu size={18} aria-hidden="true"/>
-                </button>
-                <Brand/>
-            </header>
-
             <div className="toast-stack" aria-live="polite" aria-atomic="false">
                 {toasts.map((toast) => (
                     <div className={`toast toast-${toast.type}`} key={toast.id}>
@@ -737,7 +733,7 @@ export function App() {
                 </div>
                 <nav>
                     <button className={view === "dashboard" ? "active" : ""} onClick={() => switchView("dashboard")}>
-                        <House aria-hidden="true"/>
+                        <LayoutGrid aria-hidden="true"/>
                         <span>仪表盘</span>
                     </button>
                     <button className={view === "inbox" ? "active" : ""} onClick={() => switchView("inbox")}>
@@ -745,14 +741,14 @@ export function App() {
                         <span>收件</span>
                         {unreadCount > 0 && <span className="count" title="未读邮件">{unreadCount}</span>}
                     </button>
-                    <span className="nav-group">邮箱</span>
+                    <span className="nav-gap" aria-hidden="true"/>
                     <button className={view === "mailboxes" ? "active" : ""} onClick={() => switchView("mailboxes")}>
                         <AtSign aria-hidden="true"/>
                         <span>Claw</span>
                         <span className="count">{clawMailboxes.length}</span>
                     </button>
                     <button className={view === "inbucket" ? "active" : ""} onClick={() => switchView("inbucket")}>
-                        <MailboxIcon aria-hidden="true"/>
+                        <Layers aria-hidden="true"/>
                         <span>Mailpit</span>
                         <span className="count">{inbucketMailboxes.length}</span>
                     </button>
@@ -761,7 +757,7 @@ export function App() {
                         <span>Duck</span>
                         <span className="count">{duckAddressCount}</span>
                     </button>
-                    <span className="nav-group">管理</span>
+                    <span className="nav-gap" aria-hidden="true"/>
                     <button className={view === "connections" ? "active" : ""} onClick={() => switchView("connections")}>
                         <Link2 aria-hidden="true"/>
                         <span>连接</span>
@@ -771,50 +767,66 @@ export function App() {
                         <span>通知</span>
                     </button>
                     <button className={view === "settings" ? "active" : ""} onClick={() => switchView("settings")}>
-                        <Settings aria-hidden="true"/>
+                        <Settings2 aria-hidden="true"/>
                         <span>设置</span>
                     </button>
                 </nav>
 
                 <div className="rail-foot">
+                    <button type="button" className="rail-item" onClick={handleLogout}>
+                        <LogOut aria-hidden="true"/>
+                        <span>{t("rail.logout")}</span>
+                    </button>
                     {issueCount > 0 && (
-                        <button type="button" className="rail-alert" onClick={() => switchView("connections")}>
-                            <TriangleAlert size={16} aria-hidden="true"/>
-                            <span>
-                                {listenerSummary.errors === 0
-                                    ? `${offlineMailboxCount} 个邮箱离线`
-                                    : `${issueCount} 项异常待处理`}
-                            </span>
+                        <button
+                            type="button"
+                            className="rail-icon alert"
+                            title={issueLabel}
+                            aria-label={issueLabel}
+                            onClick={() => switchView("connections")}
+                        >
+                            <TriangleAlert aria-hidden="true"/>
                         </button>
                     )}
-                    <div className="rail-account">
-                        <button type="button" className="rail-logout" onClick={handleLogout}>
-                            <LogOut size={16} aria-hidden="true"/>
-                            <span>{t("rail.logout")}</span>
-                        </button>
-                        <PrefsBar variant="rail"/>
-                    </div>
+                    <button
+                        type="button"
+                        className="rail-icon"
+                        title="切换深浅色"
+                        aria-label="切换深浅色"
+                        onClick={toggleTheme}
+                    >
+                        <SunMoon aria-hidden="true"/>
+                    </button>
                 </div>
             </aside>
 
-            <section className={`work resource-work ${view === "inbox" ? "inbox-work" : ""}`}>
-                {view === "inbox" ? <h1 className="sr-only">{titleForView(view)}</h1> : (
+            <nav className="mobile-tabs" aria-label="常用页面">
+                {([["dashboard", LayoutGrid, "仪表盘"], ["inbox", Inbox, "收件"], ["inbucket", Layers, "Mailpit"]] as const)
+                    .map(([target, Icon, label]) => (
+                        <button
+                            key={target}
+                            type="button"
+                            className={view === target ? "active" : ""}
+                            aria-current={view === target ? "page" : undefined}
+                            onClick={() => switchView(target)}
+                        >
+                            <Icon aria-hidden="true"/>
+                            <span>{label}</span>
+                        </button>
+                    ))}
+                <button type="button" onClick={() => setMobileNavOpen(true)} aria-expanded={mobileNavOpen}>
+                    <Menu aria-hidden="true"/>
+                    <span>更多</span>
+                </button>
+            </nav>
+
+            <section className={`work resource-work ${view === "inbox" ? "inbox-work" : view === "dashboard" ? "dash-work" : ""}`}>
+                {view === "inbox" ? <h1 className="sr-only">{titleForView(view)}</h1> : view !== "dashboard" && (
                     <header className="work-head">
                         <div className="meta">
                             <h1 className="h-display">{titleForView(view)}</h1>
                         </div>
                         <div className="actions">
-                            {view === "dashboard" && (
-                                <button
-                                    className={`sync-btn ${mailRefreshBusy ? "syncing" : ""}`}
-                                    onClick={handleRefreshMails}
-                                    disabled={mailRefreshBusy}
-                                    aria-busy={mailRefreshBusy}
-                                >
-                                    <span className="sync-icon" aria-hidden="true">↻</span>
-                                    <span>{mailRefreshBusy ? "刷新中" : "刷新"}</span>
-                                </button>
-                            )}
                             {view === "mailboxes" && (
                                 <Select
                                     value={selectedConnectionId || ALL_SELECT_VALUE}
@@ -857,13 +869,14 @@ export function App() {
                     <DashboardView
                         onlineConnections={onlineConnections}
                         connectionCount={activeConnections.length}
-                        mailboxCount={clawMailboxes.length}
                         inbucketMailboxCount={inbucketMailboxes.length}
                         duckAddressCount={duckAddressCount}
                         mailTotal={mailTotal}
                         unreadCount={unreadCount}
                         listenerSummary={listenerSummary}
                         offlineMailboxCount={offlineMailboxCount}
+                        refreshing={mailRefreshBusy}
+                        onRefresh={handleRefreshMails}
                         onNavigate={setView}
                         onOpenInbox={handleOpenInbox}
                         onError={reportError}
@@ -898,8 +911,11 @@ export function App() {
                 {view === "inbucket" && (
                     <InbucketView
                         mailboxes={inbucketMailboxes}
+                        mailTotal={mailTotal}
+                        unreadCount={unreadCount}
                         configured={Boolean(settings.inbucketBaseUrlInput)}
                         onRefresh={() => loadMailboxes().catch(reportError)}
+                        onError={reportError}
                         onOpen={handleOpenMailbox}
                         onRemove={handleDeleteMailbox}
                         onOpenSettings={() => setView("settings")}
@@ -922,9 +938,12 @@ export function App() {
                         pageSize={mailPageSize}
                         keyword={mailKeyword}
                         onKeywordChange={setMailKeyword}
+                        unreadOnly={mailUnreadOnly}
+                        onUnreadOnlyChange={setMailUnreadOnly}
                         onOffsetChange={setMailOffset}
                         onPageSizeChange={setMailPageSize}
                         selectedMail={selectedMail}
+                        onCloseMail={() => setSelectedMail(null)}
                         onSelectMail={(id) => loadMail(id).catch(reportError)}
                         onRefresh={handleRefreshMails}
                         refreshing={mailRefreshBusy}
@@ -932,6 +951,8 @@ export function App() {
                         onMarkedRead={(updated, msg) => {
                             if (updated > 0) {
                                 const readAt = new Date().toISOString();
+                                // “未读”列表标记后会清空，回到第一页避免停在不存在的页。
+                                if (mailUnreadOnly) setMailOffset(0);
                                 setMails((items) => items.map((mail) => (
                                     mail.read_at ? mail : {...mail, read_at: readAt}
                                 )));
@@ -961,6 +982,7 @@ export function App() {
                             setSelectedMail(null);
                             showStatus(msg);
                         }}
+                        onCopied={showStatus}
                         onReplied={(msg) => showStatus(msg)}
                         onError={reportError}
                         adminPassword={password}

@@ -82,7 +82,7 @@ export function CommunicationRulesDrawer({
           <div>
             <h2>
               {t("rules.title")}
-              <span style={{ color: "var(--accent-fg)" }}>.</span>
+              <span style={{ color: "var(--accent)" }}>.</span>
             </h2>
             <div className="drawer-subtitle">{mailbox.email}</div>
           </div>

@@ -17,6 +17,7 @@ import {
 } from "../api";
 import type {PageSizeOption} from "../components/TablePager";
 import {ALL_SELECT_VALUE, DEFAULT_LIST_PAGE_SIZE, type Notifier, REFRESH_INTERVAL_MS, type RefreshInterval} from "../shared";
+import {copyText} from "../lib/clipboard";
 
 function containsKeyword(value: string | null | undefined, keyword: string): boolean {
     return Boolean(value?.toLowerCase().includes(keyword));
@@ -254,7 +255,7 @@ export function useDuckMailboxes({
         setOpenAiPasswordCopyBusyDuckAddressId(address.id);
         try {
             const passwordValue = await fetchDuckAddressOpenAiPassword(address.id);
-            await navigator.clipboard.writeText(passwordValue);
+            await copyText(passwordValue);
             showStatus("OpenAI 密码已复制");
         } catch (err) {
             reportError(err);
@@ -264,8 +265,9 @@ export function useDuckMailboxes({
     }
 
     function handleCopyDuckAddress(address: DuckAddress) {
-        navigator.clipboard.writeText(address.address).catch(reportError);
-        showStatus("Duck 邮箱已复制");
+        copyText(address.address)
+            .then(() => showStatus("Duck 邮箱已复制"))
+            .catch(reportError);
     }
 
     async function handleOpenDuckAddressEditor(address: DuckAddress) {

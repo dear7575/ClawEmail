@@ -4,60 +4,78 @@
     display: grid;
     place-items: center;
     position: relative;
-    background: var(--rail-bg);
-    padding: 72px 20px 96px;
+    overflow: hidden;
+    padding: 72px 20px 18vh;
 }
 
 .login-form {
-    width: min(380px, 100%);
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    background: var(--card);
-    padding: 36px 32px 32px;
+    position: relative;
+    width: min(400px, 100%);
+    display: grid;
+    gap: 14px;
 }
 
 .login-mark {
-    width: 48px;
-    height: 48px;
+    width: 46px;
+    height: 46px;
     display: grid;
     place-items: center;
-    align-self: center;
-    border-radius: var(--radius-card);
-    background: var(--foreground);
-    color: var(--background);
+    justify-self: center;
+    border-radius: 14px;
+    background: linear-gradient(160deg, #fff, #c9c6c1);
+    color: #111214;
 }
 
 .login-form h1 {
-    margin: 18px 0 4px;
-    font-size: 20px;
-    line-height: 1.4;
+    margin: 10px 0 0;
+    font-size: 40px;
+    font-weight: 300;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
     text-align: center;
 }
 
 .login-form p {
-    margin: 0 0 28px;
-    color: var(--muted-foreground);
-    font-size: 13px;
+    margin: -6px 0 20px;
+    color: var(--text-2);
+    font-size: 15px;
     text-align: center;
-}
-
-.login-form label {
-    margin-bottom: 6px;
-    font-size: 13px;
-    font-weight: 500;
 }
 
 .login-form input,
 .login-form button {
+    height: 54px;
+    border-radius: 14px;
+    font-size: 16px;
+}
+
+.login-form input {
+    background: var(--card);
+    padding: 0 20px;
+}
+
+.prefs-bar-login {
+    position: absolute;
+    top: 22px;
+    right: 24px;
+    z-index: 1;
+}
+
+.pref-btn {
+    width: 42px;
     height: 42px;
+    display: grid;
+    place-items: center;
+    border-color: transparent;
+    color: var(--text-2);
+    padding: 0;
 }
 
-.login-form .err {
-    margin-top: 12px;
+.pref-btn svg {
+    width: 18px;
+    height: 18px;
 }
 
-.login-form button {
-    margin-top: 16px;
+.pref-text {
+    display: none;
 }

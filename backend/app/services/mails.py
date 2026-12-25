@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from pydantic import BaseModel, Field, field_validator
@@ -124,6 +124,7 @@ class MailService:
         limit: int,
         offset: int,
         keyword: str | None = None,
+        unread_only: bool = False,
     ) -> dict:
         """从本地缓存分页读取邮件列表（支持 offset）。"""
         normalized_mailbox = mailbox_email.strip().lower() if mailbox_email else None
@@ -133,12 +134,28 @@ class MailService:
             limit=limit,
             offset=offset,
             keyword=keyword.strip() if keyword else None,
+            unread_only=unread_only,
         )
 
     def stats(self) -> dict[str, int]:
         """返回全部邮件的总数与未读数。"""
 
         return self.repository.count_mails()
+
+    def daily_counts(self, days: int, utc_offset_minutes: int = 0) -> list[dict[str, str | int]]:
+        """返回最近若干天（含今天）每天的收信数量，没有邮件的日期为 0。"""
+
+        shift = timedelta(minutes=utc_offset_minutes)
+        today = (datetime.now(timezone.utc) + shift).date()
+        dates = [today - timedelta(days=index) for index in range(days - 1, -1, -1)]
+        since = datetime.combine(dates[0], datetime.min.time()) - shift
+        counts = self.repository.count_mails_by_day(since.strftime("%Y-%m-%d %H:%M:%S"), utc_offset_minutes)
+        return [{"date": day.isoformat(), "count": counts.get(day.isoformat(), 0)} for day in dates]
+
+    def mailbox_summaries(self, connection_id: str, mailbox_emails: list[str]) -> list[dict]:
+        """返回指定邮箱的邮件数量和最近一封邮件的主题。"""
+
+        return self.repository.summarize_mailboxes(connection_id, mailbox_emails)
 
     def detail(self, mail_id: int, connection_id: str | None = None, mailbox_email: str | None = None) -> dict | None:
         """读取单封邮件详情并仅将该邮件标记为已读。"""
@@ -355,6 +372,7 @@ class MailService:
         offset: int,
         keyword: str | None = None,
         sync: bool = False,
+        unread_only: bool = False,
     ) -> dict:
         """按请求参数决定是否先同步远端，再返回本地邮件列表。"""
 
@@ -373,7 +391,7 @@ class MailService:
                 sync_errors.append(self.sync_error_payload(connection_id, normalized_mailbox, exc))
         elif sync:
             sync_errors.extend(self.sync_all_mailbox_inboxes(connection_id))
-        result = self.list(connection_id, normalized_mailbox, limit, offset, keyword)
+        result = self.list(connection_id, normalized_mailbox, limit, offset, keyword, unread_only)
         if sync_errors:
             result["syncErrors"] = sync_errors
         return result

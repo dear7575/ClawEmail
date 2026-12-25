@@ -1,21 +1,36 @@
-import {useMemo, useState} from "react";
-import type {Mailbox} from "../api";
+import {useEffect, useMemo, useState} from "react";
+import {fetchMailboxSummaries, type Mailbox, type MailboxSummary} from "../api";
 import {usePrefs} from "../i18n";
-import {DEFAULT_LIST_PAGE_SIZE} from "../shared";
+import {DEFAULT_LIST_PAGE_SIZE, INBUCKET_CONNECTION_ID} from "../shared";
+import {Avatar} from "./InboxView";
 import {relTime} from "./MailboxesView";
 import {type PageSizeOption, TablePager} from "./TablePager";
 
 type InbucketViewProps = {
     mailboxes: Mailbox[];
+    /** 总数或未读数变化时重新读取当前页的邮件概况。 */
+    mailTotal: number;
+    unreadCount: number;
     configured: boolean;
     onRefresh: () => void;
     onOpen: (mailbox: Mailbox) => void;
     onRemove: (mailbox: Mailbox) => void;
+    onError: (error: unknown) => void;
     onOpenSettings: () => void;
 };
 
 /** Mailpit 邮箱页：展示由 Mailpit 来信自动创建的临时邮箱。 */
-export function InbucketView({mailboxes, configured, onRefresh, onOpen, onRemove, onOpenSettings}: InbucketViewProps) {
+export function InbucketView({
+    mailboxes,
+    mailTotal,
+    unreadCount,
+    configured,
+    onRefresh,
+    onOpen,
+    onRemove,
+    onError,
+    onOpenSettings
+}: InbucketViewProps) {
     const {t} = usePrefs();
     const [keyword, setKeyword] = useState("");
     const [offset, setOffset] = useState(0);
@@ -26,6 +41,26 @@ export function InbucketView({mailboxes, configured, onRefresh, onOpen, onRemove
     }, [keyword, mailboxes]);
     // 移除最后一页的最后一条后回到仍有数据的页。
     const pageOffset = Math.min(offset, Math.max(0, Math.ceil(matched.length / pageSize) - 1) * pageSize);
+    const pageMailboxes = matched.slice(pageOffset, pageOffset + pageSize);
+    const pageKey = pageMailboxes.map((mailbox) => mailbox.email).join("\n");
+    const [summaries, setSummaries] = useState<Map<string, MailboxSummary>>(new Map());
+
+    // 只读取当前页，邮箱再多也不会拖慢页面。
+    useEffect(() => {
+        if (!pageKey) return;
+        let cancelled = false;
+        fetchMailboxSummaries(INBUCKET_CONNECTION_ID, pageKey.split("\n"))
+            .then((items) => {
+                if (!cancelled) setSummaries(new Map(items.map((item) => [item.email, item])));
+            })
+            .catch((error) => {
+                if (!cancelled) onError(error);
+            });
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pageKey, mailTotal, unreadCount]);
 
     if (mailboxes.length === 0) {
         return (
@@ -57,14 +92,25 @@ export function InbucketView({mailboxes, configured, onRefresh, onOpen, onRemove
         <div className="mb-table">
             <div className="mb-row ib-row head">
                 <span>邮箱</span>
+                <span>最近邮件</span>
+                <span>数量</span>
                 <span>首次收信</span>
                 <span style={{textAlign: "right"}}>操作</span>
             </div>
             {matched.length === 0 && <div className="empty-state">没有匹配的邮箱。</div>}
-            {matched.slice(pageOffset, pageOffset + pageSize).map((mailbox) => (
+            {pageMailboxes.map((mailbox) => {
+                const summary = summaries.get(mailbox.email);
+                return (
                 <div className="mb-row ib-row" key={mailbox.id}>
-                    <div className="email-cell">
+                    <button type="button" className="mailbox-link" onClick={() => onOpen(mailbox)}>
+                        <Avatar name={mailbox.email}/>
                         <span className="e">{mailbox.email}</span>
+                    </button>
+                    <div className="latest-cell">
+                        {summary ? summary.latest_subject || t("inbox.subject.empty") : "还没有邮件"}
+                    </div>
+                    <div className={summary?.unread ? "count-cell unread" : "count-cell"}>
+                        {summary?.unread ? `${summary.unread} 封未读` : `${summary?.total ?? 0} 封`}
                     </div>
                     <div className="time-cell">{relTime(mailbox.created_at, t)}</div>
                     <div className="ops">
@@ -72,7 +118,8 @@ export function InbucketView({mailboxes, configured, onRefresh, onOpen, onRemove
                         <button className="danger" onClick={() => onRemove(mailbox)}>移除</button>
                     </div>
                 </div>
-            ))}
+                );
+            })}
         </div>
         </>
     );

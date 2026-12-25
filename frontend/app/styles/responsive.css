@@ -1,81 +1,109 @@
-@media (max-width: 1080px) {
-    .work:not(.inbox-work) {
-        padding: 22px;
-    }
-
-    .connection-grid {
+@media (max-width: 1240px) {
+    .connection-bind,
+    .duck-bind,
+    .duck-generate,
+    .create-bar {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .dash-columns {
-        grid-template-columns: minmax(0, 1fr) 260px;
+    .connection-bind > :first-child,
+    .duck-bind > :first-child,
+    .duck-generate > :first-child,
+    .create-bar .label,
+    .create-bar .composer {
+        grid-column: 1 / -1;
     }
 
-    .connection-bind,
-    .duck-bind,
-    .duck-generate {
-        grid-template-columns: minmax(220px, 1fr) minmax(220px, 320px);
-    }
-
-    .converter-toolbar,
-    .converter-workspace {
-        grid-template-columns: 1fr;
-    }
-
-    .converter-actions {
-        justify-content: flex-start;
+    .duck-bind > .primary,
+    .duck-generate > .primary,
+    .create-bar > .primary {
+        grid-column: 2;
+        justify-self: end;
     }
 
     .connection-bind .actions {
-        justify-content: flex-start;
-    }
-
-    .duck-row {
-        grid-template-columns: minmax(250px, 1.3fr) minmax(200px, 0.95fr) minmax(230px, 0.9fr) minmax(110px, 0.65fr) 148px 250px;
-    }
-
-    .mb-row {
-        grid-template-columns: minmax(180px, 1fr) 90px 120px 110px 160px;
+        grid-column: auto;
     }
 }
 
-/* 移动端适配：把桌面后台的固定侧栏和三栏内容改成可触控、可滚动的单列结构。 */
-@media (max-width: 880px) {
-    html,
-    body,
-    #root {
-        height: auto;
-        min-height: 100%;
-    }
-
+@media (max-width: 1100px) {
     .app-shell {
-        min-height: 100dvh;
-        display: flex;
-        flex-direction: column;
-        overflow-x: hidden;
+        grid-template-columns: 200px minmax(0, 1fr);
     }
 
-    .app-topbar {
-        position: sticky;
-        top: 0;
-        z-index: 20;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-height: 54px;
-        border-bottom: 1px solid var(--border-soft);
-        background: var(--background);
-        padding: 0 14px;
+    .dash-columns {
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    button.rail-close {
-        display: inline-grid;
+    .mb-row {
+        grid-template-columns: minmax(180px, 1fr) 80px 120px 220px;
+        gap: 14px;
     }
 
-    .pref-btn {
-        width: 34px;
-        height: 34px;
+    .mb-row:not(.ib-row) > :nth-child(4) {
+        display: none;
+    }
+
+    .mb-row.ib-row {
+        grid-template-columns: minmax(180px, 1fr) minmax(100px, 1fr) 90px 140px;
+    }
+
+    .mb-row.ib-row > :nth-child(4) {
+        display: none;
+    }
+
+    .list-pane {
+        max-width: 340px;
+    }
+}
+
+/* 手机：底部标签栏，内容占满剩余高度；收件页在列表和正文之间切换。 */
+@media (max-width: 880px) {
+    .app-shell {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) auto;
+    }
+
+    .work {
+        grid-row: 1;
+        margin: 0;
+        border-radius: 0 0 22px 22px;
+        padding: 26px 18px 32px;
+    }
+
+    .dash-work,
+    .inbox-work {
         padding: 0;
+    }
+
+    .mobile-tabs {
+        grid-row: 2;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        padding: 6px 8px;
+    }
+
+    .mobile-tabs button {
+        height: 50px;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 2px;
+        border: 0;
+        background: transparent;
+        color: var(--text-3);
+        padding: 0;
+        font-size: 12px;
+        line-height: 1.3;
+    }
+
+    .mobile-tabs button.active {
+        color: var(--text);
+    }
+
+    .mobile-tabs svg {
+        width: 21px;
+        height: 21px;
     }
 
     .mobile-rail-veil {
@@ -83,7 +111,7 @@
         inset: 0;
         z-index: 90;
         display: block;
-        background: rgba(15, 23, 42, 0.32);
+        background: var(--veil);
         opacity: 0;
         pointer-events: none;
         transition: opacity 160ms ease;
@@ -96,347 +124,179 @@
 
     .rail {
         position: fixed;
-        top: 0;
-        bottom: 0;
-        left: 0;
+        inset: 0 auto 0 0;
         z-index: 91;
-        width: min(244px, calc(100vw - 72px));
-        height: auto;
-        max-height: none;
-        overflow-y: auto;
-        border-right: 1px solid var(--border);
-        transform: translateX(-110%);
-        transition: transform 180ms ease;
+        width: min(270px, calc(100vw - 72px));
+        background: var(--shell);
+        transform: translateX(-101%);
+        visibility: hidden;
+        transition: transform 180ms ease, visibility 180ms;
     }
 
     .rail.open {
-        transform: translateX(0);
-        box-shadow: 24px 0 70px rgba(15, 23, 42, 0.18);
+        transform: none;
+        visibility: visible;
     }
 
-    .rail nav button {
-        height: 42px;
+    .rail nav button,
+    .rail-item {
+        height: 46px;
     }
 
-    .rail-resizer,
-    .list-resizer {
-        display: none;
+    .rail-icon {
+        width: 46px;
+        height: 46px;
     }
 
-    .work,
-    .inbox-work {
-        width: 100%;
-        min-height: 0;
-        height: auto;
-        overflow: visible;
-        flex: 1 1 auto;
-        gap: 14px;
-        padding: 16px;
-    }
-
-    .inbox-work {
-        padding: 0;
-    }
-
-    .work-head {
-        grid-template-columns: 1fr;
-        gap: 12px;
+    button.rail-close {
+        display: inline-grid;
     }
 
     .h-display {
-        font-size: 20px;
+        font-size: 30px;
     }
 
     .work-head .actions {
-        justify-content: flex-start;
         width: 100%;
     }
 
-    .work-head .actions .toolbar-select,
-    .work-head .actions .mailbox-select,
-    .work-head .actions button {
-        width: 100%;
+    .work-head .actions .toolbar-select {
         max-width: none;
+        flex: 1 1 180px;
     }
 
-    .ui-select-trigger {
-        width: 100%;
-        min-width: 0;
-        height: 34px;
+    .dash-hero {
+        min-height: 330px;
+        padding: 0 18px 28px;
     }
 
-    .ui-select-content {
-        max-width: calc(100vw - 28px);
+    .dash-hero h1 {
+        font-size: clamp(36px, 11vw, 56px);
     }
 
-    .dash-alert {
-        flex-wrap: wrap;
+    .dash-actions {
+        gap: 8px;
     }
 
-    .dash-alert span {
-        flex: 1 1 200px;
+    .dash-actions button {
+        padding: 0 16px;
     }
 
     .dash-stats {
         grid-template-columns: 1fr 1fr;
+        padding: 0 18px;
     }
 
     .dash-stats > div {
-        padding: 14px 16px;
+        padding: 18px 0;
+    }
+
+    .dash-stats > div:nth-child(even) {
+        padding-left: 18px;
     }
 
     .dash-stats > div:nth-child(3) {
         border-left: 0;
+        padding-left: 0;
     }
 
     .dash-stats > div:nth-child(n + 3) {
-        border-top: 1px solid var(--border-soft);
+        border-top: 1px solid var(--line);
     }
 
     .dash-columns {
+        padding: 28px 18px 32px;
+    }
+
+    .inbox {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .dash-mail {
-        grid-template-columns: minmax(0, 1fr) auto;
-        gap: 2px 12px;
+    .list-pane {
+        max-width: none;
+        border-right: 0;
     }
 
-    .dash-mail .subj {
-        grid-column: 1 / -1;
-        grid-row: 2;
+    .list-resizer,
+    .detail-pane,
+    .inbox.reading .list-pane {
+        display: none;
     }
 
-    .hero-actions,
-    .connection-bind .actions,
-    .card-actions {
-        align-items: stretch;
+    .inbox.reading .detail-pane {
+        display: flex;
+        padding: 0 18px;
     }
 
-    .hero-actions button,
-    .connection-bind .actions button,
-    .card-actions button {
-        flex: 1 1 128px;
+    .pane-head {
+        padding-top: 16px;
     }
 
-    .connection-card .card-actions {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(48px, 64px));
-        align-items: center;
-        justify-content: flex-end;
+    .detail-head {
+        padding: 10px 0 20px;
     }
 
-    .connection-card .card-actions button {
+    .detail-tools {
+        justify-content: space-between;
+        margin-left: -10px;
+    }
+
+    button.detail-back {
+        display: inline-grid;
+    }
+
+    .detail-sender {
+        flex-wrap: wrap;
+    }
+
+    .detail-sender time {
         width: 100%;
-        min-width: 0;
-        padding-inline: 8px;
+        padding-left: 60px;
+        margin-top: -12px;
     }
 
-    .connection-grid {
-        grid-template-columns: 1fr;
+    .code-card {
+        padding: 18px 20px;
+    }
+
+    .code-card strong {
+        font-size: 34px;
     }
 
     .connection-bind,
     .duck-bind,
-    .duck-generate {
-        grid-template-columns: 1fr;
-        align-items: stretch;
-        border-radius: var(--radius-card);
+    .duck-generate,
+    .create-bar {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 18px;
     }
 
-    .duck-note-line {
-        align-items: flex-start;
-        flex-direction: column;
+    .duck-bind > .primary,
+    .duck-generate > .primary,
+    .create-bar > .primary {
+        grid-column: 1;
+        justify-self: stretch;
+    }
+
+    .connection-bind .actions button {
+        flex: 1;
     }
 
     .setting-row {
-        grid-template-columns: 1fr;
-        align-items: flex-start;
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .converter-format-tabs {
-        display: flex;
-        grid-template-columns: none;
+    label.setting-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .table-pager-filters {
+        flex: 1 1 100%;
+    }
+
+    .table-pager-controls {
         width: 100%;
-        min-width: 0;
-        max-width: 100%;
-        overflow-x: auto;
-        overflow-y: hidden;
-        scrollbar-width: none;
-        -webkit-overflow-scrolling: touch;
-    }
-
-    .converter-format-tabs::-webkit-scrollbar {
-        display: none;
-    }
-
-    .converter-format-tabs button {
-        flex: 0 0 auto;
-        min-width: 76px;
-        overflow-wrap: normal;
-        padding-inline: 10px;
-        white-space: nowrap;
-    }
-
-    .converter-input-actions {
-        align-items: stretch;
-    }
-
-    .converter-actions {
-        align-items: stretch;
-        justify-content: flex-start;
-    }
-
-    .converter-input-actions button,
-    .converter-actions button {
-        flex: 1 1 132px;
-    }
-
-    .converter-group-select {
-        width: 100%;
-    }
-
-    .converter-proxy-select {
-        width: 100%;
-    }
-
-    .converter-sub2-state {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .converter-sub2-state span {
-        white-space: normal;
-        overflow-wrap: anywhere;
-    }
-
-    .converter-panel {
-        border-radius: var(--radius-card);
-        padding: 13px;
-    }
-
-    .converter-textarea {
-        min-height: 320px;
-    }
-
-    .converter-account-table {
-        max-width: 100%;
-    }
-
-    .settings-actions {
-        justify-content: flex-start;
-    }
-
-    .login-name-field {
-        min-height: 38px;
-    }
-
-    .connection-card .card-head {
-        align-items: flex-start;
-    }
-
-    .connection-meta {
-        grid-template-columns: 58px minmax(0, 1fr);
-    }
-
-    .create-bar {
-        grid-template-columns: 1fr;
-        border-radius: var(--radius-card);
-        padding: 13px;
-    }
-
-    .create-bar .composer {
-        width: 100%;
-    }
-
-    .create-bar .composer input {
-        width: 100%;
-        min-width: 0;
-    }
-
-    .create-bar button {
-        width: 100%;
-    }
-
-    .inbox {
-        grid-template-columns: 1fr;
-        min-height: auto;
-        flex: 0 0 auto;
-    }
-
-    .list-pane {
-        overflow: visible;
-        border-right: 0;
-        border-bottom: 1px solid var(--border);
-    }
-
-    .list-pane .scroll {
-        max-height: 42dvh;
-    }
-
-    .list-pane .pager-search {
-        width: auto;
-        min-width: 0;
-    }
-
-    .list-pane .table-pager-controls {
-        flex-wrap: nowrap;
-    }
-
-    .list-pane .pager-size-select {
-        width: 96px;
-    }
-
-    /* 触屏没有方向键，不显示键盘提示。 */
-    .detail-empty small {
-        display: none;
-    }
-
-    .pane-head .mailbox-select {
-        width: auto;
-    }
-
-    .detail-empty {
-        min-height: 220px;
-        padding: 32px 18px;
-    }
-
-    .detail-head {
-        margin: 0 16px;
-        padding: 16px 0 14px;
-    }
-
-    .detail-body {
-        overflow: visible;
-        padding: 16px;
-    }
-
-    .detail-body iframe {
-        min-height: 360px;
-    }
-
-    .attachments {
-        padding: 0 15px 12px;
-    }
-
-    .reply-box {
-        padding: 13px 15px 15px;
-    }
-
-    .reply-box .head,
-    .reply-box .row {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .reply-box .row button {
-        width: 100%;
-    }
-
-    .mb-row,
-    .duck-row,
-    .create-bar {
-        grid-template-columns: 1fr;
+        justify-content: space-between;
     }
 
     .mb-row.head,
@@ -444,274 +304,95 @@
         display: none;
     }
 
-    .mb-table,
-    .duck-table {
-        display: grid;
-        gap: 10px;
-        overflow: visible;
-        border: 0;
-        border-radius: 0;
-        background: transparent;
-        box-shadow: none;
-    }
-
     .mb-row,
+    .mb-row.ib-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 14px;
+    }
+
+    .mb-row .mailbox-link {
+        grid-column: 1 / -1;
+    }
+
+    .mb-row.ib-row .latest-cell {
+        padding-left: 54px;
+    }
+
+    .mb-row .ops {
+        grid-column: 1 / -1;
+        margin-right: -12px;
+    }
+
     .duck-row {
         min-width: 0;
-        gap: 10px;
-        align-items: stretch;
-        border: 1px solid var(--border);
-        border-radius: var(--radius-card);
-        background: var(--card);
-        box-shadow: var(--shadow-sm);
-        padding: 13px;
-    }
-
-    .mb-row:last-child {
-        border-bottom: 1px solid var(--border);
-    }
-
-    .duck-row {
         grid-template-columns: minmax(0, 1fr);
-        gap: 0;
-        padding: 0;
-        overflow: hidden;
+        gap: 4px;
     }
 
-    .duck-row > :not(.ops) {
-        min-width: 0;
+    .duck-row > :not(:first-child) {
         display: grid;
-        grid-template-columns: 82px minmax(0, 1fr);
-        align-items: center;
-        gap: 10px;
-        border-bottom: 1px solid var(--border-soft);
-        padding: 10px 12px;
+        grid-template-columns: 90px minmax(0, 1fr);
     }
 
-    .duck-row > :not(.ops)::before,
-    .duck-row > .ops::before {
+    .duck-row > :not(:first-child)::before {
         content: attr(data-label);
-        color: var(--muted-foreground);
-        font-size: 12px;
-        font-weight: 600;
-    }
-
-    .duck-row .email-copy-button,
-    .duck-row .password-copy-button {
-        min-width: 0;
-    }
-
-    .duck-row .email-cell .e,
-    .duck-row .time-cell,
-    .duck-row .password-cell .mono {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        color: var(--text-3);
+        font-size: 13px;
     }
 
     .duck-row > .ops {
         display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 6px;
-        padding: 10px 12px;
     }
 
     .duck-row > .ops::before {
-        margin-right: auto;
-    }
-
-    .duck-row > .ops button {
-        flex: 0 0 auto;
-    }
-
-    .duck-row > .ops button + button {
-        margin-left: 0;
-    }
-
-    .ops {
-        justify-content: flex-start;
-    }
-
-    .ops button {
-        flex: 0 0 auto;
-        min-height: 34px;
-    }
-
-    .ops button.icon-btn {
-        width: 34px;
-    }
-
-    .table-pager {
-        align-items: stretch;
-        flex-wrap: wrap;
-        justify-content: flex-start;
-        gap: 8px;
-    }
-
-    .table-pager-filters,
-    .pager-search {
-        min-width: 100%;
-        width: 100%;
-        max-width: none;
-    }
-
-    .table-pager-controls {
-        min-width: 0;
-        width: 100%;
-        justify-content: flex-start;
-        flex-wrap: wrap;
-        gap: 6px;
-    }
-
-    .pager-total {
-        flex: 1 1 72px;
-    }
-
-    .pager-stepper,
-    .pager-refresh {
-        flex: 0 0 auto;
-    }
-
-    .table-pager .pager-size-select {
-        flex: 0 0 92px;
-        width: 92px;
-        min-width: 92px;
-        height: 30px;
+        display: none;
     }
 
     .range-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .listeners-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .drawer {
-        width: 100vw;
-        border-left: 0;
+        inset: 0;
+        width: auto;
+        border: 0;
+        border-radius: 0;
     }
 
-    .drawer .head {
-        align-items: flex-start;
-        padding: 18px 18px 14px;
-    }
-
-    .drawer .head h2 {
-        font-size: 20px;
-    }
-
-    .drawer .body {
-        padding: 16px 18px;
-    }
-
-    .drawer .body .field {
-        grid-template-columns: 1fr;
-        gap: 7px;
-    }
-
-    .drawer .body .field label,
-    .drawer .body .field .from-val {
-        padding-top: 0;
-    }
-
+    .drawer .head,
+    .drawer .body,
     .drawer .actions {
-        align-items: stretch;
-        flex-direction: column;
-        padding: 14px 18px 18px;
+        padding-inline: 18px;
     }
 
-    .drawer .actions .right {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+    .toast-stack {
+        top: 14px;
+        right: 16px;
     }
 
-    .confirm-dialog {
-        width: 100%;
+    /* iOS 聚焦小于 16px 的输入框会放大页面。 */
+    input,
+    select,
+    textarea {
+        font-size: 16px;
     }
 }
 
 @media (max-width: 560px) {
-    button,
-    input,
-    select,
-    textarea {
-        font-size: 14px;
-    }
-
-    .work {
-        padding: 14px 12px 16px;
-    }
-
-    .inbox-work {
-        padding: 0;
-    }
-
-    .hero-actions,
-    .connection-bind .actions {
-        display: grid;
-        grid-template-columns: 1fr;
-    }
-
-    .connection-card .card-actions {
-        grid-template-columns: repeat(4, minmax(48px, 64px));
-        justify-content: flex-end;
-    }
-
-    .listener-card .top {
+    .drawer .actions,
+    .notify-actions,
+    .reply-box .head {
+        align-items: stretch;
         flex-direction: column;
     }
 
-    .connection-meta,
-    .listener-card dl {
-        grid-template-columns: 1fr;
-        gap: 3px;
-    }
-
-    .login-name-field span {
-        padding: 0 8px;
-    }
-
-    .list-pane .scroll {
-        max-height: 46dvh;
-    }
-
-    .detail-body iframe {
-        min-height: 320px;
-    }
-
-    .attachments a {
-        width: 100%;
-        overflow-wrap: anywhere;
-    }
-
-    .reply-box .opts {
-        flex-direction: column;
-        gap: 8px;
-    }
-
-    .confirm-copy {
-        padding: 18px 18px 0;
-    }
-
-    .confirm-mail {
-        margin: 13px 18px 0;
-    }
-
+    .drawer .actions .right,
     .confirm-actions {
         display: grid;
-        grid-template-columns: 1fr;
-        padding: 16px 18px 18px;
+        grid-template-columns: 1fr 1fr;
     }
 
     .confirm-actions button {
-        width: 100%;
-        min-height: 38px;
-    }
-
-    .drawer .actions .right {
-        grid-template-columns: 1fr;
+        min-width: 0;
     }
 }
