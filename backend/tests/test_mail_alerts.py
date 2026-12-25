@@ -279,7 +279,7 @@ def test_rich_notification_has_table_panels_and_code() -> None:
         webhook_base_url="https://mail.example.com/",
     )
 
-    assert rich_html.startswith("<table compact striped>")
+    assert rich_html.startswith("<h2>📬 新邮件</h2>")
     assert "📬 新邮件" in rich_html
     assert "🔑 验证码" in rich_html
     assert "<code>207439</code>" in rich_html

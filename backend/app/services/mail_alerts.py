@@ -1,5 +1,6 @@
 import html
 import logging
+from datetime import datetime, timezone
 import threading
 from typing import Any
 from urllib.parse import urlsplit
@@ -72,6 +73,19 @@ def format_new_mail_message(
     return text, "HTML", keyboard
 
 
+
+def _format_received_at(value: Any) -> str:
+    """把 ISO 时间转成本地可读格式。"""
+
+    text = compact_text(value, 120)
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
 def _rich_row(label: str, value: str) -> str:
     return f"<tr><td>{label}</td><td>{html.escape(value)}</td></tr>"
 
@@ -89,7 +103,7 @@ def format_new_mail_rich_message(
     mailbox = compact_text(mail.get("address") or mail.get("mailbox_email"), 200)
     source = compact_text(mail.get("source"), 300)
     subject = compact_text(mail.get("subject"), 500)
-    received_at = compact_text(mail.get("received_at") or mail.get("created_at"), 120)
+    received_at = _format_received_at(mail.get("received_at") or mail.get("created_at"))
     attachments = "有" if mail.get("has_attachments") else "无"
     code = mail_verification_code(mail)
     preview = compact_text(mail.get("text"), 200)
@@ -103,20 +117,23 @@ def format_new_mail_rich_message(
         keyboard = {"inline_keyboard": [[{"text": "打开 ClawEmail", "url": base_url}]]}
 
     rows = [
-        _rich_header("📬 新邮件"),
         _rich_row("主题", subject),
         _rich_row("发件人", source),
         _rich_row("收件", mailbox),
         _rich_row("时间", received_at),
         _rich_row("附件", attachments),
     ]
+    parts = ["<h2>📬 新邮件</h2>", "<table compact striped>" + "".join(rows) + "</table>"]
     if code:
-        rows.append(_rich_header("🔑 验证码"))
-        rows.append(f"<tr><td>验证码</td><td><code>{html.escape(code)}</code></td></tr>")
+        parts.append("<h3>🔑 验证码</h3>")
+        parts.append(
+            "<table compact striped><tr><td>验证码</td>"
+            f"<td><code>{html.escape(code)}</code></td></tr></table>"
+        )
     if preview:
-        rows.append(_rich_header("📄 正文预览"))
-        rows.append(f'<tr><td colspan="2">{html.escape(preview)}</td></tr>')
-    return "<table compact striped>" + "".join(rows) + "</table>", keyboard
+        parts.append("<h3>📄 正文预览</h3>")
+        parts.append(f"<p>{html.escape(preview)}</p>")
+    return "".join(parts), keyboard
 
 
 class MailAlertService:
