@@ -15,15 +15,9 @@
     gap: 14px;
 }
 
-.login-mark {
-    width: 46px;
-    height: 46px;
-    display: grid;
-    place-items: center;
+.login-form .brand-mark {
     justify-self: center;
-    border-radius: 14px;
-    background: linear-gradient(160deg, #fff, #c9c6c1);
-    color: #111214;
+    margin: 0 auto 18px;
 }
 
 .login-form h1 {

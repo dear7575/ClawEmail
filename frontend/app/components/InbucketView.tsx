@@ -2,9 +2,10 @@ import {useEffect, useMemo, useState} from "react";
 import {fetchMailboxSummaries, type Mailbox, type MailboxSummary} from "../api";
 import {usePrefs} from "../i18n";
 import {DEFAULT_LIST_PAGE_SIZE, INBUCKET_CONNECTION_ID} from "../shared";
+import {PageHead} from "./PageHead";
 import {Avatar} from "./InboxView";
 import {relTime} from "./MailboxesView";
-import {type PageSizeOption, TablePager} from "./TablePager";
+import {PagerControls, PagerSearch, type PageSizeOption} from "./TablePager";
 
 type InbucketViewProps = {
     mailboxes: Mailbox[];
@@ -64,6 +65,8 @@ export function InbucketView({
 
     if (mailboxes.length === 0) {
         return (
+            <>
+            <PageHead title="Mailpit 邮箱"/>
             <div className="empty-state">
                 <span className="big">暂无 Mailpit 邮箱。</span>
                 {configured ? "Mailpit 收到新邮件后，对应的邮箱会自动出现在这里。" : "请先在系统设置中填写 Mailpit 服务地址。"}
@@ -73,23 +76,21 @@ export function InbucketView({
                     </div>
                 )}
             </div>
+            </>
         );
     }
 
     return (
         <>
-        <TablePager
-            keyword={keyword}
-            onKeywordChange={setKeyword}
-            offset={pageOffset}
-            total={matched.length}
-            pageSize={pageSize}
-            onOffsetChange={setOffset}
-            onPageSizeChange={setPageSize}
-            onRefresh={onRefresh}
-            placeholder="搜索邮箱地址"
-        />
-        <div className="mb-table">
+        <PageHead title="Mailpit 邮箱">
+            <PagerSearch
+                keyword={keyword}
+                onKeywordChange={setKeyword}
+                onOffsetChange={setOffset}
+                placeholder="搜索邮箱地址"
+            />
+        </PageHead>
+        <div className="list-scroll">
             <div className="mb-row ib-row head">
                 <span>邮箱</span>
                 <span>最近邮件</span>
@@ -121,6 +122,16 @@ export function InbucketView({
                 );
             })}
         </div>
+        <footer className="list-foot">
+            <PagerControls
+                offset={pageOffset}
+                total={matched.length}
+                pageSize={pageSize}
+                onOffsetChange={setOffset}
+                onPageSizeChange={setPageSize}
+                onRefresh={onRefresh}
+            />
+        </footer>
         </>
     );
 }

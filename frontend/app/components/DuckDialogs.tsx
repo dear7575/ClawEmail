@@ -247,6 +247,10 @@ export function DuckDialogs({duck, activeMailboxes}: { duck: DuckMailboxes; acti
                         <div className="confirm-input">
                             <input
                                 type="password"
+                                autoComplete="new-password"
+                                data-bwignore="true"
+                                data-1p-ignore="true"
+                                data-lpignore="true"
                                 autoFocus
                                 value={duckTokenUpdate}
                                 onChange={(event) => setDuckTokenUpdate(event.target.value)}

@@ -59,6 +59,8 @@ export function useDuckMailboxes({
     const [duckAddressPageSize, setDuckAddressPageSize] = useState<PageSizeOption>(DEFAULT_LIST_PAGE_SIZE);
     const [duckAddressKeyword, setDuckAddressKeyword] = useState("");
     const [selectedDuckAccountId, setSelectedDuckAccountId] = useState("");
+    const [duckPanel, setDuckPanel] = useState<"generate" | "tokens" | null>(null);
+    const [generateDuckAccountId, setGenerateDuckAccountId] = useState("");
     const [duckLabel, setDuckLabel] = useState("");
     const [duckToken, setDuckToken] = useState("");
     const [duckForwardingMailbox, setDuckForwardingMailbox] = useState("");
@@ -85,6 +87,14 @@ export function useDuckMailboxes({
         [duckAccounts, selectedDuckAccountId]
     );
 
+    // 生成地址用的 Token：弹窗里选的优先，其次是列表当前筛选的，最后是第一个。
+    const generateDuckAccount = useMemo(
+        () => activeDuckAccounts.find((account) => account.id === ( generateDuckAccountId || selectedDuckAccountId ))
+            ?? activeDuckAccounts[ 0 ]
+            ?? null,
+        [activeDuckAccounts, generateDuckAccountId, selectedDuckAccountId]
+    );
+
     const visibleDuckAddresses = useMemo(() => {
         return selectedDuckAccount?.id
             ? duckAddresses.filter((address) => address.account_id === selectedDuckAccount.id)
@@ -94,19 +104,19 @@ export function useDuckMailboxes({
     const lastDuckForwardingMailbox = useMemo(() => {
         const item = duckAddresses
             .filter((address) => (
-                address.account_id === selectedDuckAccount?.id &&
+                address.account_id === generateDuckAccount?.id &&
                 address.forwarding_mailbox_email &&
                 activeMailboxes.some((mailbox) => mailbox.email === address.forwarding_mailbox_email)
             ))
             .sort((a, b) => b.id - a.id)[ 0 ];
         return item?.forwarding_mailbox_email ?? "";
-    }, [activeMailboxes, duckAddresses, selectedDuckAccount?.id]);
+    }, [activeMailboxes, duckAddresses, generateDuckAccount?.id]);
 
     const labeledDuckForwardingMailbox = useMemo(() => {
-        const label = selectedDuckAccount?.label.trim().toLowerCase();
+        const label = generateDuckAccount?.label.trim().toLowerCase();
         if (!label || !label.includes("@")) return "";
         return activeMailboxes.find((mailbox) => mailbox.email.toLowerCase() === label)?.email ?? "";
-    }, [activeMailboxes, selectedDuckAccount?.label]);
+    }, [activeMailboxes, generateDuckAccount?.label]);
 
     const defaultDuckForwardingMailbox = useMemo(() => {
         if (labeledDuckForwardingMailbox) return labeledDuckForwardingMailbox;
@@ -318,6 +328,7 @@ export function useDuckMailboxes({
             });
             setDuckLabel("");
             setDuckToken("");
+            setDuckPanel(null);
             showStatus(`Duck Token 已保存 · ${account.label}`);
             await loadDuckAccounts();
             await loadDuckAddressGlobalCount();
@@ -330,18 +341,29 @@ export function useDuckMailboxes({
     }
 
     async function handleGenerateDuckAddress() {
-        if (!selectedDuckAccount?.id) return;
+        const account = generateDuckAccount;
+        if (!account) return;
         setDuckBusy(true);
         try {
-            const row = await generateDuckAddress(selectedDuckAccount.id, {
+            const row = await generateDuckAddress(account.id, {
                 forwardingMailboxEmail: duckForwardingMailbox || undefined,
                 note: duckNote || undefined
             });
             setDuckNote("");
+            setDuckPanel(null);
+            setGenerateDuckAccountId("");
             showStatus(`已生成 Duck 邮箱 · ${row.address}`);
             await loadDuckAccounts();
             await loadDuckAddressGlobalCount();
-            await loadDuckAddresses(selectedDuckAccount.id);
+            // 回到能看到新地址的列表：条件有变化时由列表自动重新读取。
+            const filteredOut = Boolean(selectedDuckAccountId) && selectedDuckAccountId !== account.id;
+            if (filteredOut || duckAddressOffset > 0 || duckAddressKeyword) {
+                if (filteredOut) setSelectedDuckAccountId(account.id);
+                setDuckAddressOffset(0);
+                setDuckAddressKeyword("");
+            } else {
+                await loadDuckAddresses(selectedDuckAccountId);
+            }
         } catch (err) {
             reportError(err);
             await loadDuckAccounts().catch(() => undefined);
@@ -407,6 +429,7 @@ export function useDuckMailboxes({
         setDuckAccounts([]);
         setDuckAddresses([]);
         setSelectedDuckAccountId("");
+        setDuckPanel(null);
         setDuckAccountToUpdate(null);
         setDuckAddressEditorAddress(null);
     }
@@ -414,6 +437,10 @@ export function useDuckMailboxes({
     return {
         activeDuckAccounts,
         selectedDuckAccount,
+        duckPanel,
+        setDuckPanel,
+        generateDuckAccount,
+        setGenerateDuckAccountId,
         visibleDuckAddresses,
         duckAddressTotalCount,
         duckAddressGlobalCount,

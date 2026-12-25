@@ -35,6 +35,7 @@ export type MailSummary = {
 
 export type MailDetail = MailSummary & {
   parsed: any;
+  verification_code: string | null;
   attachments: Array<{
     id: number;
     mail_id: number;
@@ -123,6 +124,13 @@ export type TelegramSettings = {
   webhookBaseUrl: string;
   commandsInstalled: boolean;
   webhookBaseUrlConfigured: boolean;
+};
+
+export type PushDevice = {
+  id: string;
+  label: string;
+  createdAt: string;
+  lastSentAt: string | null;
 };
 
 export type RuntimeMode = "server" | "unknown";
@@ -663,4 +671,24 @@ export async function deleteDuckAddress(id: number): Promise<void> {
   await requestJson<{ success: boolean }>(`/api/duck/addresses/${id}`, {
     method: "DELETE"
   });
+}
+
+export async function fetchPushState(): Promise<{ publicKey: string; devices: PushDevice[] }> {
+  return requestJson("/api/push");
+}
+
+export async function savePushDevice(subscription: PushSubscriptionJSON, label: string): Promise<string> {
+  const { id } = await requestJson<{ id: string }>("/api/push/subscriptions", {
+    method: "POST",
+    body: JSON.stringify({ endpoint: subscription.endpoint, keys: subscription.keys, label })
+  });
+  return id;
+}
+
+export async function deletePushDevice(id: string, password = adminPassword): Promise<void> {
+  await requestJson<{ success: boolean }>(`/api/push/subscriptions/${id}`, { method: "DELETE" }, password);
+}
+
+export async function sendTestPush(id: string): Promise<void> {
+  await requestJson<{ success: boolean }>(`/api/push/subscriptions/${id}/test`, { method: "POST" });
 }

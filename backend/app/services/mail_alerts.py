@@ -11,6 +11,7 @@ from app.services.telegram import (
     TelegramService,
     telegram_service,
 )
+from app.services.web_push import WebPushService, web_push_service
 
 
 logger = logging.getLogger(__name__)
@@ -84,10 +85,12 @@ class MailAlertService:
         telegram_service_value: TelegramService = telegram_service,
         settings_repository_value: SettingsRepository = settings_repository,
         mail_repository_value: MailRepository = mail_repository,
+        push_service_value: WebPushService = web_push_service,
     ) -> None:
         self.telegram_service = telegram_service_value
         self.settings_repository = settings_repository_value
         self.mail_repository = mail_repository_value
+        self.push_service = push_service_value
         self.stop_event = threading.Event()
         self.thread: threading.Thread | None = None
         self.lifecycle_lock = threading.Lock()
@@ -144,6 +147,10 @@ class MailAlertService:
             if not due:
                 return
             if not self._is_configured():
+                # 刚入库的邮件可能先被本轮询发现，清理前仍需推送到手机。
+                for mail in due:
+                    if not mail.get("attempts"):
+                        self._push_to_devices(mail)
                 cleared = self.mail_repository.clear_telegram_notifications()
                 logger.info("Telegram 通知未启用，已清理积压任务：count=%s", cleared)
                 return
@@ -163,8 +170,20 @@ class MailAlertService:
         settings = self.telegram_service.get_settings()
         return bool(settings.enabled and settings.bot_token and settings.chat_id)
 
+    def _push_to_devices(self, mail: dict[str, Any]) -> None:
+        """把新邮件交给系统推送；推送异常不影响 Telegram 通知和收信。"""
+
+        try:
+            if not self.mail_repository.is_historical_mail(int(mail["id"])):
+                self.push_service.notify_mail(mail)
+        except Exception as exc:
+            logger.error("新邮件系统推送未入队：mailId=%s errorType=%s", mail.get("id"), type(exc).__name__)
+
     def _attempt_notification(self, mail: dict[str, Any], attempts: int) -> dict[str, Any]:
         mail_id = int(mail["id"])
+        # 每封邮件只有首次处理时推送，之后的重试只针对 Telegram。
+        if attempts == 0:
+            self._push_to_devices(mail)
         try:
             if not self._is_configured():
                 self.mail_repository.complete_telegram_notification(mail_id)

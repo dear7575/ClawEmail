@@ -3,6 +3,54 @@
     width: min(720px, calc(100vw - 40px));
 }
 
+.form-dialog {
+    width: min(520px, calc(100vw - 40px));
+}
+
+.token-list {
+    max-height: 240px;
+    overflow: auto;
+    margin: 18px 26px 0;
+    border-radius: 12px;
+    background: var(--raise-2);
+    padding: 4px 8px 4px 16px;
+    list-style: none;
+}
+
+.token-list li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 0;
+}
+
+.token-list li + li {
+    border-top: 1px solid var(--line);
+}
+
+.token-list li > div {
+    min-width: 0;
+    flex: 1;
+}
+
+.token-list strong,
+.token-list small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.token-list small {
+    color: var(--text-2);
+    font-size: 13px;
+}
+
+.token-list button {
+    border-color: transparent;
+    background: transparent;
+}
+
 .confirm-copy {
     padding: 26px 26px 0;
 }

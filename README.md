@@ -46,6 +46,7 @@ scripts/
 | Mailpit 邮箱 | 展示由 Mailpit 来信自动创建的临时邮箱；只能收信，移除时只删除本地记录，再次收信会自动恢复 | `backend/app/services/inbucket.py`、`frontend/app/components/InbucketView.tsx` |
 | Duck 邮箱 | 保存 DuckDuckGo Email Protection Bearer Token；调用非官方邮箱生成接口；记录已生成 `@duck.com` 邮箱、备注和预期转发目标 | `backend/app/api/duck.py`、`backend/app/services/duck.py`、`frontend/app/App.tsx` |
 | 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
+| 桌面应用与系统通知 | 可从浏览器安装到手机或电脑桌面；收到新邮件时弹出系统通知，标题直接显示验证码，点击打开对应邮件 | `frontend/app/manifest.ts`、`frontend/public/sw.js`、`backend/app/services/web_push.py` |
 | 前端体验 | 中英双语、暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
 
 ## 2. Claw 验证码登录链
@@ -204,6 +205,7 @@ mailboxes      子邮箱：id / email(unique) / prefix / status / install_comman
 mails          邮件：mailbox_email + provider_mail_id 联合唯一，含 raw_json 全文、read_at 已读时间和 sort_at（UTC 排序时间）
 attachments    附件元数据：mail_id 外键 → mails.id（ON DELETE CASCADE）
 app_settings   key/value，存 Claw 凭据、监听设置、系统代理与 Telegram 配置
+push_subscriptions   开启了系统通知的设备
 duck_accounts  DuckDuckGo Email Protection Token（仅后端使用，API 返回时脱敏）
 duck_addresses 已生成的 Private Duck Address、备注、预期转发目标和原始响应
 ```
@@ -259,6 +261,14 @@ DATABASE_PATH=./data/app.db
 `ADMIN_PASSWORD` 必须自行设置；留空或使用旧默认值 `admin@123456` 时后端会拒绝启动。同一来源 5 分钟内输错 10 次密码会被暂时限制。
 
 `.env` 只保留启动配置和本地数据库路径。Telegram Bot Token、Chat ID、通知格式和 Webhook 公网地址都通过 Web 的“系统设置”写入 SQLite。设置邮件命令前，在“系统设置”里填写外部可访问的 HTTPS 根地址，再到“消息通知”页面安装命令。命令只响应配置的 Chat ID；同一 Bot Token 已被其他 Webhook 使用时，安装会停止且不会覆盖。
+
+### 安装到手机并开启系统通知
+
+1. 用 HTTPS 域名在手机 Chrome 中打开 ClawEmail 并登录（iPhone 使用 Safari，需 iOS 16.4 以上）。
+2. 在“消息通知”页点击“安装到桌面”；没有该按钮时，从浏览器菜单选择“添加到主屏幕”。
+3. 从桌面图标打开，在同一页面点击“开启通知”，再发送一条测试通知。
+
+安卓 Chrome 通过谷歌推送服务送达，手机和服务器都需要能连接 `fcm.googleapis.com`；服务器会使用“系统设置”里的代理地址。通知内容端到端加密，推送服务无法读取。退出登录会同时关闭本机通知。
 
 ## 8. 本地运行
 

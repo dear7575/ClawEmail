@@ -150,15 +150,10 @@ const EN: Dict = {
   "inbox.confirm.confirm": "delete mail",
 
   // mailboxes
-  "mb.forge": "Forge",
-  "mb.root.pending": "bind Claw first",
-  "mb.suffix": "suffix",
   "mb.placeholder.suffix": "example",
-  "mb.hint": "a–z, 0–9 · max 32",
-  "mb.create": "create →",
   "mb.empty.head": "no mailboxes yet.",
   "mb.empty.body":
-    "Bind Claw to sync, or use the form above to forge a sub-mailbox.",
+    "Bind Claw to sync, or create one from the top right.",
   "mb.head.mailbox": "mailbox",
   "mb.head.status": "status",
   "mb.head.rules": "rules",
@@ -355,14 +350,9 @@ const ZH: Dict = {
   "inbox.confirm.cancel": "取消",
   "inbox.confirm.confirm": "确认删除",
 
-  "mb.forge": "创建",
-  "mb.root.pending": "请先绑定 Claw",
-  "mb.suffix": "后缀",
   "mb.placeholder.suffix": "example",
-  "mb.hint": "a–z, 0–9 · 最多 32 位",
-  "mb.create": "创建 →",
   "mb.empty.head": "暂无子邮箱。",
-  "mb.empty.body": "绑定 Claw 后将自动同步，亦可使用上方表单手动创建。",
+  "mb.empty.body": "绑定 Claw 后会自动同步，也可以点右上角“新建邮箱”创建。",
   "mb.head.mailbox": "邮箱",
   "mb.head.status": "状态",
   "mb.head.rules": "规则",
@@ -460,6 +450,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
     localStorage.setItem("theme", theme);
+    // 手机状态栏颜色与页面顶部一致。
+    document.querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", theme === "dark" ? "#121317" : "#fdfdfc");
   }, [theme]);
 
   function t(key: string, vars?: Record<string, string | number>): string {
