@@ -219,8 +219,8 @@ export function SettingsView({settings, preferences, listenerBusy, onRefreshList
                 </div>
                 <div className="setting-row">
                     <span>
-                        <strong>Inbucket 服务地址</strong>
-                        <small>Inbucket Web 界面的服务地址，例如 http://inbucket:9000。</small>
+                        <strong>Mailpit 服务地址</strong>
+                        <small>Mailpit Web 界面的服务地址，例如 http://mailpit:8025。</small>
                     </span>
                     <input
                         type="url"
@@ -233,7 +233,7 @@ export function SettingsView({settings, preferences, listenerBusy, onRefreshList
                 <div className="setting-row">
                     <span>
                         <strong>NPM 用户名</strong>
-                        <small>用于访问 Inbucket 的代理访问列表认证。</small>
+                        <small>用于访问 Mailpit 的代理访问列表认证。</small>
                     </span>
                     <input
                         autoComplete="username"
@@ -246,7 +246,7 @@ export function SettingsView({settings, preferences, listenerBusy, onRefreshList
                 <div className="setting-row">
                     <span>
                         <strong>NPM 密码</strong>
-                        <small>{inbucketHasPassword ? "已配置；留空则保留当前密码。" : "用于访问 Inbucket 的代理访问列表认证。"}</small>
+                        <small>{inbucketHasPassword ? "已配置；留空则保留当前密码。" : "用于访问 Mailpit 的代理访问列表认证。"}</small>
                     </span>
                     <input
                         type="password"

@@ -10,15 +10,15 @@ type InbucketViewProps = {
     onOpenSettings: () => void;
 };
 
-/** IB 邮箱页：展示由 Inbucket 来信自动创建的临时邮箱。 */
+/** Mailpit 邮箱页：展示由 Mailpit 来信自动创建的临时邮箱。 */
 export function InbucketView({mailboxes, configured, onOpen, onRemove, onOpenSettings}: InbucketViewProps) {
     const {t} = usePrefs();
 
     if (mailboxes.length === 0) {
         return (
             <div className="empty-state">
-                <span className="big">暂无 IB 邮箱。</span>
-                {configured ? "Inbucket 收到新邮件后，对应的邮箱会自动出现在这里。" : "请先在系统设置中填写 Inbucket 服务地址。"}
+                <span className="big">暂无 Mailpit 邮箱。</span>
+                {configured ? "Mailpit 收到新邮件后，对应的邮箱会自动出现在这里。" : "请先在系统设置中填写 Mailpit 服务地址。"}
                 {!configured && (
                     <div className="hero-actions">
                         <button onClick={onOpenSettings}>前往系统设置</button>

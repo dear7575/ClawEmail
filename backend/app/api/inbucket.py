@@ -22,5 +22,5 @@ def update_inbucket_settings(body: InbucketSettingsUpdate) -> InbucketSettings:
     settings = inbucket_settings_service.save(body)
     from app.main import inbucket_monitor
     inbucket_monitor.reload_settings()
-    logger.info("Inbucket 设置已保存：configured=%s hasCredentials=%s", bool(settings.base_url), settings.has_password)
+    logger.info("Mailpit 设置已保存：configured=%s hasCredentials=%s", bool(settings.base_url), settings.has_password)
     return settings

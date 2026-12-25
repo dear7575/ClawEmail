@@ -239,7 +239,7 @@ class MailService:
         if variant not in (None, "message-stored"):
             return
         if not isinstance(mailbox, str) or not isinstance(message_id, str) or not mailbox or not message_id:
-            logger.warning("忽略格式无效的 Inbucket 监控事件")
+            logger.warning("忽略格式无效的 Mailpit 监控事件")
             return
         mailbox = mailbox.strip().lower()
         if self.repository.get_mail_by_provider_id(mailbox, f"inbucket:{message_id}", CONNECTION_ID):
@@ -270,7 +270,7 @@ class MailService:
                 "provider_mailbox_id": mailbox,
                 "email": mailbox,
                 "prefix": mailbox.split("@", 1)[0],
-                "display_name": f"Inbucket: {mailbox}",
+                "display_name": f"Mailpit: {mailbox}",
                 "status": "active",
             })
             saved = self.repository.save_mail({
@@ -295,14 +295,14 @@ class MailService:
                 "providerMailId": message_id,
             })
         except SYNC_RECOVERABLE_ERRORS as exc:
-            logger.warning("读取 Inbucket 新邮件失败：mailbox=%s message=%s error=%s", mailbox, message_id, exc)
+            logger.warning("读取 Mailpit 新邮件失败：mailbox=%s message=%s error=%s", mailbox, message_id, exc)
 
     def sync_inbucket_inboxes(self, mailbox_filter: str | None = None) -> list[dict[str, str | None]]:
-        """Inbucket 邮件由全局监控连接实时接收。"""
+        """Mailpit 邮件由全局监控连接实时接收。"""
         return []
 
     def sync_all_mailbox_inboxes(self, connection_id: str | None = None) -> list[dict[str, str | None]]:
-        """同步指定连接下所有本地活跃邮箱及已配置的 Inbucket 邮箱。"""
+        """同步指定连接下所有本地活跃邮箱及已配置的 Mailpit 邮箱。"""
 
         errors = self.sync_inbucket_inboxes() if connection_id in (None, CONNECTION_ID) else []
         mailboxes = self.repository.list_active_mailboxes(connection_id)

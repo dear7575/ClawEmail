@@ -77,7 +77,7 @@ function titleForView(view: View): string {
         dashboard: "仪表盘",
         connections: "连接管理",
         mailboxes: "Claw 邮箱",
-        inbucket: "IB 邮箱",
+        inbucket: "Mailpit 邮箱",
         duck: "Duck 邮箱",
         inbox: "收件管理",
         notifications: "消息通知",
@@ -86,7 +86,7 @@ function titleForView(view: View): string {
     return map[ view ];
 }
 
-/** Inbucket 邮箱由首封邮件自动创建，据此判断是否需要重新读取邮箱列表。 */
+/** Mailpit 邮箱由首封邮件自动创建，据此判断是否需要重新读取邮箱列表。 */
 function isNewInbucketMailbox(data: string, known: Mailbox[]): boolean {
     try {
         const {connectionId, mailboxEmail} = JSON.parse(data) as {connectionId?: string; mailboxEmail?: string};
@@ -158,7 +158,7 @@ export function App() {
 
     const inbucketMailboxes = useMemo(() => activeMailboxes.filter(isInbucketMailbox), [activeMailboxes]);
 
-    // Inbucket 默认只提供不带域名的邮箱名，不能作为 Duck 的转发目标。
+    // 旧版 Inbucket 留下的记录只有邮箱名、没有域名，不能作为 Duck 的转发目标。
     const forwardingMailboxes = useMemo(
         () => activeMailboxes.filter((mailbox) => mailbox.email.includes("@")),
         [activeMailboxes]
@@ -440,7 +440,7 @@ export function App() {
 
     async function handleDeleteMailbox(mailbox: Mailbox) {
         const message = isInbucketMailbox(mailbox)
-            ? `从列表移除 ${mailbox.email}？不会删除 Inbucket 中的邮件，再次收到新邮件时会自动出现。`
+            ? `从列表移除 ${mailbox.email}？不会删除 Mailpit 中的邮件，再次收到新邮件时会自动出现。`
             : t("mb.confirm.delete", {email: mailbox.email});
         if (!confirm(message)) return;
         try {
@@ -688,7 +688,7 @@ export function App() {
                         <span className="count">{clawMailboxes.length}</span>
                     </button>
                     <button className={view === "inbucket" ? "active" : ""} onClick={() => switchView("inbucket")}>
-                        <span>IB 邮箱</span>
+                        <span>Mailpit 邮箱</span>
                         <span className="count">{inbucketMailboxes.length}</span>
                     </button>
                     <button className={view === "duck" ? "active" : ""} onClick={() => switchView("duck")}>
@@ -756,7 +756,7 @@ export function App() {
                                     <SelectItem value={ALL_SELECT_VALUE}>全部邮箱</SelectItem>
                                     {activeMailboxes.map((mailbox) => (
                                         <SelectItem key={mailbox.id} value={mailbox.email}>
-                                            {isInbucketMailbox(mailbox) ? "IB" : "Claw"} · {mailbox.email}
+                                            {isInbucketMailbox(mailbox) ? "Mailpit" : "Claw"} · {mailbox.email}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -767,7 +767,7 @@ export function App() {
                                 className="primary"
                                 onClick={() => setComposeOpen(true)}
                                 disabled={!selectedMailbox || inbucketSelected}
-                                title={inbucketSelected ? "IB 邮箱只能收信" : undefined}
+                                title={inbucketSelected ? "Mailpit 邮箱只能收信" : undefined}
                             >
                                 写信
                             </button>

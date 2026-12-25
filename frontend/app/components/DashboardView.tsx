@@ -59,7 +59,7 @@ export function DashboardView({
                 <div className="stat-card">
                     <span>监听通道</span><strong>{listenerSummary.running} / {listenerSummary.total}</strong>
                 </div>
-                <div className="stat-card"><span>Claw / IB 邮箱</span><strong>{mailboxCount} / {inbucketMailboxCount}</strong>
+                <div className="stat-card"><span>Claw / Mailpit 邮箱</span><strong>{mailboxCount} / {inbucketMailboxCount}</strong>
                 </div>
                 <div className="stat-card"><span>Duck 邮箱</span><strong>{duckAddressCount}</strong>
                 </div>

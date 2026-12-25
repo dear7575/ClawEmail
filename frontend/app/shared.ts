@@ -22,7 +22,7 @@ export const REFRESH_INTERVAL_MS: Record<RefreshInterval, number | null> = {
     "300": 300_000
 };
 
-/** 判断邮箱是否来自 Inbucket；它没有 Claw 的连接、通讯规则和发信能力。 */
+/** 判断邮箱是否来自 Mailpit；它没有 Claw 的连接、通讯规则和发信能力。 */
 export function isInbucketMailbox(mailbox: Pick<Mailbox, "connection_id">): boolean {
     return mailbox.connection_id === INBUCKET_CONNECTION_ID;
 }

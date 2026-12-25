@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 BASE_URL_KEY = "inbucket.baseUrl"
 USERNAME_KEY = "inbucket.username"
 PASSWORD_KEY = "inbucket.password"
+# 服务已改用 Mailpit；内部标识沿用 inbucket，以兼容已有的设置、邮箱和邮件记录。
 CONNECTION_ID = "inbucket"
 
 
@@ -45,9 +46,9 @@ class InbucketSettingsUpdate(BaseModel):
         try:
             parsed = AnyUrl(value)
         except ValueError as exc:
-            raise ValueError("Inbucket 地址必须是有效的 HTTP(S) 地址") from exc
+            raise ValueError("Mailpit 地址必须是有效的 HTTP(S) 地址") from exc
         if parsed.scheme not in {"http", "https"}:
-            raise ValueError("Inbucket 地址只支持 http:// 或 https://")
+            raise ValueError("Mailpit 地址只支持 http:// 或 https://")
         return value
 
     @field_validator("username", "password")
@@ -114,14 +115,14 @@ class InbucketClient:
     def _get(self, path: str) -> object:
         settings = self.settings_service.get()
         if not settings.base_url:
-            raise ValueError("请先配置 Inbucket 地址")
+            raise ValueError("请先配置 Mailpit 地址")
         with self.client_factory(**self._client_options()) as client:
             response = client.get(f"{settings.base_url}/api/v1/{path}")
         response.raise_for_status()
         try:
             return response.json()
         except ValueError as exc:
-            raise RuntimeError("Inbucket 返回了无效 JSON") from exc
+            raise RuntimeError("Mailpit 返回了无效 JSON") from exc
 
     def delete_message(self, mailbox: str, message_id: str) -> None:
         settings = self.settings_service.get()

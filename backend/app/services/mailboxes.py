@@ -177,8 +177,8 @@ class MailboxService:
             logger.warning("删除邮箱时本地记录不存在，按幂等成功处理：mailboxId=%s", mailbox_id)
             return True
         if mailbox.get("connection_id") == INBUCKET_CONNECTION_ID:
-            # Inbucket 邮箱不属于 Claw，只移除本地记录；再次收到邮件时会自动恢复。
-            logger.info("移除本地 Inbucket 邮箱：mailboxId=%s", mailbox_id)
+            # Mailpit 邮箱不属于 Claw，只移除本地记录；再次收到邮件时会自动恢复。
+            logger.info("移除本地 Mailpit 邮箱：mailboxId=%s", mailbox_id)
             return self.repository.mark_mailbox_deleted(mailbox_id)
         logger.info("开始删除邮箱：mailboxId=%s email=%s", mailbox_id, mailbox.get("email"))
         self.dashboard.delete_mailbox(
