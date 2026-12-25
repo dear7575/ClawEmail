@@ -130,7 +130,7 @@ GET    /api/mails                    # 支持 mailbox、limit、offset、keyword
 GET    /api/mails/:id                # 标记该邮件已读并返回详情
 GET    /api/mails/:id/attachments/:partId
 POST   /api/mails/mark-read
-DELETE /api/mails                    # 按筛选条件批量删除
+DELETE /api/mails                    # 按 mailbox、connectionId、keyword 批量删除
 DELETE /api/mails/:id
 POST   /api/send
 POST   /api/reply
@@ -240,11 +240,13 @@ FRONTEND_HOST=0.0.0.0
 FRONTEND_PORT=3000
 BACKEND_URL=http://127.0.0.1:8000
 LOG_LEVEL=info
-ADMIN_PASSWORD=admin@123456
+ADMIN_PASSWORD=<your-strong-password>
 HOST_PORT=3000
 DATA_DIR=./data
 DATABASE_PATH=./data/app.db
 ```
+
+`ADMIN_PASSWORD` 必须自行设置；留空或使用旧默认值 `admin@123456` 时后端会拒绝启动。同一来源 5 分钟内输错 10 次密码会被暂时限制。
 
 `.env` 只保留启动配置和本地数据库路径。Telegram Bot Token、Chat ID、通知格式和 Webhook 公网地址都通过 Web 的“系统设置”写入 SQLite。设置邮件命令前，在“系统设置”里填写外部可访问的 HTTPS 根地址，再到“消息通知”页面安装命令。命令只响应配置的 Chat ID；同一 Bot Token 已被其他 Webhook 使用时，安装会停止且不会覆盖。
 
@@ -298,7 +300,7 @@ curl http://localhost:3000/health
 常用配置：
 
 ```env
-ADMIN_PASSWORD=admin@123456
+ADMIN_PASSWORD=<your-strong-password>
 HOST_PORT=3000
 LOG_LEVEL=info
 DATA_DIR=./data
@@ -333,7 +335,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```bash
 docker run -d --name clawemail \
   -p 3000:3000 \
-  -e ADMIN_PASSWORD=admin@123456 \
+  -e ADMIN_PASSWORD='<your-strong-password>' \
   -e DATABASE_PATH=/app/data/app.db \
   -v $PWD/data:/app/data \
   ghcr.io/dear7575/clawemail:latest

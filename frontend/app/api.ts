@@ -342,8 +342,10 @@ export type ClearMailsResult = {
 export async function clearMails(input: {
   mailbox?: string;
   connectionId?: string;
+  keyword?: string;
 } = {}): Promise<ClearMailsResult> {
   const params = new URLSearchParams();
+  if (input.keyword) params.set("keyword", input.keyword);
   if (input.mailbox) params.set("mailbox", input.mailbox);
   if (input.connectionId) params.set("connectionId", input.connectionId);
   const query = params.toString();

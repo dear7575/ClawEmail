@@ -365,10 +365,19 @@ class MailService:
         logger.info("邮件删除完成：mailId=%s success=%s", mail_id, deleted)
         return deleted
 
-    def clear_remote(self, connection_id: str | None = None, mailbox_email: str | None = None) -> dict:
+    def clear_remote(
+        self,
+        connection_id: str | None = None,
+        mailbox_email: str | None = None,
+        keyword: str | None = None,
+    ) -> dict:
         """批量删除远端邮件并清理本地缓存并广播 SSE。"""
         normalized_mailbox = mailbox_email.strip().lower() if mailbox_email else None
-        mails = self.repository.list_mails_for_deletion(connection_id=connection_id, mailbox_email=normalized_mailbox)
+        mails = self.repository.list_mails_for_deletion(
+            connection_id=connection_id,
+            mailbox_email=normalized_mailbox,
+            keyword=keyword,
+        )
         logger.info(
             "开始批量删除邮件：connection=%s mailbox=%s total=%s",
             connection_id or "all",

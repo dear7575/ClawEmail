@@ -157,7 +157,8 @@ export function InboxView({
     setClearBusy(true);
     try {
       const result = await clearMails({
-        mailbox: selectedMailbox || undefined
+        mailbox: selectedMailbox || undefined,
+        keyword: keyword.trim() || undefined
       });
       setClearConfirmOpen(false);
       onCleared(
@@ -335,7 +336,12 @@ export function InboxView({
             <div className="detail-body">
               {selectedMail.html ? (
                 <div className="frame">
-                  <iframe title="mail-html" srcDoc={selectedMail.html} />
+                  {/* 邮件 HTML 不可信：不授予 allow-scripts / allow-same-origin，避免脚本读取后台凭据。 */}
+                  <iframe
+                    title="mail-html"
+                    sandbox="allow-popups allow-popups-to-escape-sandbox"
+                    srcDoc={selectedMail.html}
+                  />
                 </div>
               ) : (
                 <pre>{selectedMail.text || t("inbox.body.empty")}</pre>
@@ -464,12 +470,14 @@ export function InboxView({
           <div className="confirm-copy">
             <DialogTitle>清空邮件</DialogTitle>
             <DialogDescription>
-              将删除当前范围内的邮件，并同步删除 Claw 远端邮件。
+              {keyword.trim()
+                ? `将删除所有匹配“${keyword.trim()}”的邮件（包括其他分页），并同步删除远端邮件。`
+                : "将删除当前范围内的全部邮件（包括其他分页），并同步删除远端邮件。"}
             </DialogDescription>
           </div>
           <div className="confirm-mail">
             <strong>{selectedMailbox || "全部邮箱"}</strong>
-            <span className="mono">{mails.length} 封邮件</span>
+            <span className="mono">{total} 封邮件</span>
           </div>
           <div className="confirm-actions">
             <Button

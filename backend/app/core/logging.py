@@ -59,5 +59,9 @@ def configure_logging(level: str) -> None:
     root_logger.setLevel(normalized_level)
     root_logger.addHandler(handler)
 
+    # httpx 的 INFO 日志包含完整 URL，会泄露 Telegram Bot Token。
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+
     logging.getLogger("uvicorn").handlers.clear()
     logging.getLogger("uvicorn.access").handlers.clear()

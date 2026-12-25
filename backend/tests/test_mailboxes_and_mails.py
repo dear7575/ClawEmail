@@ -482,3 +482,26 @@ def test_create_mailbox_registers_listener_snapshot(tmp_path, monkeypatch, test_
     assert listeners.json()["items"][0]["connectionId"] == "conn-1"
     assert listeners.json()["items"][0]["email"] == "demo@claw.163.com"
     assert listeners.json()["items"][0]["status"] == "starting"
+
+
+def test_clear_mails_only_deletes_keyword_matches(tmp_path, monkeypatch, test_client) -> None:
+    repository, _mailbox_service = reset_mail_services(tmp_path, monkeypatch)
+    fake_mail_client = FakeMailClient()
+    import app.api.mails as mails_api_module
+
+    mails_api_module.mail_service.mail_client = fake_mail_client
+    for mail_id, subject in (("remote-1", "invoice"), ("remote-2", "newsletter")):
+        repository.save_mail({
+            "provider_mail_id": mail_id,
+            "mailbox_email": "one@claw.163.com",
+            "subject": subject,
+            "raw_json": "{}",
+        })
+
+    blank = test_client.delete("/api/mails?keyword=%20")
+    response = test_client.delete("/api/mails?mailbox=one@claw.163.com&keyword=invoice")
+
+    assert blank.status_code == 400
+    assert response.json()["deleted"] == 1
+    assert fake_mail_client.deleted_mails == [("one@claw.163.com", "remote-1", "legacy")]
+    assert [item["subject"] for item in test_client.get("/api/mails").json()["items"]] == ["newsletter"]

@@ -69,11 +69,25 @@ def download_attachment(mail_id: int, part_id: str) -> Response:
 def clear_mails(
     connectionId: str | None = Query(default=None),
     mailbox: str | None = Query(default=None),
+    keyword: str | None = Query(default=None, max_length=200),
 ) -> dict:
     """批量删除远端邮件并清理本地缓存。"""
 
-    logger.info("API 批量删除邮件：connection=%s mailbox=%s", connectionId or "all", mailbox or "all")
-    result = mail_service.clear_remote(connection_id=connectionId, mailbox_email=mailbox)
+    normalized_keyword = keyword.strip() if keyword is not None else None
+    if normalized_keyword == "":
+        # 空白关键字不能退化为“删除全部”。
+        raise HTTPException(status_code=400, detail="keyword must not be blank")
+    logger.info(
+        "API 批量删除邮件：connection=%s mailbox=%s keyword=%s",
+        connectionId or "all",
+        mailbox or "all",
+        bool(normalized_keyword),
+    )
+    result = mail_service.clear_remote(
+        connection_id=connectionId,
+        mailbox_email=mailbox,
+        keyword=normalized_keyword,
+    )
     if result["failed"]:
         return JSONResponse(status_code=status.HTTP_207_MULTI_STATUS, content=result)
     return result

@@ -14,6 +14,18 @@ BASE_URL = f"{DASHBOARD_ORIGIN}/mailserv-claw-dashboard/api/v1"
 PUBLIC_BASE_URL = f"{DASHBOARD_ORIGIN}/mailserv-claw-dashboard/p/v1"
 
 
+class ClawDashboardTransientError(RuntimeError):
+    """网络或上游临时故障，不能据此判定登录会话已失效。"""
+
+
+def dashboard_error_type(status_code: int) -> type[RuntimeError]:
+    """按状态码区分临时故障与明确的业务拒绝。"""
+
+    if status_code in {408, 429} or status_code >= 500:
+        return ClawDashboardTransientError
+    return RuntimeError
+
+
 def normalize_login_email(email: str) -> str:
     """归一化 Claw 登录邮箱，允许用户只输入 163 邮箱前缀。"""
 
@@ -83,21 +95,32 @@ def parse_dashboard_response(response: httpx.Response) -> Any:
     if not response.text.strip():
         if not response.is_success:
             logger.error("Claw Dashboard 空响应失败：status=%s", response.status_code)
-            raise RuntimeError(f"Claw dashboard error: {response.reason_phrase or response.status_code}")
+            raise dashboard_error_type(response.status_code)(
+                f"Claw dashboard error: {response.reason_phrase or response.status_code}"
+            )
         return None
     try:
         body = response.json()
     except ValueError as exc:
         logger.error("Claw Dashboard 返回非 JSON：status=%s", response.status_code)
-        raise RuntimeError(f"Claw dashboard returned non-JSON response: HTTP {response.status_code}") from exc
+        # 成功状态却不是 JSON，通常是网关或代理页面，同样不能说明会话失效。
+        error_type = ClawDashboardTransientError if response.is_success else dashboard_error_type(response.status_code)
+        raise error_type(f"Claw dashboard returned non-JSON response: HTTP {response.status_code}") from exc
+    if not isinstance(body, dict):
+        raise ClawDashboardTransientError(f"Claw dashboard returned unexpected JSON: HTTP {response.status_code}")
     if not response.is_success or body.get("success") is not True or body.get("code") != 200:
         logger.error(
             "Claw Dashboard 业务响应失败：status=%s code=%s message=%s",
             response.status_code,
-            body.get("code") if isinstance(body, dict) else None,
-            body.get("message") if isinstance(body, dict) else None,
+            body.get("code"),
+            body.get("message"),
         )
-        raise RuntimeError(f"Claw dashboard error: {dashboard_error_message(str(body.get('message') or response.reason_phrase))}")
+        code = body.get("code")
+        error_type = dashboard_error_type(response.status_code)
+        if error_type is RuntimeError and isinstance(code, int):
+            # 业务码只识别 HTTP 语义范围，更大的自定义业务码仍按明确拒绝处理。
+            error_type = dashboard_error_type(code) if code < 600 else RuntimeError
+        raise error_type(f"Claw dashboard error: {dashboard_error_message(str(body.get('message') or response.reason_phrase))}")
     return body.get("result")
 
 
@@ -173,7 +196,7 @@ class ClawDashboardClient:
             httpx 原始响应。
 
         异常:
-            RuntimeError: 底层网络请求失败。
+            ClawDashboardTransientError: 底层网络请求失败。
         """
 
         try:
@@ -184,7 +207,7 @@ class ClawDashboardClient:
             return response
         except Exception as exc:
             logger.error("Claw Dashboard 请求异常：method=%s url=%s error=%s", method, url, exc)
-            raise RuntimeError(f"Claw dashboard request failed: {exc}") from exc
+            raise ClawDashboardTransientError(f"Claw dashboard request failed: {exc}") from exc
 
     def dashboard_cookie(self, connection_id: str | None = None) -> str:
         """读取指定连接的 Dashboard Cookie。"""

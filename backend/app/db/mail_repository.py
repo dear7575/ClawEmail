@@ -98,6 +98,15 @@ def ensure_mail_tables(engine: Engine) -> None:
         ))
 
 
+KEYWORD_FILTER_SQL = """(
+    mailbox_email LIKE :keyword
+    OR source LIKE :keyword
+    OR address LIKE :keyword
+    OR subject LIKE :keyword
+    OR text LIKE :keyword
+)"""
+
+
 class MailRepository:
     """旧版 mailboxes/mails/attachments 表的迁移兼容仓储。"""
 
@@ -353,13 +362,7 @@ class MailRepository:
             where.append("mailbox_email = :mailbox_email")
             params["mailbox_email"] = mailbox_email
         if keyword:
-            where.append("""(
-                mailbox_email LIKE :keyword
-                OR source LIKE :keyword
-                OR address LIKE :keyword
-                OR subject LIKE :keyword
-                OR text LIKE :keyword
-            )""")
+            where.append(KEYWORD_FILTER_SQL)
             params["keyword"] = f"%{keyword}%"
         where_sql = f"WHERE {' AND '.join(where)}" if where else ""
         with self.engine.connect() as connection:
@@ -503,11 +506,19 @@ class MailRepository:
                 SELECT id FROM mails WHERE id = :mail_id
             """), {"mail_id": mail_id})
 
-    def list_mails_for_deletion(self, connection_id: str | None = None, mailbox_email: str | None = None) -> list[dict[str, Any]]:
-        """列出准备执行远端删除的本地邮件。"""
+    def list_mails_for_deletion(
+        self,
+        connection_id: str | None = None,
+        mailbox_email: str | None = None,
+        keyword: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """列出准备执行远端删除的本地邮件，筛选条件与列表查询一致。"""
 
         where: list[str] = []
         params: dict[str, Any] = {}
+        if keyword:
+            where.append(KEYWORD_FILTER_SQL)
+            params["keyword"] = f"%{keyword}%"
         if connection_id:
             where.append("connection_id = :connection_id")
             params["connection_id"] = connection_id

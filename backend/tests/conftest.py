@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+# 固定测试密码，避免读取开发者本地 .env。
+os.environ["ADMIN_PASSWORD"] = "admin@123456"
 
 
 class AuthenticatedTestClient(TestClient):

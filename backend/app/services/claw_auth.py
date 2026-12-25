@@ -4,7 +4,12 @@ from typing import Any
 from app.db.claw_repository import LEGACY_CONNECTION_ID, ClawRepository, claw_repository
 from app.db.mail_repository import MailRepository, mail_repository
 from app.db.settings_repository import SettingsRepository, settings_repository
-from app.services.claw_dashboard import ClawDashboardClient, claw_dashboard_client, validate_login_email
+from app.services.claw_dashboard import (
+    ClawDashboardClient,
+    ClawDashboardTransientError,
+    claw_dashboard_client,
+    validate_login_email,
+)
 from app.services.listeners import listener_manager
 
 
@@ -131,7 +136,7 @@ class ClawAuthService:
         return connection_to_auth_status(self.refresh_connection_liveness(connection)) if connection else None
 
     def refresh_connection_liveness(self, connection: dict[str, Any]) -> dict[str, Any]:
-        """用 Dashboard 会话轻量校验连接在线状态，失败时标记为断开。
+        """用 Dashboard 会话轻量校验连接在线状态，仅在会话被明确拒绝时标记为断开。
 
         参数:
             connection: 本地连接记录。
@@ -146,11 +151,33 @@ class ClawAuthService:
         try:
             self.dashboard.get_auth_me(cookie=str(connection["dashboard_cookie"]))
             return connection
+        except ClawDashboardTransientError as exc:
+            logger.warning("Claw 连接在线校验遇到临时故障，保留连接：connection=%s error=%s", connection_id, exc)
+            return connection
         except Exception as exc:
             logger.warning("Claw 连接在线校验失败，标记为断开：connection=%s error=%s", connection_id, exc)
             self.repository.mark_disconnected(connection_id)
             listener_manager.mark_connection_stopped(connection_id)
             return self.repository.get_connection(connection_id) or {**connection, "status": "disconnected"}
+
+    def restore_listeners(self) -> None:
+        """进程启动时按本地缓存恢复全部有效连接的邮箱监听。"""
+
+        connections = self.repository.list_connections()
+        if not connections:
+            fallback = self.repository.resolve_connection()
+            connections = [fallback] if fallback else []
+        for connection in connections:
+            if connection.get("status") == "disconnected" or not connection.get("api_key"):
+                continue
+            connection_id = str(connection["id"])
+            try:
+                mailboxes = self.mail_repository.list_active_mailboxes(connection_id)
+                listener_manager.sync_mailboxes(connection_id, mailboxes)
+                logger.info("已恢复邮箱监听：connection=%s count=%s", connection_id, len(mailboxes))
+            except Exception as exc:
+                # 单个连接恢复失败不应阻止服务启动。
+                logger.error("恢复邮箱监听失败：connection=%s error=%s", connection_id, exc)
 
     def send_code(self, email: str) -> None:
         """发送 Claw 登录验证码并缓存临时 Cookie。"""
