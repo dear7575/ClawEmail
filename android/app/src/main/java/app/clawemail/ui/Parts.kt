@@ -155,7 +155,7 @@ fun Badge(count: Int, modifier: Modifier) {
     ) { Label(text, Type.tag.copy(fontSize = 9.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold).digits, color = Color.White) }
 }
 
-enum class ButtonKind { PRIMARY, SOLID, DANGER, SUBTLE }
+enum class ButtonKind { PRIMARY, SOLID, DANGER, SUBTLE, PLAIN }
 
 @Composable
 fun AppButton(
@@ -177,11 +177,13 @@ fun AppButton(
         ButtonKind.SOLID -> colors.solid to colors.solidText
         ButtonKind.DANGER -> colors.dangerSoft to colors.danger
         ButtonKind.SUBTLE -> colors.field to colors.text
+        // 直接放在页面上、不在卡片里的次要按钮。
+        ButtonKind.PLAIN -> colors.raised to colors.text
     }
     Row(
         modifier.then(press.shrink).alpha(if (enabled) 1f else 0.45f).heightIn(min = if (compact) 32.dp else 44.dp)
             .clip(RoundedCornerShape(if (compact) 8.dp else 12.dp)).background(back)
-            .then(if (kind == ButtonKind.DANGER) Modifier.border(0.5.dp, colors.dangerLine, RoundedCornerShape(if (compact) 8.dp else 12.dp)) else Modifier)
+            .then(if (kind == ButtonKind.DANGER || kind == ButtonKind.PLAIN) Modifier.border(0.5.dp, if (kind == ButtonKind.DANGER) colors.dangerLine else colors.line, RoundedCornerShape(if (compact) 8.dp else 12.dp)) else Modifier)
             .tap(press, feel, enabled && !busy, onClick = onClick)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
             .padding(horizontal = if (compact) 11.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
@@ -491,6 +493,8 @@ fun Field(
     clearable: Boolean = false,
     suffix: String? = null,
     enabled: Boolean = true,
+    style: TextStyle = Type.body,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = palette
     var focused by remember { mutableStateOf(false) }
@@ -499,7 +503,7 @@ fun Field(
     BasicTextField(
         value, onChange, modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = placeholder },
         enabled = enabled,
-        textStyle = Type.body.copy(color = colors.text),
+        textStyle = style.copy(color = colors.text),
         cursorBrush = SolidColor(colors.control),
         keyboardOptions = keyboard, keyboardActions = actions, visualTransformation = visual, singleLine = singleLine,
         decorationBox = { inner ->
@@ -510,10 +514,11 @@ fun Field(
             ) {
                 if (leading != null) Glyph(leading, 18.dp, tint = colors.text3)
                 Box(Modifier.weight(1f).padding(vertical = if (singleLine) 0.dp else 11.dp)) {
-                    if (value.isEmpty()) Label(placeholder, Type.body, color = colors.faint)
+                    if (value.isEmpty()) Label(placeholder, style, color = colors.faint, lines = if (singleLine) 1 else 6)
                     inner()
                 }
                 if (suffix != null) Label(suffix, Type.body, color = colors.text3)
+                trailing?.invoke()
                 if (clearable && value.isNotEmpty()) Box(Modifier.size(24.dp).clip(CircleShape).tap { onChange("") }, Alignment.Center) { Glyph(Glyph.Close, 13.dp, "清空", colors.text2) }
             }
         },
@@ -522,8 +527,15 @@ fun Field(
 
 /** 密码或 Token 输入框，不显示内容，也不让输入法记住。 */
 @Composable
-fun SecretField(value: String, onChange: (String) -> Unit, placeholder: String) =
-    Field(value, onChange, placeholder, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), visual = PasswordVisualTransformation())
+fun SecretField(value: String, onChange: (String) -> Unit, placeholder: String) {
+    var shown by remember { mutableStateOf(false) }
+    Field(
+        value, onChange, placeholder, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), visual = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        trailing = if (value.isEmpty()) null else ({
+            Box(Modifier.size(30.dp).clip(CircleShape).tap(feel = Feel.TICK) { shown = !shown }, Alignment.Center) { Glyph(Glyph.Eye, 17.dp, if (shown) "隐藏" else "显示", if (shown) palette.control else palette.text3) }
+        }),
+    )
+}
 
 /** 带小标题的一项输入。 */
 @Composable
@@ -627,18 +639,19 @@ fun BoxScope.Toast(message: String?) {
 
 /** 下一级页面：顶栏标题居中，内容滚到顶栏后面时才显示毛玻璃。 */
 @Composable
-fun PageFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, back: Color = palette.desk, glass: Boolean = true, list: LazyListState = rememberLazyListState(), bottom: Dp = 36.dp, content: LazyListScope.() -> Unit) {
+fun PageFrame(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, back: Color = palette.desk, glass: Boolean = true, list: LazyListState = rememberLazyListState(), bottom: Dp = 36.dp, action: (@Composable () -> Unit)? = null, content: LazyListScope.() -> Unit) {
     val state = if (glass) rememberHazeState() else null
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + BAR_HEIGHT
     val end = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + bottom
     CompositionLocalProvider(LocalGlass provides state) {
         Box(modifier.fillMaxSize().background(back)) {
-            LazyColumn(Modifier.fillMaxSize().behindGlass().background(back), list, PaddingValues(top = top, bottom = end), content = content)
+            LazyColumn(Modifier.fillMaxSize().imePadding().behindGlass().background(back), list, PaddingValues(top = top, bottom = end), content = content)
             Box(Modifier.fillMaxWidth()) {
                 BarVeil(list.canScrollBackward, back, fade = false)
                 Box(Modifier.fillMaxWidth().statusBarsPadding().height(BAR_HEIGHT).padding(horizontal = 8.dp), Alignment.Center) {
                     RoundButton(Glyph.Back, "返回", Modifier.align(Alignment.CenterStart), onClick = onBack)
                     Label(title, Type.title, Modifier.padding(horizontal = 56.dp).semantics { heading() })
+                    if (action != null) Box(Modifier.align(Alignment.CenterEnd)) { action() }
                 }
             }
         }

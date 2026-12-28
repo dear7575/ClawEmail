@@ -293,7 +293,32 @@ class Api(private val session: Session) {
     // ---------- 服务和通知 ----------
 
     /** 接入的服务和它们的节点。 */
-    suspend fun hubOverview(): List<HubService> = call("GET", "/api/hub/overview") { body -> body.getJSONArray("items").mapObjects { it.toHubService() } }
+    suspend fun hubOverview(): Overview = call("GET", "/api/hub/overview") { body ->
+        Overview(body.getJSONArray("items").mapObjects { it.toHubService() }, if (body.has("encryption")) body.getBoolean("encryption") else null)
+    }
+
+    /** 用账号或密钥登录服务；[id] 不为空时重新登录已有的服务。 */
+    suspend fun loginService(id: String?, form: LoginForm): LoginReply = call(
+        "POST", "/api/hub/services/login",
+        body = JSONObject().put("id", id ?: JSONObject.NULL).put("kind", form.kind).put("name", form.name.trim()).put("baseUrl", form.url.trim())
+            .put("account", form.account.trim()).put("password", form.password).put("token", form.token.trim()),
+    ) { it.toLoginReply() }
+
+    suspend fun enterServiceCode(ticket: String, code: String): LoginReply =
+        call("POST", "/api/hub/services/login/${segment(ticket)}", body = JSONObject().put("code", code.trim())) { it.toLoginReply() }
+
+    suspend fun serviceActions(id: String): List<ServiceAction> =
+        call("GET", "/api/hub/services/${segment(id)}/actions") { body -> body.getJSONArray("items").mapObjects { it.toServiceAction() } }
+
+    /** 调用服务自己的接口，登录信息由服务器带上；[path] 里的名称要先编码。较慢的操作会等到完成。 */
+    suspend fun outside(id: String, method: String, path: String, body: JSONObject? = null, query: Map<String, String?> = emptyMap()): Any? {
+        var reply = call(method, "/api/hub/services/${segment(id)}/api/$path", query, body ?: if (method == "PUT" || method == "PATCH") JSONObject() else null) { it }
+        while (reply.has("job")) {
+            val job = reply.getString("job")
+            reply = call("GET", "/api/hub/jobs/${segment(job)}") { it }
+        }
+        return reply.opt("data")
+    }
 
     /** 验证能否连上，返回读到的节点数。 */
     suspend fun testService(url: String, secret: String): Int = call("POST", "/api/hub/services/test", body = service(url, secret)) { it.getInt("nodes") }

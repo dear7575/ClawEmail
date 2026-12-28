@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.clawemail.data.Connection
+import app.clawemail.data.HubService
 import app.clawemail.data.Listener
 import app.clawemail.data.MailStats
 import app.clawemail.data.MailboxSummary
@@ -136,6 +137,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val hub = HubModel(this, viewModelScope)
     val menu = MenuModel(this, viewModelScope)
+    val panel = PanelModel(this)
 
     /** 正在修改提醒方式的来源。 */
     var levelOf by mutableStateOf<String?>(null)
@@ -237,6 +239,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         draft = Draft()
         hub.clear()
         menu.close()
+        panel.close()
         levelOf = null
         duckOpen = false
         scopeUnread = 0
@@ -320,6 +323,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         hub.openNode = null
         hub.opened = null
         menu.close()
+        panel.close()
         closeSearch = true
         when (shortcut) {
             Shortcut.CODE -> {
@@ -527,6 +531,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 resolver.delete(target, null, null)
                 show(failure(error))
             }
+        }
+    }
+
+    /** 从总览或服务页进入一个服务；登录失效时先去重新登录。 */
+    fun enter(service: HubService) {
+        when {
+            service.isKomari -> tab = Tab.KOMARI
+            service.needsLogin || service.kind !in PanelModel.KINDS -> {
+                hub.editingService = service.id
+                settings = SettingsPage.SERVICES
+            }
+            else -> panel.open(service)
         }
     }
 

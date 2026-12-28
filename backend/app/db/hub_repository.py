@@ -12,6 +12,7 @@ from app.db.settings_repository import create_settings_engine
 
 
 NOTICE_KEEP_DAYS = 30
+ACTION_KEEP_DAYS = 90
 SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu"}
 # 后来增加的列，旧数据库启动时补上。
 ADDED_COLUMNS = {
@@ -83,6 +84,24 @@ class HubRepository:
                   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """))
+            connection.execute(text("""
+                CREATE TABLE IF NOT EXISTS hub_actions (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  service_id TEXT NOT NULL,
+                  action TEXT NOT NULL,
+                  target TEXT NOT NULL DEFAULT '',
+                  error TEXT NOT NULL DEFAULT '',
+                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """))
+            connection.execute(text("""
+                CREATE TABLE IF NOT EXISTS hub_alerts (
+                  service_id TEXT NOT NULL,
+                  key TEXT NOT NULL,
+                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (service_id, key)
+                )
+            """))
             for table, columns in ADDED_COLUMNS.items():
                 known = {row["name"] for row in connection.execute(text(f"PRAGMA table_info({table})")).mappings()}
                 for name, kind in columns.items():
@@ -126,12 +145,52 @@ class HubRepository:
             connection.execute(text("UPDATE notice_sources SET name = :name WHERE id = :id"),
                                {"id": service_source_id(service_id), "name": name})
 
-    def delete_service(self, service_id: str) -> None:
-        """删除服务及其通知来源，已收到的通知保留。"""
+    def update_secret(self, service_id: str, secret: str) -> None:
+        """只更新登录信息。"""
 
         with self.engine.begin() as connection:
+            connection.execute(text("UPDATE hub_services SET secret = :secret WHERE id = :id"),
+                               {"id": service_id, "secret": encrypt_credential(secret) or ""})
+
+    def delete_service(self, service_id: str) -> None:
+        """删除服务及其通知来源，已收到的通知和操作记录保留。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("DELETE FROM hub_alerts WHERE service_id = :id"), {"id": service_id})
             connection.execute(text("DELETE FROM hub_services WHERE id = :id"), {"id": service_id})
             connection.execute(text("DELETE FROM notice_sources WHERE id = :id"), {"id": service_source_id(service_id)})
+
+    def add_action(self, service_id: str, action: str, target: str, error: str = "") -> None:
+        """记录一次修改操作；不记录提交的内容。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("INSERT INTO hub_actions (service_id, action, target, error) VALUES (:id, :action, :target, :error)"),
+                               {"id": service_id, "action": action, "target": target[:200], "error": error[:300]})
+
+    def actions(self, service_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """读取操作记录，新的在前。"""
+
+        return self._all("SELECT * FROM hub_actions WHERE service_id = :id ORDER BY id DESC LIMIT :limit", id=service_id, limit=limit)
+
+    def add_alert(self, service_id: str, key: str) -> bool:
+        """记下已提醒的事项，之前没有提醒过时返回 True。"""
+
+        with self.engine.begin() as connection:
+            return bool(connection.execute(text("INSERT OR IGNORE INTO hub_alerts (service_id, key) VALUES (:id, :key)"),
+                                           {"id": service_id, "key": key}).rowcount)
+
+    def sync_alerts(self, service_id: str, keys: list[str]) -> set[str]:
+        """更新已提醒的事项，返回这次新出现的；已消失的删除，下次出现时重新提醒。"""
+
+        keys = list(dict.fromkeys(keys))
+        known = {row["key"] for row in self._all("SELECT key FROM hub_alerts WHERE service_id = :id", id=service_id)}
+        fresh = set(keys) - known
+        with self.engine.begin() as connection:
+            for key in known - set(keys):
+                connection.execute(text("DELETE FROM hub_alerts WHERE service_id = :id AND key = :key"), {"id": service_id, "key": key})
+            for key in fresh:
+                connection.execute(text("INSERT INTO hub_alerts (service_id, key) VALUES (:id, :key)"), {"id": service_id, "key": key})
+        return fresh
 
     # ---------- 通知来源 ----------
 
@@ -294,9 +353,10 @@ class HubRepository:
             connection.execute(text("DELETE FROM notices WHERE id = :id"), {"id": notice_id})
 
     def delete_expired(self) -> int:
-        """清理超过保留时间的通知。"""
+        """清理超过保留时间的通知和操作记录，返回清理的通知数。"""
 
         with self.engine.begin() as connection:
+            connection.execute(text(f"DELETE FROM hub_actions WHERE created_at < datetime('now', '-{ACTION_KEEP_DAYS} days')"))
             return connection.execute(text(
                 f"DELETE FROM notices WHERE created_at < datetime('now', '-{NOTICE_KEEP_DAYS} days')"
             )).rowcount

@@ -208,14 +208,16 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     val setting = model.settings != null
     val node = hub.openNode
     val script = model.menu.source
+    val panel = model.panel.service
     val detailPush = rememberPush(reading)
     val nodePush = rememberPush(node != null)
     val menuPush = rememberPush(script != null)
+    val panelPush = rememberPush(panel != null)
     val settingsPush = rememberPush(setting)
     val glass = rememberHazeState()
 
     CompositionLocalProvider(LocalGlass provides glass) {
-        Box(Modifier.fillMaxSize().beneath(detailPush, settingsPush, nodePush, menuPush).then(if (reading || setting || node != null || script != null) Modifier.clearAndSetSemantics {} else Modifier)) {
+        Box(Modifier.fillMaxSize().beneath(detailPush, settingsPush, nodePush, menuPush, panelPush).then(if (reading || setting || node != null || script != null || panel != null) Modifier.clearAndSetSemantics {} else Modifier)) {
             // 顶栏浮在内容上面，内容从顶栏高度以下开始。
             val density = LocalDensity.current
             val status = WindowInsets.statusBars.getTop(density)
@@ -282,6 +284,13 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     PushLayer(script != null, menuPush, model.menu::back, Modifier.beneath(detailPush, settingsPush).then(if (reading || setting) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting) {
         BackHandler(model.menu.pages.size > 1 && !reading && !setting) { model.menu.back() }
         lastScript?.let { MenuScreen(model, it) }
+    }
+
+    // 接入的服务：每一级页面都单独推入，返回时逐级退回。
+    var lastPanel by remember { mutableStateOf(panel) }
+    if (panel != null) lastPanel = panel
+    PushLayer(panel != null, panelPush, model.panel::close, Modifier.beneath(detailPush, settingsPush).then(if (reading || setting) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting) {
+        lastPanel?.let { PanelStack(model, it, backEnabled = !reading && !setting) }
     }
 
     PushLayer(setting, settingsPush, { model.settings = null }, Modifier.beneath(detailPush).then(if (reading) Modifier.clearAndSetSemantics {} else Modifier)) { settings() }

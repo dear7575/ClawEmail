@@ -43,7 +43,19 @@ data class Node(
 }
 
 /** 接入的一个服务；[nodes] 为 null 表示还没读到状态。 */
-data class HubService(val id: String, val kind: String, val name: String, val baseUrl: String, val hasSecret: Boolean, val error: String? = null, val nodes: List<Node>? = null) {
+data class HubService(
+    val id: String, val kind: String, val name: String, val baseUrl: String, val hasSecret: Boolean, val error: String? = null, val nodes: List<Node>? = null,
+    /** ok、down（连不上）或 login（要重新登录）。 */
+    val state: String = "ok",
+    /** 概况，例如“18 个站点运行中”；Komari 没有这一项。 */
+    val summary: String = "",
+    val issues: List<Issue> = emptyList(),
+    val account: String = "",
+    /** 登录方式，例如 account 或 token。 */
+    val method: String = "",
+) {
+    val isKomari get() = kind == "komari"
+    val needsLogin get() = state == "login"
     /** 它的通知归在这个来源下。 */
     val sourceId get() = "svc-$id"
     val host get() = baseUrl.substringAfter("://")
@@ -99,6 +111,11 @@ fun JSONObject.toHubService(): HubService {
         hasSecret = optBoolean("hasSecret"),
         error = text("error")?.ifBlank { null },
         nodes = optJSONArray("nodes")?.mapObjects { it.toNode(id) },
+        state = text("state") ?: "ok",
+        summary = text("summary").orEmpty(),
+        issues = objects("issues").map { it.toIssue() },
+        account = text("account").orEmpty(),
+        method = text("method").orEmpty(),
     )
 }
 

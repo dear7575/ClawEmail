@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 
 /** 设置里再往下一层的页面，例如某个服务或某个来源；关闭动画期间仍显示刚才的内容。 */
 @Composable
-private fun <T : Any> Nested(model: AppModel, target: T?, onBack: () -> Unit, under: @Composable (Modifier) -> Unit, over: @Composable (T) -> Unit) {
+internal fun <T : Any> Nested(model: AppModel, target: T?, onBack: () -> Unit, under: @Composable (Modifier) -> Unit, over: @Composable (T) -> Unit) {
     var last by remember { mutableStateOf(target) }
     if (target != null) last = target
     val push = rememberPush(target != null)
@@ -61,34 +61,8 @@ private fun <T : Any> Nested(model: AppModel, target: T?, onBack: () -> Unit, un
     PushLayer(target != null, push, onBack, backEnabled = model.detail == null) { last?.let { over(it) } }
 }
 
-// ---------- 服务管理 ----------
-
 @Composable
-fun HubServicesPage(model: AppModel, onBack: () -> Unit) {
-    val hub = model.hub
-    val close = { hub.editingService = null }
-    Nested(model, hub.editingService, close, { modifier ->
-        PageFrame("服务管理", onBack, modifier) {
-            block(14.dp) { Group { SettingRow("添加服务", Glyph.Plus, go = Go.NEXT) { hub.editingService = HubModel.NEW } } }
-            val services = hub.services
-            when {
-                services == null -> item { hub.servicesError?.let { EmptyState("读取失败", it, "重试", hub::loadServices) } ?: Loading() }
-                services.isNotEmpty() -> block {
-                    Group("管理服务", "这里显示能不能连上，节点离线等情况在“服务”页查看。") {
-                        services.forEachIndexed { index, service ->
-                            if (index > 0) Divider(64.dp)
-                            val (text, color) = if (service.error != null) "连不上" to palette.danger else if (service.nodes != null) "正常" to palette.good else "正在读取" to palette.text3
-                            TileRow(service.name, service.host, { IconTile(Glyph.Server, Hue.GREEN) }, text, color) { hub.editingService = service.id }
-                        }
-                    }
-                }
-            }
-        }
-    }) { id -> ServicePage(model, hub.services.orEmpty().firstOrNull { it.id == id }, close) }
-}
-
-@Composable
-private fun TileRow(title: String, note: String, tile: @Composable () -> Unit, value: String, color: Color = palette.text2, onClick: () -> Unit) = Row(
+internal fun TileRow(title: String, note: String, tile: @Composable () -> Unit, value: String, color: Color = palette.text2, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().tap(role = null, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -100,49 +74,6 @@ private fun TileRow(title: String, note: String, tile: @Composable () -> Unit, v
     }
     Label(value, Type.value, color = color)
     Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
-}
-
-/** 添加或修改一个服务；[old] 为空时是添加。 */
-@Composable
-private fun ServicePage(model: AppModel, old: HubService?, onBack: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf(old?.name ?: "Komari") }
-    var url by rememberSaveable { mutableStateOf(old?.baseUrl.orEmpty()) }
-    var secret by remember { mutableStateOf("") }
-    var checked by remember(url, secret) { mutableStateOf<Int?>(null) }
-    var deleting by remember { mutableStateOf(false) }
-    val busy = remember { mutableStateOf(false) }
-    PageFrame(if (old == null) "添加服务" else old.name, onBack) {
-        if (old == null) block(14.dp) {
-            Group("选择服务", "Nginx Proxy Manager、frps 和 Sub-Store 会在后面的版本加入。") {
-                SettingRow("Komari", leading = { IconTile(Glyph.Server, Hue.GREEN, 30.dp) }, note = "服务器状态监控", trailing = { Glyph(Glyph.Check, 16.dp, "已选择", palette.control) })
-            }
-        }
-        block(if (old == null) 20.dp else 14.dp) {
-            Form("密钥保存在你的服务器上，手机里不留。") {
-                FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 Komari") }
-                FieldGroup("域名") { Field(url, { url = it }, "https://status.example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri)) }
-                FieldGroup("API Key") { SecretField(secret, { secret = it }, if (old?.hasSecret == true) "已设置，留空则不变" else "公开站点可以留空") }
-                checked?.let {
-                    Row(Modifier.padding(horizontal = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Glyph(Glyph.Check, 15.dp, tint = palette.good)
-                        Label("连接正常，读到 $it 个节点", Type.facts.digits, color = palette.good)
-                    }
-                }
-                val ready = name.isNotBlank() && url.isNotBlank()
-                // 已保存的密钥不会传回手机，没重新填写时由保存一并验证。
-                if (old == null || secret.isNotEmpty()) SubmitButton("测试连接", ButtonKind.SUBTLE, url.isNotBlank(), busy) {
-                    val (count, error) = model.hub.test(url, secret)
-                    checked = count
-                    error
-                }
-                SubmitButton("保存", enabled = ready, busy = busy, onDone = onBack) { model.hub.saveService(old, name, url, secret) }
-            }
-        }
-        if (old != null) block { Group { SettingRow("移除服务", Glyph.Trash, tint = palette.danger, feel = Feel.HEAVY) { deleting = true } } }
-    }
-    if (deleting && old != null) ConfirmDialog("移除 ${old.name}？", "只是不再从这里查看，不影响 Komari 本身。已收到的通知会保留。", "移除", { deleting = false }) {
-        model.hub.deleteService(old).also { if (it == null) onBack() }
-    }
 }
 
 // ---------- 通知来源 ----------

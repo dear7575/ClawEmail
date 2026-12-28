@@ -65,7 +65,7 @@ fun NodeTile(node: Node, size: Dp = 38.dp) =
 @Composable
 fun KomariScreen(model: AppModel, list: LazyListState, top: Dp) {
     val hub = model.hub
-    val services = hub.services
+    val services = hub.komari
     val down = services.orEmpty().filter { it.error != null }
     PullList(model, list, top) {
         when {

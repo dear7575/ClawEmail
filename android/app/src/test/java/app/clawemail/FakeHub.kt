@@ -18,6 +18,41 @@ class FakeHub(private val now: Instant) {
     val nodes = CopyOnWriteArrayList<JSONObject>()
     val notices = CopyOnWriteArrayList<JSONObject>()
     val sources = CopyOnWriteArrayList<JSONObject>()
+    val npm = FakeNpm(now)
+    val actions = CopyOnWriteArrayList<JSONObject>()
+
+    /** 服务器能否保存账号登录信息；为空时模拟旧版。 */
+    var encryption: Boolean? = true
+
+    /** 已接入的服务登录失效。 */
+    var loginLost = false
+
+    fun addNpm() {
+        services += JSONObject("""{"id":"n1","kind":"npm","name":"反向代理","baseUrl":"https://npm.example.com","hasSecret":true,"account":"admin@example.com","method":"account"}""")
+    }
+
+    /** 登录服务：密码错误、需要验证码和成功三种情况。 */
+    private fun login(body: JSONObject): JSONObject {
+        if (body.getString("password") == "wrong") return error("邮箱或密码不正确")
+        if (body.getString("password") == "need-code") return JSONObject().put("ticket", "t1").put("seconds", 300).put("recovery", false)
+        return entered(body)
+    }
+
+    private fun entered(body: JSONObject): JSONObject {
+        loginLost = false
+        val old = services.firstOrNull { it.getString("kind") == "npm" }
+        if (old == null) addNpm()
+        val target = services.first { it.getString("kind") == "npm" }
+        if (body.has("name")) target.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
+        return JSONObject().put("service", overview(target))
+    }
+
+    private fun overview(service: JSONObject): JSONObject {
+        val item = JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
+        if (service.getString("kind") != "npm") return item
+        return if (loginLost) item.put("state", "login").put("error", "登录已失效，请重新登录").put("issues", JSONArray())
+        else item.put("state", "ok").put("summary", "${npm.rows("proxy-hosts").size + 2} 个站点 · ${npm.rows("certificates").size} 张证书").put("issues", npm.issues())
+    }
 
     /** 模拟脚本返回的页面，由后端测试里的机器人生成。 */
     private val menu = JSONObject(FakeHub::class.java.getResource("/menu.json")!!.readText())
@@ -107,9 +142,16 @@ class FakeHub(private val now: Instant) {
         val part = path.split('/')
         val ok = JSONObject().put("success", true)
         return when {
-            route == "GET /api/hub/overview" -> items(services.map { service ->
-                JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
-            })
+            route == "GET /api/hub/overview" -> items(services.map(::overview)).also { if (encryption != null) it.put("encryption", encryption) }
+            route == "POST /api/hub/services/login" -> login(body)
+            path.startsWith("/api/hub/services/login/") -> if (body.getString("code") == "123456") entered(JSONObject()) else error("验证码不正确")
+            path.startsWith("/api/hub/jobs/") -> JSONObject().put("data", npm.jobs.getValue(part[4]))
+            path.endsWith("/actions") -> items(actions)
+            "/api/" in path.substringAfter("/services/", "") -> when (val reply = npm.answer(method, path.substringAfter("/services/").substringAfter("/api/"), body, query)) {
+                is String -> error(reply)
+                is JSONObject -> if (reply.has("job")) reply else JSONObject().put("data", reply)
+                else -> JSONObject().put("data", reply)
+            }
             route == "POST /api/hub/services/test" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else JSONObject().put("nodes", 8)
             route == "POST /api/hub/services" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else
                 JSONObject().put("id", "k${services.size + 1}").put("kind", "komari").put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl")).put("hasSecret", body.getString("secret").isNotEmpty()).also { services += it }

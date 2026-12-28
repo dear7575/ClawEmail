@@ -34,6 +34,7 @@ import app.clawemail.SettingsPage
 import app.clawemail.Tab
 import app.clawemail.data.Connection
 import app.clawemail.data.HubService
+import app.clawemail.data.Issue
 import app.clawemail.data.Mail
 import app.clawemail.data.Node
 import app.clawemail.data.Notice
@@ -52,13 +53,15 @@ fun greeting(hour: Int): String = when (hour) {
 /** 需要处理的事项。 */
 sealed interface Trouble {
     data class Down(val service: HubService) : Trouble
+    data class Attention(val issue: Issue, val service: HubService) : Trouble
     data class Offline(val node: Node, val service: String) : Trouble
     data class Unbound(val connection: Connection) : Trouble
 }
 
-/** 服务连不上、节点离线、Claw 账号需要重新绑定；自己断开的账号不算。 */
+/** 服务连不上、节点离线、站点出错或证书快到期、Claw 账号需要重新绑定；自己断开的账号不算。 */
 fun troubles(services: List<HubService>, connections: List<Connection>): List<Trouble> =
     services.filter { it.error != null }.map { Trouble.Down(it) } +
+        services.flatMap { service -> service.issues.map { Trouble.Attention(it, service) } } +
         services.flatMap { service -> service.nodes.orEmpty().filter { !it.online }.map { Trouble.Offline(it, service.name) } } +
         connections.filter { !it.online && !it.disconnected }.map { Trouble.Unbound(it) }
 
@@ -134,10 +137,17 @@ private fun TroubleRow(model: AppModel, trouble: Trouble) {
         FactRow(title, note, time, colors.danger, lead = lead, modifier = Modifier.clickable(onClick = open).padding(horizontal = 16.dp, vertical = 10.dp))
     when (trouble) {
         is Trouble.Offline -> row("${trouble.node.name} 离线", lastSeen(trouble.node, trouble.service), shortTime(trouble.node.lastSeen), { model.hub.openNode = trouble.node }) { NodeTile(trouble.node) }
-        is Trouble.Down -> row("${trouble.service.name} 连不上", trouble.service.error.orEmpty(), "", {
+        is Trouble.Down -> row(if (trouble.service.needsLogin) "${trouble.service.name} 需要重新登录" else "${trouble.service.name} 连不上", trouble.service.error.orEmpty(), "", {
             model.hub.editingService = trouble.service.id
             model.settings = SettingsPage.SERVICES
-        }) { IconTile(Glyph.Server, Hue.RED, dot = colors.danger) }
+        }) { IconTile(trouble.service.look.icon, Hue.RED, dot = colors.danger) }
+        is Trouble.Attention -> trouble.service.let { service ->
+            FactRow(
+                trouble.issue.title, listOf(service.name, trouble.issue.note.lines().first()).filter { it.isNotEmpty() }.joinToString(" · "), "",
+                if (trouble.issue.bad) colors.danger else colors.text, lead = { IconTile(service.look.icon, service.look.hue, dot = if (trouble.issue.bad) colors.danger else colors.warning) },
+                modifier = Modifier.clickable { model.panel.open(service, trouble.issue.target) }.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
         is Trouble.Unbound -> row("Claw 账号需要重新绑定", trouble.connection.name, "", { model.settings = SettingsPage.CLAW_LINK }) { IconTile(Glyph.Mail, Hue.BLUE, dot = colors.danger) }
     }
 }
@@ -174,7 +184,7 @@ private fun ServiceStrip(model: AppModel) = Column {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp)) {
         val lost = model.server.connections.orEmpty().any { !it.online && !it.disconnected }
         ServiceIcon("邮件", Glyph.Mail, Hue.BLUE, if (lost) palette.danger else palette.good) { model.openInbox() }
-        services.forEach { service -> ServiceIcon(service.name, Glyph.Server, Hue.GREEN, service.dot()) { model.tab = Tab.KOMARI } }
+        services.forEach { service -> ServiceIcon(service.name, service.look.icon, service.look.hue, service.dot()) { model.enter(service) } }
         model.hub.menus.forEach { source ->
             val (icon, hue) = noticeIcon(source.kind, source.name)
             ServiceIcon(source.name, icon, hue, source.menuDot()) { model.menu.open(source) }

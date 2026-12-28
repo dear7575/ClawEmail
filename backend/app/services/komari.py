@@ -5,6 +5,8 @@ from typing import Any
 
 import httpx
 
+from app.services.outside import ServiceError
+
 
 logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 12
@@ -12,7 +14,7 @@ TIMEOUT_SECONDS = 12
 CHART_POINTS = 120
 
 
-class KomariError(RuntimeError):
+class KomariError(ServiceError):
     """读取 Komari 失败，消息可直接显示给用户。"""
 
 
