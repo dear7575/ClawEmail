@@ -2,7 +2,7 @@ services:
   claw-email:
     image: ghcr.io/dear7575/norhaven:latest
     pull_policy: always
-    container_name: claw-email
+    container_name: norhaven
     restart: unless-stopped
     ports:
       - "${HOST_PORT:-3000}:3000"

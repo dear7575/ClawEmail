@@ -66,6 +66,8 @@ data class Notice(
     val remind: Boolean = true,
     val silent: Boolean = false,
     val nightMute: Boolean = false,
+    /** 带表格或按钮的原始排版，普通文字通知没有。 */
+    val page: MenuPage? = null,
 )
 
 data class NoticePage(val items: List<Notice>, val total: Int, val unread: Int)
@@ -83,7 +85,7 @@ enum class NoticeLevel(val value: String, val label: String, val note: String) {
 }
 
 /** 通知来源；[token] 只有脚本和其他软件才有。 */
-data class NoticeSource(val id: String, val kind: String, val name: String, val level: NoticeLevel, val telegram: Boolean, val nightMute: Boolean, val token: String?, val lastAt: Instant?) {
+data class NoticeSource(val id: String, val kind: String, val name: String, val level: NoticeLevel, val telegram: Boolean, val nightMute: Boolean, val token: String?, val lastAt: Instant?, val chatId: String? = null, val menu: Boolean = false, val online: Boolean = false) {
     val fromScript get() = kind == "script"
 }
 
@@ -147,6 +149,7 @@ fun JSONObject.toNotice() = Notice(
     remind = optBoolean("remind", true),
     silent = optBoolean("silent"),
     nightMute = optBoolean("nightMute"),
+    page = optJSONObject("page")?.toMenuPage(),
 )
 
 fun JSONObject.toNoticeSource() = NoticeSource(
@@ -158,6 +161,9 @@ fun JSONObject.toNoticeSource() = NoticeSource(
     nightMute = optBoolean("nightMute"),
     token = text("token")?.ifBlank { null },
     lastAt = parseTime(text("lastAt"), ZoneOffset.UTC),
+    chatId = text("chatId"),
+    menu = optBoolean("menu"),
+    online = optBoolean("online"),
 )
 
 private fun JSONObject.number(name: String): Double? = if (isNull(name)) null else optDouble(name).takeIf { !it.isNaN() }

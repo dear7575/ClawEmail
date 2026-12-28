@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from app.db.hub_repository import HubRepository, hub_repository, service_source_id
+from app.services.bot_menu import BotMenus, bot_menus
 from app.services.komari import KomariClient, KomariError
 from app.services.notices import NoticeRateError, NoticeService, notice_service
 
@@ -157,12 +158,15 @@ class HubMonitor:
     SERVICE_MISSES = 3
     # 同时变化的节点超过这个数时合并成一条。
     MERGE_ABOVE = 3
+    # 带菜单的脚本连续几次检查都没有连上时提醒。
+    MENU_MISSES = 3
 
     def __init__(
         self,
         hub: HubService,
         notices: NoticeService = notice_service,
         clock: Callable[[], float] = time.monotonic,
+        menus: BotMenus = bot_menus,
     ) -> None:
         """初始化检查任务。"""
 
@@ -172,6 +176,8 @@ class HubMonitor:
         self.stop_event = threading.Event()
         self.thread: threading.Thread | None = None
         self.states: dict[str, dict[str, Any]] = {}
+        self.menus = menus
+        self.menu_misses: dict[str, int] = {}
 
     def start(self) -> None:
         """启动后台检查。"""
@@ -191,6 +197,7 @@ class HubMonitor:
         while not self.stop_event.is_set():
             try:
                 self.check_once()
+                self.check_menus()
                 self.hub.repository.delete_expired()
             except Exception as exc:
                 logger.exception("检查服务状态出错：%s", exc)
@@ -222,6 +229,23 @@ class HubMonitor:
                 self._notify(service, f"{service['name']} 已恢复连接", "", False)
             state["misses"], state["down"] = 0, False
             self._compare(service, state, nodes)
+
+    def check_menus(self) -> None:
+        """脚本停止接收指令时，它的提醒多半也发不出来，要告诉用户。"""
+
+        for source_id in list(self.menus.sessions):
+            source = self.notices.repository.source(source_id)
+            if not source or not source["menu"]:
+                continue
+            misses = 0 if self.menus.online(source_id) else self.menu_misses.get(source_id, 0) + 1
+            before, self.menu_misses[source_id] = self.menu_misses.get(source_id, 0), misses
+            try:
+                if misses == self.MENU_MISSES:
+                    self.notices.receive(source, f"{source['name']} 连不上", "脚本已停止响应，它的提醒可能也发不出来。", alert=True)
+                elif not misses and before >= self.MENU_MISSES:
+                    self.notices.receive(source, f"{source['name']} 已恢复连接", "", alert=False)
+            except NoticeRateError:
+                logger.warning("通知过于频繁，已跳过：source=%s", source_id)
 
     def _service_failed(self, service: dict[str, Any], state: dict[str, Any], error: str) -> None:
         state["misses"] += 1

@@ -34,6 +34,7 @@ import app.clawemail.data.NoticeLevel
 import app.clawemail.data.NoticeSource
 import app.clawemail.data.dayLabel
 import app.clawemail.data.fullTime
+import app.clawemail.data.layout
 import app.clawemail.data.speedText
 
 @Composable
@@ -75,9 +76,10 @@ fun NoticeChips(hub: HubModel) = Row(
     }
 }
 
-/** 一条通知的全文。 */
+/** 一条通知的全文；脚本带了按钮时可以直接处理。 */
 @Composable
 fun NoticeSheet(model: AppModel, notice: Notice, onDismiss: () -> Unit) = Sheet("通知", onDismiss) {
+    val layout = remember(notice) { notice.page?.layout(root = false, inside = true) }
     Card(radius = 16.dp, padding = PaddingValues(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             NoticeTile(notice)
@@ -86,8 +88,15 @@ fun NoticeSheet(model: AppModel, notice: Notice, onDismiss: () -> Unit) = Sheet(
                 Label("${notice.source} · ${fullTime(notice.at)}", Type.facts.digits, color = palette.text3)
             }
         }
-        if (notice.body.isNotBlank()) SelectionContainer(Modifier.padding(top = 14.dp)) {
+        if (layout == null && notice.body.isNotBlank()) SelectionContainer(Modifier.padding(top = 14.dp)) {
             Text(notice.body, Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()), palette.text, style = Type.body)
+        }
+    }
+    if (layout != null) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { NoticeContent(model, layout) }
+        NoticeActions(model, layout) { button ->
+            onDismiss()
+            model.menu.open(notice, button)
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -133,12 +142,15 @@ fun ServicesScreen(model: AppModel, list: LazyListState, top: Dp) {
         item(key = "title") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
                 Label("服务", Type.hello, Modifier.semantics { heading() })
-                val bad = services.orEmpty().count { it.error != null || it.nodes.orEmpty().any { node -> !node.online } } + if (lost > 0) 1 else 0
-                val total = "共 ${services.orEmpty().size + 1} 个"
+                val bad = services.orEmpty().count { it.error != null || it.nodes.orEmpty().any { node -> !node.online } } + hub.menus.count { !it.online } + if (lost > 0) 1 else 0
+                val total = "共 ${services.orEmpty().size + hub.menus.size + 1} 个"
                 Label(if (bad > 0) "$bad 个需要留意 · $total" else "$total，全部正常", Type.facts.digits, color = if (bad > 0) palette.text2 else palette.text3)
             }
         }
         items(services.orEmpty(), key = { it.id }) { service -> HubRow(service) { model.tab = Tab.KOMARI } }
+        items(hub.menus, key = { "menu-${it.id}" }) { source ->
+            ServiceRow(source.name, "脚本菜单", if (source.online) null else "脚本没有连上", { SourceTile(source, 50.dp, source.menuDot()) }) { model.menu.open(source) }
+        }
         item(key = "mail") {
             ServiceRow(
                 "Cmail", "${if (model.home.unreadTotal > 0) "${model.home.unreadTotal} 封未读" else "没有未读"} · ${model.mailboxes.size} 个邮箱",
@@ -146,7 +158,7 @@ fun ServicesScreen(model: AppModel, list: LazyListState, top: Dp) {
             ) { model.openInbox() }
         }
         if (services == null) item(key = "state") { hub.servicesError?.let { EmptyState("没能读取其他服务", it, "重试", hub::loadServices) } ?: Loading() }
-        else if (services.isEmpty()) item(key = "add") { EmptyState("还没有接入其他服务", "可以先接入 Komari，查看服务器的状态。", "去添加") { addService(model) } }
+        else if (services.isEmpty() && hub.menus.isEmpty()) item(key = "add") { EmptyState("还没有接入其他服务", "可以先接入 Komari，查看服务器的状态。", "去添加") { addService(model) } }
     }
 }
 

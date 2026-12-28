@@ -1,4 +1,5 @@
 import hashlib
+import json
 import secrets
 import uuid
 from typing import Any
@@ -11,7 +12,12 @@ from app.db.settings_repository import create_settings_engine
 
 
 NOTICE_KEEP_DAYS = 30
-SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute"}
+SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu"}
+# 后来增加的列，旧数据库启动时补上。
+ADDED_COLUMNS = {
+    "notice_sources": {"chat_id": "TEXT NOT NULL DEFAULT ''", "menu": "INTEGER NOT NULL DEFAULT 0"},
+    "notices": {"page": "TEXT"},
+}
 
 
 def new_token() -> str:
@@ -77,6 +83,11 @@ class HubRepository:
                   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """))
+            for table, columns in ADDED_COLUMNS.items():
+                known = {row["name"] for row in connection.execute(text(f"PRAGMA table_info({table})")).mappings()}
+                for name, kind in columns.items():
+                    if name not in known:
+                        connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {kind}"))
             connection.execute(text("CREATE INDEX IF NOT EXISTS idx_notices_created ON notices (created_at)"))
 
     # ---------- 服务 ----------
@@ -186,15 +197,18 @@ class HubRepository:
 
     # ---------- 通知 ----------
 
-    def add_notice(self, source: dict[str, Any], title: str, body: str, alert: bool, silent: bool) -> dict[str, Any]:
-        """保存一条通知并返回完整记录。"""
+    def add_notice(
+        self, source: dict[str, Any], title: str, body: str, alert: bool, silent: bool, page: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """保存一条通知并返回完整记录；[page] 为带表格或按钮的原始排版。"""
 
         with self.engine.begin() as connection:
             notice_id = connection.execute(text("""
-                INSERT INTO notices (source_id, source_name, title, body, alert, silent)
-                VALUES (:source_id, :source_name, :title, :body, :alert, :silent)
+                INSERT INTO notices (source_id, source_name, title, body, alert, silent, page)
+                VALUES (:source_id, :source_name, :title, :body, :alert, :silent, :page)
             """), {"source_id": source["id"], "source_name": source["name"], "title": title, "body": body,
-                   "alert": int(alert), "silent": int(silent)}).lastrowid
+                   "alert": int(alert), "silent": int(silent),
+                   "page": json.dumps(page, ensure_ascii=False) if page else None}).lastrowid
             connection.execute(text("UPDATE notice_sources SET last_at = CURRENT_TIMESTAMP WHERE id = :id"), {"id": source["id"]})
         return self._all("SELECT * FROM notices WHERE id = :id", id=notice_id)[0]
 
@@ -235,6 +249,23 @@ class HubRepository:
             WHERE {where} ORDER BY n.id DESC LIMIT :limit OFFSET :offset
         """, **values, limit=limit, offset=offset)
         return rows, total
+
+    def notice(self, notice_id: int, source_id: str) -> dict[str, Any] | None:
+        """按编号读取某个来源的通知。"""
+
+        rows = self._all("SELECT * FROM notices WHERE id = :id AND source_id = :source_id", id=notice_id, source_id=source_id)
+        return rows[0] if rows else None
+
+    def set_buttons(self, notice_id: int, buttons: list[list[dict[str, Any]]]) -> None:
+        """脚本改写通知后只更新按钮，原来的内容保留下来备查。"""
+
+        rows = self._all("SELECT page FROM notices WHERE id = :id", id=notice_id)
+        if not rows:
+            return
+        page = {**json.loads(rows[0]["page"] or '{"title": "", "blocks": []}'), "buttons": buttons}
+        with self.engine.begin() as connection:
+            connection.execute(text("UPDATE notices SET page = :page WHERE id = :id"),
+                               {"id": notice_id, "page": json.dumps(page, ensure_ascii=False)})
 
     def unread_count(self) -> int:
         """未读通知数。"""

@@ -3,7 +3,15 @@ package app.clawemail
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -11,8 +19,11 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.core.content.pm.ShortcutManagerCompat
 import app.clawemail.data.NoticeLevel
 import app.clawemail.data.Store
 import org.junit.Assert.assertEquals
@@ -118,6 +129,82 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         rule.onNodeWithContentDescription("全部标为已读").performClick()
         waitFor("已标记 2 条为已读")
         assertTrue(fake.hub.notices.none { it.getBoolean("unread") })
+    }
+
+    @Test
+    fun `脚本菜单逐级打开、返回和确认操作`() {
+        fake.hub.addMenu()
+        go(Tab.SERVICES, "脚本菜单")
+        shot("services-menu")
+        tap("脚本菜单")
+        waitFor("登记概览")
+        shot("menu-home")
+        rule.onNodeWithText("安全状态").performScrollTo().performClick()
+        waitFor("有服务停止或运行失败")
+        shot("menu-security")
+        back()
+        waitFor("登记概览")
+        waitUntil { "refresh_start" in fake.hub.presses }
+        rule.onNodeWithText("磁盘状态").performScrollTo().performClick()
+        waitFor("两台服务器根分区")
+        shot("menu-disk")
+        back()
+        waitFor("登记概览")
+        rule.onNodeWithText("异地备份").performScrollTo().performClick()
+        waitFor("每天凌晨自动互备")
+        rule.onNodeWithText("立即备份 服务器 A").performScrollTo().performClick()
+        waitFor("不能从这里撤回")
+        assertTrue("run_backup_a" !in fake.hub.presses)
+        tap("执行")
+        waitFor("已触发备份")
+        rule.onNodeWithText("立即备份 服务器 A").performScrollTo()
+        shot("menu-backup")
+        assertEquals("结果仍是同一页", 2, model.menu.pages.size)
+        back()
+        waitFor("登记概览")
+        rule.onNodeWithText("取消登记").performScrollTo().performClick()
+        waitFor("可取消的配对 2 项")
+        shot("menu-remove")
+        rule.onAllNodes(hasText("取消登记") and hasClickAction()).onLast().performScrollTo().performClick()
+        waitFor("确认取消登记")
+        shot("menu-removing")
+        back()
+        waitFor("可取消的配对")
+        waitUntil { fake.hub.presses.any { it.startsWith("cancel:") } }
+        waitUntil { model.menu.busy == null }
+        assertEquals(2, model.menu.pages.size)
+        back()
+        waitFor("登记概览")
+        fake.hub.menuError = "脚本没有连上，请检查它是否在运行"
+        back()
+        waitUntil { model.menu.source == null }
+        waitFor("脚本菜单")
+        tap("脚本菜单")
+        waitFor("没能打开")
+        shot("menu-offline")
+    }
+
+    @Test
+    fun `在登录提醒里登记设备`() {
+        fake.hub.addMenu()
+        go(Tab.NOTICES, "desktop-07")
+        rule.onNodeWithText("desktop-07", substring = true).performClick()
+        waitFor("登记设备与密钥")
+        shot("notice-menu-page")
+        tap("登记设备与密钥")
+        waitFor("请核对设备和完整指纹")
+        shot("menu-confirm")
+        assertTrue("确认页不是菜单首页", !model.menu.atHome)
+        rule.onNodeWithText("取消").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        tap("复制")
+        assertTrue(clipboard()!!.startsWith("SHA256:AbCdEfGh1234"))
+        tap("确认登记")
+        waitFor("登记成功")
+        shot("menu-done")
+        assertEquals(listOf("add", "yes"), fake.hub.presses.map { it.substringBefore(':') })
+        waitUntil { model.hub.notices.items.first().page!!.buttons[0][0].data == "pending" }
+        back()
+        waitUntil { model.menu.source == null }
     }
 
     @Test
@@ -227,9 +314,11 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `换图标后 App 内的标志一起换`() {
-        openPage(SettingsPage.ICON, "灯塔")
+        openPage(SettingsPage.ICON, "N 指北")
         shot("icons")
-        rule.onNodeWithContentDescription("灯塔 · 浅色").performClick()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("冰海 · 浅色"))
+        shot("icons-more")
+        rule.onNodeWithContentDescription("灯塔 · 浅色").performScrollTo().performClick()
         assertEquals("C-light", Store(app).icon)
         val pm = app.packageManager
         AppIcon(Logo.C, true).apply(app)
@@ -238,6 +327,47 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         back()
         waitUntil { model.settings == SettingsPage.MAIN }
         shot("settings-top")
+    }
+
+    @Test
+    fun `长按桌面图标的菜单`() {
+        fun published() = ShortcutManagerCompat.getDynamicShortcuts(app).sortedBy { it.rank }
+        Shortcut.publish(app, AppIcon())
+        assertEquals(listOf("复制最新验证码", "未读邮件", "最近通知", "服务器状态"), published().map { it.shortLabel })
+        assertEquals(Shortcut.entries, published().map { Shortcut.of(it.intent) })
+        Shortcut.publish(app, AppIcon(Logo.C, true))
+        assertEquals(setOf("app.clawemail.IconCLight"), published().map { it.activity?.className }.toSet())
+        Shortcut.clear(app)
+        assertEquals(0, published().size)
+
+        start()
+        waitFor("个新验证码")
+        model.settings = SettingsPage.MAIN
+        rule.runOnUiThread { model.run(Shortcut.CODE) }
+        waitFor("已复制 ${model.home.codes.first().code}")
+        assertNull(model.settings)
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+        assertEquals(model.home.codes.first().code, clip?.getItemAt(0)?.text.toString())
+        rule.runOnUiThread { model.run(Shortcut.UNREAD) }
+        waitUntil { model.tab == Tab.MAIL && model.filter == AppModel.UNREAD && model.inbox.loaded }
+        rule.runOnUiThread { model.run(Shortcut.NOTICES) }
+        waitUntil { model.tab == Tab.NOTICES }
+        rule.runOnUiThread { model.run(Shortcut.SERVERS) }
+        waitFor("7 / 8 在线")
+    }
+
+    @Test
+    fun `从旧版升级后默认图标换成新的一款`() {
+        // 2.0 默认的图标占用 IconDark 和 IconLight，这两个入口现在是新图标。
+        assertEquals(AppIcon(Logo.H), AppIcon.of("A-dark"))
+        assertEquals(AppIcon(Logo.H, true), AppIcon.of("A-light"))
+        assertEquals(AppIcon(Logo.E, true), AppIcon.of("E-light"))
+        val main = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(app.packageName)
+        assertEquals(listOf("app.clawemail.IconDark"), app.packageManager.queryIntentActivities(main, 0).map { it.activityInfo.name })
+        AppIcon.ALL.forEach { icon ->
+            icon.apply(app)
+            assertEquals(1, app.packageManager.queryIntentActivities(main, 0).size)
+        }
     }
 
     @Test

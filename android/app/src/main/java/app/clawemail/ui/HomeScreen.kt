@@ -170,11 +170,15 @@ private fun CodeRow(mail: Mail, onOpen: () -> Unit, onCopy: () -> Unit) = Row(
 @Composable
 private fun ServiceStrip(model: AppModel) = Column {
     val services = model.hub.services.orEmpty()
-    SectionBar("服务", services.size + 1, 14.dp, "全部服务") { model.tab = Tab.SERVICES }
+    SectionBar("服务", services.size + model.hub.menus.size + 1, 14.dp, "全部服务") { model.tab = Tab.SERVICES }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp)) {
         val lost = model.server.connections.orEmpty().any { !it.online && !it.disconnected }
         ServiceIcon("邮件", Glyph.Mail, Hue.BLUE, if (lost) palette.danger else palette.good) { model.openInbox() }
         services.forEach { service -> ServiceIcon(service.name, Glyph.Server, Hue.GREEN, service.dot()) { model.tab = Tab.KOMARI } }
+        model.hub.menus.forEach { source ->
+            val (icon, hue) = noticeIcon(source.kind, source.name)
+            ServiceIcon(source.name, icon, hue, source.menuDot()) { model.menu.open(source) }
+        }
     }
 }
 

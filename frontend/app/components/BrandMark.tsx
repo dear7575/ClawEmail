@@ -1,6 +1,6 @@
 import {useId} from "react";
 
-/** 北港不夏标志：两笔合成“北”字，中间的圆点是港口的灯。与 App 的“北字港”图标一致，配色跟随深浅主题。 */
+/** Norhaven 标志：字母 N 的斜笔是一根指南针。与 App 的“N 指北”图标一致，配色跟随深浅主题。 */
 export function BrandMark({size = 32}: { size?: number }) {
     const id = useId();
     // 小尺寸时放大图案，保证能看清。
@@ -22,16 +22,12 @@ export function BrandMark({size = 32}: { size?: number }) {
                 </linearGradient>
             </defs>
             <rect width="512" height="512" fill={`url(#${id}-tile)`}/>
-            <g transform={`translate(256 256) scale(${scale}) translate(-256 -262)`}>
-                <path
-                    d="M196 116V296Q196 366 112 384M112 212H196M316 116V326Q316 384 366 384H400V342M400 168L316 220"
-                    fill="none"
-                    stroke={`url(#${id}-line)`}
-                    strokeWidth="48"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                />
-                <circle cx="256" cy="378" r="33" fill={`url(#${id}-lamp)`}/>
+            <g transform={`translate(256 256) scale(${scale}) translate(-256 -256)`}>
+                <path d="M126 384V128M386 384V128" fill="none" stroke={`url(#${id}-line)`} strokeWidth="46" strokeLinecap="round"/>
+                <g strokeWidth="12" strokeLinejoin="round">
+                    <path d="M180 134L304 232L208 280Z" fill={`url(#${id}-lamp)`} stroke={`url(#${id}-lamp)`}/>
+                    <path d="M332 378L304 232L208 280Z" fill={`url(#${id}-line)`} stroke={`url(#${id}-line)`}/>
+                </g>
             </g>
         </svg>
     );

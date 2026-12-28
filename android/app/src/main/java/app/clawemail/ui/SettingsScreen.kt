@@ -175,7 +175,7 @@ fun SettingsScreen(
         }
         block {
             Group("关于") {
-                SettingRow("关于北港不夏", Glyph.Info, value = BuildConfig.VERSION_NAME, go = Go.NEXT) { model.settings = SettingsPage.ABOUT }
+                SettingRow("关于 Norhaven", Glyph.Info, value = BuildConfig.VERSION_NAME, go = Go.NEXT) { model.settings = SettingsPage.ABOUT }
             }
         }
         block { Group { SettingRow("退出登录", Glyph.Leave, tint = palette.danger, feel = Feel.HEAVY) { leaving = true } } }
@@ -224,7 +224,8 @@ fun SettingsScreen(
                 block(28.dp) {
                     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                         BrandMark(72.dp)
-                        Label("北港不夏", Type.title.copy(fontSize = 18.sp), Modifier.padding(top = 8.dp))
+                        Label("Norhaven", Type.title.copy(fontSize = 18.sp), Modifier.padding(top = 8.dp))
+                        Label("北港不夏", Type.facts, color = palette.text2)
                         Label("版本 ${BuildConfig.VERSION_NAME}", Type.facts, color = palette.text3)
                     }
                 }
@@ -258,7 +259,7 @@ private fun AccountCard(model: AppModel, onClick: () -> Unit) = Card(Modifier.ta
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         BrandMark(54.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Label("北港不夏", Type.title.copy(fontSize = 18.sp))
+            Label("Norhaven", Type.title.copy(fontSize = 18.sp))
             Label(model.session?.host.orEmpty(), Type.value, color = palette.text3)
         }
         Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
@@ -316,7 +317,7 @@ private fun NotifyPage(
     val bad = palette.danger
     PageFrame("通知", onBack) {
         if (notify && !system.notificationsAllowed) {
-            block(14.dp) { Notice("系统没有允许北港不夏发通知", "邮件、验证码和其他通知都不会提醒，请在系统设置里打开。", "前往系统设置", onAllowNotifications) }
+            block(14.dp) { Notice("系统没有允许 Norhaven 发通知", "邮件、验证码和其他通知都不会提醒，请在系统设置里打开。", "前往系统设置", onAllowNotifications) }
         }
         block(if (notify && !system.notificationsAllowed) 20.dp else 14.dp) {
             Group("通知总控") {
@@ -373,7 +374,7 @@ private fun ConnectPage(
         }
     }
     block {
-        Group("状态", "部分国产手机还需在系统的应用管理里允许北港不夏自启动，否则息屏后可能收不到。") {
+        Group("状态", "部分国产手机还需在系统的应用管理里允许 Norhaven 自启动，否则息屏后可能收不到。") {
             val (dot, text) = when {
                 !notify -> palette.faint to "通知已关闭"
                 keepConnected && link == Link.ONLINE -> palette.good to "已连接"

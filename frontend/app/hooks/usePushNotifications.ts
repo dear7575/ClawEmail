@@ -28,7 +28,7 @@ function isStandalone(): boolean {
 
 /** 当前浏览器不能开启通知的原因；可以开启时返回 null。 */
 function unsupportedReason(): string | null {
-    if (!window.isSecureContext) return "需要通过 HTTPS 域名打开北港不夏才能开启通知。";
+    if (!window.isSecureContext) return "需要通过 HTTPS 域名打开 Norhaven 才能开启通知。";
     if (/iPhone|iPad/.test(navigator.userAgent) && !isStandalone()) {
         return "请先在 Safari 的分享菜单里选择“添加到主屏幕”，再从桌面图标打开。";
     }

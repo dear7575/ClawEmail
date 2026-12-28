@@ -131,7 +131,8 @@ class NoticeService:
             executor.shutdown(wait=False, cancel_futures=True)
 
     def receive(
-        self, source: dict[str, Any], title: str, body: str = "", alert: bool | None = None, silent: bool = False
+        self, source: dict[str, Any], title: str, body: str = "", alert: bool | None = None, silent: bool = False,
+        page: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """保存通知并提醒用户。
 
@@ -150,7 +151,7 @@ class NoticeService:
         self._check_rate(source["id"])
         if alert is None:
             alert = looks_like_alert(title)
-        notice = self.repository.add_notice(source, _clip(title, TITLE_LIMIT), _clip(body, BODY_LIMIT), alert, silent)
+        notice = self.repository.add_notice(source, _clip(title, TITLE_LIMIT), _clip(body, BODY_LIMIT), alert, silent, page)
         logger.info("收到通知：id=%s source=%s alert=%s", notice["id"], source["id"], alert)
         self.events.broadcast("notice", {"type": "notice", "data": {"id": notice["id"]}})
         self._remind(source, notice)
