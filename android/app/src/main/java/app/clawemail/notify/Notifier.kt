@@ -11,6 +11,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PersistableBundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -19,6 +20,7 @@ import app.clawemail.R
 import app.clawemail.data.Mail
 import app.clawemail.data.Store
 import app.clawemail.data.prettyCode
+import java.time.Instant
 
 const val EXTRA_MAIL = "mail"
 const val EXTRA_CODE = "code"
@@ -41,6 +43,7 @@ object Notifier {
     private const val SIGNED_OUT_ID = 2
     private const val SUMMARY_ID = 3
     private const val MAIL_TAG = "mail"
+    private const val SAMPLE_MAIL = Int.MAX_VALUE.toLong()
     private const val MAIL = "mail"
     private const val KEEP_ALIVE = "keep-alive"
 
@@ -76,7 +79,10 @@ object Notifier {
         val manager = NotificationManagerCompat.from(context)
         if (mails.isEmpty() || !manager.areNotificationsEnabled()) return
         val showCode = Store(context).codeOnLockScreen
-        mails.forEach { manager.notify(MAIL_TAG, it.id.toInt(), mail(context, it, showCode)) }
+        mails.forEach {
+            manager.notify(MAIL_TAG, it.id.toInt(), mail(context, it, showCode))
+            if (it.code != null && canUseIsland(context)) IslandReceiver.schedule(context, it.id)
+        }
         manager.notify(
             SUMMARY_ID,
             NotificationCompat.Builder(context, MAIL)
@@ -91,7 +97,7 @@ object Notifier {
         )
     }
 
-    fun mail(context: Context, mail: Mail, codeOnLockScreen: Boolean): Notification {
+    fun mail(context: Context, mail: Mail, codeOnLockScreen: Boolean, island: Boolean = canUseIsland(context)): Notification {
         val title = mail.code?.let { "验证码 ${prettyCode(it)}" } ?: mail.sender
         val line = if (mail.code != null) "${mail.sender} · ${mail.subject}" else mail.subject
         val builder = NotificationCompat.Builder(context, MAIL)
@@ -119,6 +125,11 @@ object Notifier {
             )
         }
         if (mail.code != null) {
+            if (island) {
+                // 安卓 16 的实时通知：状态栏胶囊里直接显示验证码，各品牌的“岛”也使用这个接口。
+                builder.setOngoing(true).setRequestPromotedOngoing(true)
+                    .setShortCriticalText(if (codeOnLockScreen) prettyCode(mail.code) else "验证码")
+            }
             val copy = Intent(context, CopyReceiver::class.java)
                 .setData(Uri.parse("clawemail:copy/${mail.id}"))
                 .putExtra(EXTRA_CODE, mail.code)
@@ -133,6 +144,29 @@ object Notifier {
         }
         return builder.build()
     }
+
+    /** 手机支持并允许在状态栏胶囊（岛）上显示。 */
+    fun canUseIsland(context: Context) = Store(context).island && islandAllowed(context)
+
+    fun islandAllowed(context: Context) =
+        Build.VERSION.SDK_INT >= 36 && NotificationManagerCompat.from(context).canPostPromotedNotifications()
+
+    /** 验证码过了有效时间，从岛上撤下，保留为普通通知。 */
+    fun leaveIsland(context: Context, id: Long) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val shown = manager.activeNotifications.firstOrNull { it.tag == MAIL_TAG && it.id == id.toInt() }?.notification ?: return
+        shown.flags = (shown.flags and Notification.FLAG_ONGOING_EVENT.inv()) or Notification.FLAG_ONLY_ALERT_ONCE
+        shown.extras.remove(NotificationCompat.EXTRA_REQUEST_PROMOTED_ONGOING)
+        manager.notify(MAIL_TAG, id.toInt(), shown)
+    }
+
+    /** 显示一条示例验证码，用来查看通知和岛的效果。 */
+    fun showSample(context: Context) = showMails(context, listOf(
+        Mail(
+            id = SAMPLE_MAIL, connectionId = null, mailbox = "", sender = "ClawEmail", senderAddress = "", recipient = "你的邮箱",
+            subject = "这是一条示例验证码", preview = "", unread = true, at = Instant.now(), code = "640271",
+        )
+    ))
 
     @SuppressLint("MissingPermission")
     fun showSignedOut(context: Context) {
@@ -150,6 +184,21 @@ object Notifier {
         )
     }
 
+    /** 系统允许通知，且没有单独关掉“新邮件”这一类。 */
+    fun allowed(context: Context): Boolean {
+        val manager = NotificationManagerCompat.from(context)
+        return manager.areNotificationsEnabled() && manager.getNotificationChannel(MAIL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun isShown(context: Context, id: Long) =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.tag == MAIL_TAG && it.id == id.toInt() }
+
+    /** 收起已经读过的邮件的提醒。 */
+    fun cancelRead(context: Context, ids: Set<Long>) {
+        val active = context.getSystemService(NotificationManager::class.java).activeNotifications
+        active.filter { it.tag == MAIL_TAG && it.id.toLong() in ids }.forEach { cancelMail(context, it.id.toLong()) }
+    }
+
     fun cancelMail(context: Context, id: Long) {
         NotificationManagerCompat.from(context).cancel(MAIL_TAG, id.toInt())
         // 最后一封取消后，把分组标题也收起来。
@@ -161,7 +210,7 @@ object Notifier {
 
     private fun open(context: Context, mailId: Long?): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (mailId != null) intent.setData(Uri.parse("clawemail:mail/$mailId")).putExtra(EXTRA_MAIL, mailId)
+        if (mailId != null && mailId != SAMPLE_MAIL) intent.setData(Uri.parse("clawemail:mail/$mailId")).putExtra(EXTRA_MAIL, mailId)
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

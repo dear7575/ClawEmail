@@ -36,11 +36,78 @@ data class MailDetail(val mail: Mail, val text: String, val html: String?, val a
 
 data class MailPage(val items: List<Mail>, val total: Int)
 
-data class Mailbox(val email: String, val connectionId: String?, val name: String?)
+data class Mailbox(
+    val email: String,
+    val connectionId: String?,
+    val name: String?,
+    val id: String = "",
+    val status: String = "active",
+    /** 0 仅个人，1 仅内部，2 开放外部；未知时为 null。 */
+    val level: Int? = null,
+    val receiveAll: Boolean? = null,
+    val sendAll: Boolean? = null,
+) {
+    val fromMailpit get() = connectionId == MAILPIT
 
-data class DuckAccount(val id: String, val label: String, val usable: Boolean)
+    /** 规则等信息变化后仍能认出是同一个邮箱。 */
+    val key get() = "$connectionId:$email"
+}
 
-data class DuckAddress(val id: Long, val address: String, val forwardTo: String?, val note: String?, val at: Instant?)
+/** [mask] 为 Token 首尾几位。 */
+data class DuckAccount(val id: String, val label: String, val usable: Boolean, val mask: String? = null, val error: String? = null)
+
+data class DuckAddress(val id: Long, val address: String, val forwardTo: String?, val note: String?, val at: Instant?, val hasPassword: Boolean = false)
+
+/** 一个已绑定的 Claw 账号。 */
+data class Connection(
+    val id: String,
+    val name: String,
+    val workspace: String?,
+    val account: String?,
+    val rootPrefix: String?,
+    val domain: String?,
+    val rootMailboxId: String?,
+    val apiKey: String?,
+    val online: Boolean,
+    val disconnected: Boolean,
+    /** 能否管理邮箱：同步、新建和修改通讯规则。 */
+    val manageable: Boolean,
+) {
+    val rootEmail get() = if (rootPrefix != null && domain != null) "$rootPrefix@$domain" else null
+
+    fun isRoot(box: Mailbox) = box.connectionId == id && (box.id == rootMailboxId || box.email == rootEmail)
+}
+
+data class Listener(val connectionId: String?, val email: String, val status: String, val error: String?) {
+    val live get() = status == "running" || status == "open"
+    val failed get() = status == "error" || status == "closed"
+}
+
+data class SyncSettings(val interval: String, val log: String, val reconnect: String)
+
+data class NetworkSettings(val proxy: String, val timeoutMs: Int)
+
+data class MailpitSettings(val url: String, val user: String, val hasPassword: Boolean)
+
+data class TelegramSettings(
+    val enabled: Boolean,
+    val chatId: String,
+    val tokenPreview: String?,
+    val hasToken: Boolean,
+    val html: Boolean,
+    val webhook: String,
+    val commands: Boolean,
+) {
+    val ready get() = enabled && hasToken && chatId.isNotEmpty()
+}
+
+data class PushDevice(val id: String, val label: String, val createdAt: Instant?, val lastSentAt: Instant?)
+
+data class MailboxSummary(val email: String, val total: Int, val unread: Int, val subject: String?)
+
+data class MailStats(val total: Int, val unread: Int, val duck: Int, val days: List<DayCount>)
+
+data class DayCount(val date: LocalDate, val count: Int)
 
 data class DuckPage(val items: List<DuckAddress>, val total: Int)
 

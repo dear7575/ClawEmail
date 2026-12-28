@@ -19,8 +19,8 @@ android {
         minSdk = 29
         // 目标版本 37 起访问局域网需要额外授权，自建服务器常解析到内网地址，因此保持 36。
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 7
+        versionName = "1.3.0"
     }
 
     signingConfigs {
@@ -79,6 +79,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    // 顶栏和底栏的毛玻璃。
+    implementation("dev.chrisbanes.haze:haze:1.7.3")
+    // 通过手机自带的谷歌服务接收标准 Web Push，不需要注册 Firebase 项目。
+    implementation("org.unifiedpush.android:connector:3.3.6")
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
 
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))

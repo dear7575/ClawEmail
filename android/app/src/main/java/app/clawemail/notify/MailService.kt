@@ -1,6 +1,8 @@
 package app.clawemail.notify
 
+import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -13,6 +15,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -43,7 +46,10 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "ClawEmail"
 
-/** 与服务器保持连接，收到新邮件立即提醒，不依赖谷歌推送。 */
+/**
+ * 与服务器保持连接。App 打开时用来实时刷新，离开后随即断开；
+ * 只有选择“常驻连接”时才留在后台，并按系统要求显示常驻通知。
+ */
 class MailService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val retryNow = Channel<Unit>(Channel.CONFLATED)
@@ -78,6 +84,11 @@ class MailService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!staysInBackground(Store(this))) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            if (worker?.isActive != true) worker = scope.launch { run() }
+            return START_NOT_STICKY
+        }
         try {
             ServiceCompat.startForeground(
                 this,
@@ -170,7 +181,7 @@ class MailService : Service() {
     private suspend fun updateKeepAlive() {
         val manager = getSystemService(NotificationManager::class.java)
         Hub.link.map { it == Link.ONLINE }.distinctUntilChanged().collect {
-            manager.notify(Notifier.KEEP_ALIVE_ID, Notifier.keepAlive(this, it))
+            if (staysInBackground(Store(this))) manager.notify(Notifier.KEEP_ALIVE_ID, Notifier.keepAlive(this, it))
         }
     }
 
@@ -184,17 +195,17 @@ class MailService : Service() {
         private val RETRY_SECONDS = longArrayOf(1, 3, 10, 30, 60, 120)
         private const val JOB_ID = 1
 
-        /** 按当前设置启动或停止后台连接。 */
+        private fun staysInBackground(store: Store) = store.notify && store.keepConnected
+
+        /** 按当前设置和 App 是否在屏幕上，启动或停止连接。 */
         fun sync(context: Context) {
             val store = Store(context)
             val scheduler = context.getSystemService(JobScheduler::class.java)
             val service = Intent(context, MailService::class.java)
-            if (!store.notify || store.session() == null) {
-                context.stopService(service)
-                scheduler.cancel(JOB_ID)
-                return
-            }
-            if (scheduler.getPendingJob(JOB_ID) == null) {
+            val signedIn = store.session() != null
+            val background = signedIn && staysInBackground(store)
+            if (!signedIn || !store.notify) scheduler.cancel(JOB_ID)
+            else if (scheduler.getPendingJob(JOB_ID) == null) {
                 scheduler.schedule(
                     JobInfo.Builder(JOB_ID, ComponentName(context, PollJob::class.java))
                         .setPeriodic(TimeUnit.MINUTES.toMillis(15))
@@ -203,8 +214,12 @@ class MailService : Service() {
                         .build()
                 )
             }
+            if (!background && !(signedIn && Hub.visible)) {
+                context.stopService(service)
+                return
+            }
             try {
-                ContextCompat.startForegroundService(context, service)
+                if (background) ContextCompat.startForegroundService(context, service) else context.startService(service)
             } catch (error: IllegalStateException) {
                 Log.w(TAG, "系统暂不允许启动后台连接", error)
             }
@@ -212,7 +227,7 @@ class MailService : Service() {
     }
 }
 
-/** 系统关掉后台连接时的兜底：定时查一次新邮件，并尝试恢复连接。 */
+/** 兜底：定时查一次新邮件，并检查推送或连接是否正常。 */
 class PollJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -220,6 +235,7 @@ class PollJob : JobService() {
         if (Hub.link.value == Link.ONLINE || Hub.link.value == Link.DENIED) return false
         val session = Store(this).session() ?: return false
         MailService.sync(this)
+        Push.sync(this)
         scope.launch {
             try {
                 MailWatcher.check(this@PollJob, session)
@@ -243,6 +259,24 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Notifier.createChannels(context)
             MailService.sync(context)
+            Push.sync(context)
+        }
+    }
+}
+
+/** 几分钟后把验证码从岛上撤下。 */
+class IslandReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Notifier.leaveIsland(context, intent.getLongExtra(EXTRA_MAIL, 0))
+
+    companion object {
+        private val STAY_MS = TimeUnit.MINUTES.toMillis(5)
+
+        fun schedule(context: Context, mailId: Long) {
+            val intent = Intent(context, IslandReceiver::class.java)
+                .setData(Uri.parse("clawemail:island/$mailId")).putExtra(EXTRA_MAIL, mailId)
+            val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            context.getSystemService(AlarmManager::class.java)
+                .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + STAY_MS, pending)
         }
     }
 }

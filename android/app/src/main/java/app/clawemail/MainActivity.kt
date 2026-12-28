@@ -28,8 +28,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
 import app.clawemail.notify.EXTRA_MAIL
+import app.clawemail.notify.Hub
 import app.clawemail.notify.MailService
 import app.clawemail.notify.Notifier
+import app.clawemail.notify.Push
 import app.clawemail.ui.AppScreen
 import app.clawemail.ui.ClawTheme
 import app.clawemail.ui.SystemState
@@ -76,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     onLightIcon = ::setLightIcon,
                     onAllowNotifications = ::openNotificationSettings,
                     onAllowBackground = ::openBatterySettings,
+                    onAllowIsland = ::openIslandSettings,
                 )
             }
         }
@@ -93,13 +96,19 @@ class MainActivity : ComponentActivity() {
         if (leftAt > 0 && away > LOCK_AFTER_MS && model.session != null && model.store.fingerprint) model.locked = true
         refreshSystem()
         if (leftAt > 0) model.reload()
-        // 打开 App 时恢复可能被系统关掉的后台连接。
+        // 在屏幕上时保持连接以便实时刷新，离开后断开。
+        Hub.visible = true
         MailService.sync(this)
+        Push.sync(this)
         if (model.locked) unlock()
     }
 
     override fun onStop() {
         leftAt = SystemClock.elapsedRealtime()
+        if (!isChangingConfigurations) {
+            Hub.visible = false
+            MailService.sync(this)
+        }
         super.onStop()
     }
 
@@ -112,6 +121,8 @@ class MainActivity : ComponentActivity() {
         system = SystemState(
             notificationsAllowed = NotificationManagerCompat.from(this).areNotificationsEnabled(),
             backgroundAllowed = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+            islandSupported = Build.VERSION.SDK_INT >= 36,
+            islandAllowed = Notifier.islandAllowed(this),
             canLock = getSystemService(KeyguardManager::class.java).isDeviceSecure,
         )
     }
@@ -123,6 +134,14 @@ class MainActivity : ComponentActivity() {
 
     private fun openNotificationSettings() {
         startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
+    private fun openIslandSettings() {
+        try {
+            startActivity(Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        } catch (_: ActivityNotFoundException) {
+            openNotificationSettings()
+        }
     }
 
     private fun openBatterySettings() {

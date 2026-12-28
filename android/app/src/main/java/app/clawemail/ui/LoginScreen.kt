@@ -1,5 +1,6 @@
 package app.clawemail.ui
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -52,10 +53,10 @@ fun LoginScreen(model: AppModel) {
             Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BrandMark(84.dp)
-            Label("ClawEmail", 30, Modifier.padding(top = 22.dp), weight = FontWeight.SemiBold)
-            Label("连接到你自己的服务器", 16, Modifier.padding(top = 4.dp, bottom = 36.dp), palette.text2)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BrandMark(72.dp)
+            Label("ClawEmail", Type.hello, Modifier.padding(top = 18.dp))
+            Label("连接到你自己的服务器", Type.body, Modifier.padding(top = 4.dp, bottom = 28.dp), palette.text2)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(
                     server, { server = it; error = null }, "服务器地址，如 mail.example.com",
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
@@ -66,8 +67,8 @@ fun LoginScreen(model: AppModel) {
                     actions = KeyboardActions(onGo = { submit() }),
                     visual = PasswordVisualTransformation(),
                 )
-                error?.let { Label(it, 14, Modifier.fillMaxWidth(), palette.danger, lines = 4, align = TextAlign.Center) }
-                BigButton("登录", busy = busy, enabled = server.isNotBlank() && password.isNotEmpty(), onClick = ::submit)
+                error?.let { Label(it, Type.facts, Modifier.fillMaxWidth(), palette.danger, lines = 4, align = TextAlign.Center) }
+                AppButton("登录", Modifier.fillMaxWidth(), ButtonKind.SOLID, busy = busy, enabled = server.isNotBlank() && password.isNotEmpty(), onClick = ::submit)
             }
         }
     }

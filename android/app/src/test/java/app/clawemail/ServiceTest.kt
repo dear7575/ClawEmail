@@ -38,6 +38,7 @@ class ServiceTest {
         FakeKeyStore.install()
         Notifier.createChannels(app)
         Hub.link.value = Link.OFF
+        Hub.visible = false
     }
 
     @After
@@ -57,6 +58,7 @@ class ServiceTest {
         Store(app).apply {
             saveSession(Session(fake.url, password))
             lastMailId = 4
+            keepConnected = true
         }
         started = true
         service.create().startCommand(0, 1)
@@ -86,8 +88,26 @@ class ServiceTest {
     }
 
     @Test
+    fun `使用系统推送时只在打开 App 期间连接，没有常驻通知`() {
+        Store(app).saveSession(Session(fake.url, FakeServer.PASSWORD))
+        MailService.sync(app)
+        assertNull("后台不启动连接", shadowOf(app).nextStartedService)
+        Hub.visible = true
+        MailService.sync(app)
+        assertNotNull(shadowOf(app).nextStartedService)
+        started = true
+        service.create().startCommand(0, 1)
+        waitUntil("打开 App 时应当连接") { fake.requests.any { it == "GET /api/events" } }
+        assertTrue("不应出现常驻通知", notifications.none { it.id == Notifier.KEEP_ALIVE_ID })
+        Hub.visible = false
+        MailService.sync(app)
+        assertNotNull("离开 App 后断开", shadowOf(app).nextStoppedService)
+    }
+
+    @Test
     fun `关闭通知后停止服务和定时检查`() {
         Store(app).saveSession(Session(fake.url, FakeServer.PASSWORD))
+        Store(app).keepConnected = true
         val jobs = app.getSystemService(JobScheduler::class.java)
         MailService.sync(app)
         assertEquals(1, jobs.allPendingJobs.size)

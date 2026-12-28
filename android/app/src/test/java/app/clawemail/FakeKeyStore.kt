@@ -3,6 +3,7 @@ package app.clawemail
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
+import java.security.KeyStore
 import java.security.KeyStoreSpi
 import java.security.Provider
 import java.security.SecureRandom
@@ -42,6 +43,7 @@ object FakeKeyStore {
 
     class Store : KeyStoreSpi() {
         override fun engineGetKey(alias: String?, password: CharArray?): Key? = key
+        override fun engineGetEntry(alias: String?, protection: KeyStore.ProtectionParameter?): KeyStore.Entry? = key?.let(KeyStore::SecretKeyEntry)
         override fun engineGetCertificateChain(alias: String?): Array<Certificate>? = null
         override fun engineGetCertificate(alias: String?): Certificate? = null
         override fun engineGetCreationDate(alias: String?): Date? = null

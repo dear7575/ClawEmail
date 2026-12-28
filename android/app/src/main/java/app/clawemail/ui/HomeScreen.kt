@@ -1,34 +1,42 @@
 package app.clawemail.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.clawemail.AppModel
+import app.clawemail.Filter
 import app.clawemail.HomeState
 import app.clawemail.Tab
 import app.clawemail.data.Mail
@@ -44,125 +52,110 @@ fun greeting(hour: Int): String = when (hour) {
     else -> "夜深了"
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(model: AppModel, list: LazyListState, onPickMailbox: () -> Unit, onSearch: () -> Unit, onDelete: (Mail) -> Unit) {
+fun HomeScreen(model: AppModel, list: LazyListState, top: Dp, onPickMailbox: () -> Unit, onDelete: (Mail) -> Unit) {
     val home = model.home
-    fun copyCode(mail: Mail) = model.copy(mail.code.orEmpty(), "已复制 ${mail.code}", secret = true)
-    PullToRefreshBox(model.refreshing, model::pull, Modifier.fillMaxSize().statusBarsPadding()) {
-        LazyColumn(Modifier.fillMaxSize(), list, PagePadding) {
-            item(key = "top") {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        Modifier.weight(1f, fill = false).height(46.dp).raised(CircleShape).clickable(role = Role.DropdownList, onClick = onPickMailbox)
-                            .padding(start = 9.dp, end = 13.dp),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BrandMark(28.dp)
-                        Label(model.scope?.email ?: "全部邮箱", 15, Modifier.weight(1f, fill = false))
-                        Glyph(Glyph.Down, 18.dp, tint = palette.text3)
-                    }
-                    Spacer(Modifier.size(12.dp))
-                    RoundButton(Glyph.Search, "搜索邮件", onClick = onSearch)
-                }
-            }
-            item(key = "hello") { Hello(home) }
-            when {
-                !home.loaded && home.error != null -> item { EmptyState("暂时读不到邮件", home.error, "重试", model::reload) }
-                !home.loaded -> item { Loading() }
-                else -> {
-                    if (home.error != null) item(key = "error") { Label(home.error, 14, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), palette.danger, lines = 3) }
-                    home.codes.firstOrNull()?.let { mail ->
-                        item(key = "hero") { HeroCode(mail, onOpen = { model.open(mail.id) }) { copyCode(mail) } }
-                    }
-                    items(home.codes.drop(1), key = { "code-${it.id}" }) { mail ->
-                        SmallCode(mail, onOpen = { model.open(mail.id) }) { copyCode(mail) }
-                    }
-                    if (home.unread.isNotEmpty()) {
-                        item(key = "unread") {
-                            SectionTitle("未读") {
-                                TextAction("查看全部", palette.text3) {
-                                    model.chooseFilter(AppModel.UNREAD)
-                                    model.tab = Tab.INBOX
-                                }
-                            }
-                        }
-                        items(home.unread, key = { it.id }) { MailRow(it, { onDelete(it) }) { model.open(it.id) } }
-                    }
-                    if (home.earlier.isNotEmpty()) {
-                        item(key = "earlier") {
-                            SectionTitle("更早") {
-                                TextAction("全部收件", palette.text3) {
-                                    model.chooseFilter(AppModel.ALL)
-                                    model.tab = Tab.INBOX
-                                }
-                            }
-                        }
-                        items(home.earlier, key = { it.id }) { MailRow(it, { onDelete(it) }) { model.open(it.id) } }
-                    }
-                    if (home.codes.isEmpty() && home.unread.isEmpty() && home.earlier.isEmpty()) {
-                        item { EmptyState("还没有邮件", "收到新邮件后会显示在这里。") }
-                    }
-                }
-            }
-        }
+    fun goInbox(filter: Filter) {
+        model.chooseFilter(filter)
+        model.tab = Tab.INBOX
     }
-}
-
-@Composable
-private fun Hello(home: HomeState) = Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 18.dp)) {
-    Label(greeting(LocalTime.now().hour), 31, weight = FontWeight.SemiBold)
-    if (home.loaded) {
-        val accent = palette.accent
-        androidx.compose.material3.Text(
-            buildAnnotatedString {
+    PullList(model, list, top, if (home.codes.isEmpty()) 0.dp else 60.dp) {
+        item(key = "hello") { Hello(home, model.scope?.email) }
+        when {
+            !home.loaded && home.error != null -> item { EmptyState("暂时读不到邮件", home.error, "重试", model::reload) }
+            !home.loaded -> item { Loading() }
+            else -> {
+                if (home.error != null) item(key = "error") { Label(home.error, Type.facts, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), palette.danger, lines = 3) }
                 if (home.codes.isNotEmpty()) {
-                    withStyle(SpanStyle(color = accent)) { append("${home.codes.size} 个新验证码") }
-                    append("，")
+                    item(key = "codes") { SectionBar("验证码", home.codes.size, 10.dp) }
+                    itemsIndexed(home.codes, key = { index, mail -> if (index == 0) "hero" else "code-${mail.id}" }) { _, mail ->
+                        CodeRow(mail, onOpen = { model.open(mail.id) }) { model.copy(mail.code.orEmpty(), "已复制 ${mail.code}", secret = true) }
+                    }
                 }
-                append(if (home.unreadTotal > 0) "${home.unreadTotal} 封未读" else "没有未读邮件")
-            },
-            Modifier.padding(top = 4.dp), color = palette.text2, fontSize = 16.sp,
-        )
-    }
-}
-
-@Composable
-private fun HeroCode(mail: Mail, onOpen: () -> Unit, onCopy: () -> Unit) = Card(Modifier.padding(horizontal = 16.dp), 26.dp, 10.dp) {
-    Column(Modifier.clickable(onClickLabel = "打开邮件", onClick = onOpen).padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(mail.sender)
-            Column(Modifier.weight(1f)) {
-                Label(mail.sender, 16, weight = FontWeight.SemiBold)
-                Label("发给 ${mail.recipient}", 13, color = palette.text2)
+                if (model.quickMailboxes.size > 1) item(key = "mailboxes") { MailboxStrip(model, onPickMailbox) }
+                if (home.unread.isNotEmpty()) {
+                    item(key = "unread") { SectionBar("未读", home.unreadTotal, action = "查看全部") { goInbox(AppModel.UNREAD) } }
+                    items(home.unread, key = { it.id }) { MailRow(it, { onDelete(it) }, Modifier.animateItem(), copyAction(model, it)) { model.open(it.id) } }
+                }
+                if (home.earlier.isNotEmpty()) {
+                    item(key = "earlier") { SectionBar("更早", action = "全部收件") { goInbox(AppModel.ALL) } }
+                    items(home.earlier, key = { it.id }) { MailRow(it, { onDelete(it) }, Modifier.animateItem(), copyAction(model, it)) { model.open(it.id) } }
+                }
+                if (home.codes.isEmpty() && home.unread.isEmpty() && home.earlier.isEmpty()) item { EmptyState("还没有邮件", "收到新邮件后会显示在这里。") }
             }
-            Label(shortTime(mail.at), 13, Modifier.align(Alignment.Top), palette.text3)
         }
-        BigCode(mail.code.orEmpty(), Modifier.padding(top = 12.dp, bottom = 14.dp))
     }
-    CopyCodeButton(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), onCopy)
 }
 
 @Composable
-private fun SmallCode(mail: Mail, onOpen: () -> Unit, onCopy: () -> Unit) = Card(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), 20.dp) {
-    Row(
-        Modifier.clickable(onClickLabel = "打开邮件", onClick = onOpen).heightIn(min = 58.dp).padding(start = 13.dp, end = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(mail.sender, 32.dp)
-        Column(Modifier.weight(1f)) {
-            Label(mail.sender, 15, weight = FontWeight.Medium)
-            Label(shortTime(mail.at), 12, color = palette.text3)
+private fun Hello(home: HomeState, scope: String?) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
+    Label(scope ?: greeting(LocalTime.now().hour), Type.hello, Modifier.semantics { heading() })
+    val strong = Type.facts.copy(fontWeight = FontWeight.Medium).digits
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        when {
+            !home.loaded -> Label("正在读取", Type.facts, color = palette.text3)
+            home.codes.isEmpty() && home.unreadTotal == 0 -> Label("没有未读邮件", Type.facts, color = palette.text3)
+            else -> {
+                if (home.codes.isNotEmpty()) Label("${home.codes.size} 个新验证码", strong)
+                if (home.codes.isNotEmpty() && home.unreadTotal > 0) Label("·", Type.facts, color = palette.text3)
+                if (home.unreadTotal > 0) Label("${home.unreadTotal} 封未读", if (home.codes.isEmpty()) strong else Type.facts.digits, color = if (home.codes.isEmpty()) palette.text else palette.text2)
+            }
         }
-        Label(prettyCode(mail.code.orEmpty()), 19, weight = FontWeight.Medium)
-        Box(Modifier.size(46.dp).clickable(role = Role.Button, onClick = onCopy), Alignment.Center) {
-            Glyph(Glyph.Copy, 19.dp, "复制验证码 ${mail.code}", palette.accent)
+    }
+}
+
+/** 新验证码：点整行打开邮件，右侧按钮直接复制。 */
+@Composable
+private fun CodeRow(mail: Mail, onOpen: () -> Unit, onCopy: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = "打开邮件", onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Box {
+        Avatar(mail.sender)
+        Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(12.dp).clip(CircleShape).background(palette.page), Alignment.Center) { Dot(palette.accentDot, 8.dp) }
+    }
+    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(prettyCode(mail.code.orEmpty()), Type.title.copy(fontSize = 19.sp, lineHeight = 24.sp).digits, Modifier.weight(1f, fill = false))
+            Label(shortTime(mail.at), Type.facts.digits, color = palette.text3)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Label(mail.sender, Type.facts, color = palette.text2)
+            Label("· 发给 ${mail.recipient}", Type.facts, color = palette.text3)
+        }
+    }
+    AppButton("复制", compact = true, feel = Feel.DONE, description = "复制验证码 ${mail.code}", onClick = onCopy)
+}
+
+/** 横排的邮箱，点一下只看这个邮箱，再点一下恢复。 */
+@Composable
+private fun MailboxStrip(model: AppModel, onAll: () -> Unit) = Column {
+    SectionBar("邮箱", model.mailboxes.size, 10.dp, "全部邮箱", onAll)
+    LazyRow(contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        items(model.quickMailboxes, key = { it.key }) { box ->
+            val on = box.key == model.scope?.key
+            val press = rememberPress(0.94f)
+            Column(
+                press.shrink.width(70.dp).tap(press, Feel.TICK, role = Role.Tab, shade = false) { model.chooseScope(if (on) null else box) }
+                    .semantics(mergeDescendants = true) {
+                        selected = on
+                        contentDescription = box.email
+                    }.padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box {
+                    Avatar(box.email, 54.dp)
+                    if (on) Box(Modifier.align(Alignment.TopEnd).offset(5.dp, (-5).dp).size(20.dp).clip(CircleShape).background(palette.page).padding(2.dp).clip(CircleShape).background(palette.control), Alignment.Center) {
+                        Glyph(Glyph.Check, 12.dp, tint = Color.White)
+                    }
+                }
+                Label(
+                    box.email.substringBefore('@'), Type.pill, Modifier.widthIn(max = 68.dp).clearAndSetSemantics {},
+                    if (on) palette.text else palette.text2, align = TextAlign.Center,
+                )
+            }
         }
     }
 }

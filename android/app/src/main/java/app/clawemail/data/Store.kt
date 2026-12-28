@@ -21,6 +21,51 @@ class Store(context: Context) {
     var fingerprint by flag("fingerprint", false)
     var lightIcon by flag("lightIcon", false)
 
+    /** 为真时与服务器保持连接（有常驻通知），为假时使用系统推送。 */
+    var keepConnected by flag("keepConnected", false)
+
+    /** 点按时震动。 */
+    var feel by flag("feel", true)
+
+    /** 新验证码显示在状态栏胶囊（岛）上。 */
+    var island by flag("island", true)
+
+    /** 系统推送已验证可用。 */
+    var pushReady by flag("pushReady", false)
+
+    var pushCheckedAt: Long
+        get() = prefs.getLong("pushCheckedAt", 0)
+        set(value) = prefs.edit { putLong("pushCheckedAt", value) }
+
+    /** 服务器上登记的设备编号。 */
+    var pushId: String?
+        get() = prefs.getString("pushId", null)
+        set(value) = prefs.edit { putString("pushId", value) }
+
+    fun clearPush() = prefs.edit {
+        remove("pushId")
+        remove("pushReady")
+        remove("pushCheckedAt")
+    }
+
+    /** 最近已提醒过的邮件，避免推送和查询重复提醒。 */
+    var notified: List<Long>
+        get() = prefs.getString("notified", null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+        set(value) = prefs.edit { putString("notified", value.takeLast(100).joinToString(",")) }
+
+    /** 最近收到的推送，新的在前；用来判断提醒丢在哪一步。 */
+    val pushLog: List<PushRecord>
+        get() = prefs.getString("pushLog", null).orEmpty().lines().mapNotNull { line ->
+            val part = line.split('|', limit = 3)
+            if (part.size == 3) PushRecord(part[0].toLongOrNull() ?: 0, part[1].toLongOrNull() ?: 0, part[2]) else null
+        }
+
+    /** [mailId] 为 0 表示不知道是哪封邮件。 */
+    fun logPush(mailId: Long, result: String) = synchronized(Store::class.java) {
+        val lines = listOf("${System.currentTimeMillis()}|$mailId|$result") + prefs.getString("pushLog", null).orEmpty().lines().filter(String::isNotEmpty)
+        prefs.edit { putString("pushLog", lines.take(20).joinToString("\n")) }
+    }
+
     /** system、light 或 dark。 */
     var theme: String
         get() = prefs.getString("theme", null) ?: "system"
@@ -44,6 +89,8 @@ class Store(context: Context) {
             putString("server", session.baseUrl)
             putString("password", secret)
             putLong("lastMailId", -1)
+            remove("notified")
+            remove("pushLog")
         }
     }
 
@@ -94,3 +141,6 @@ class Store(context: Context) {
         const val IV_LENGTH = 12
     }
 }
+
+/** 一条推送的接收结果。 */
+data class PushRecord(val at: Long, val mailId: Long, val result: String)
