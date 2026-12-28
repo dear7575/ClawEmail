@@ -47,7 +47,7 @@ def format_new_mail_message(
     parsed_base_url = urlsplit(base_url)
     keyboard = None
     if parsed_base_url.scheme == "https" and parsed_base_url.netloc and not parsed_base_url.query and not parsed_base_url.fragment:
-        keyboard = {"inline_keyboard": [[{"text": "打开 ClawEmail", "url": base_url}]]}
+        keyboard = {"inline_keyboard": [[{"text": "打开北港不夏", "url": base_url}]]}
 
     if message_format == "plain":
         text = "\n".join([
@@ -114,7 +114,7 @@ def format_new_mail_rich_message(
     parsed_base_url = urlsplit(base_url)
     keyboard = None
     if parsed_base_url.scheme == "https" and parsed_base_url.netloc and not parsed_base_url.query and not parsed_base_url.fragment:
-        keyboard = {"inline_keyboard": [[{"text": "打开 ClawEmail", "url": base_url}]]}
+        keyboard = {"inline_keyboard": [[{"text": "打开北港不夏", "url": base_url}]]}
 
     rows = [
         _rich_row("├ 主题", subject),

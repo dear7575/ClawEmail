@@ -1,1 +1,1 @@
-"""ClawEmail Python API package."""
+"""Norhaven Python API package."""

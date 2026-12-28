@@ -4,7 +4,7 @@ import {formatServerTime} from "../shared";
 import {BrandMark} from "./BrandMark";
 import {PanelHead} from "./PanelHead";
 
-/** 系统通知：把 ClawEmail 装到桌面，并在收到新邮件时提醒。 */
+/** 系统通知：把北港不夏装到桌面，并在收到新邮件时提醒。 */
 export function PushPanel({push}: { push: PushNotifications }) {
     const {devices, deviceId, busy, blocked, problem, installable, standalone} = push;
     const enabled = Boolean(deviceId);
