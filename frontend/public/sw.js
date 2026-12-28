@@ -13,8 +13,8 @@ self.addEventListener("push", (event) => {
     const {title = "收到新邮件", body = "", mailId = null, code = null} = message;
     event.waitUntil(self.registration.showNotification(title, {
         body,
-        icon: "/icons/icon-192.png",
-        badge: "/icons/badge.png",
+        icon: "/icons/icon-192.png?v=3",
+        badge: "/icons/badge.png?v=3",
         // 同一封邮件重复送达时只保留一条。
         tag: mailId ? `mail-${mailId}` : "clawemail",
         data: {mailId},

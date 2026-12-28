@@ -130,7 +130,7 @@ POST   /api/mailboxes                # { suffix }
 POST   /api/mailboxes/:id/comm-settings
 DELETE /api/mailboxes/:id
 
-GET    /api/mails                    # 支持 mailbox、limit、offset、keyword、sync
+GET    /api/mails                    # 支持 mailbox、limit、offset、keyword、unread、codes（附带验证码）、sync
 GET    /api/mails/:id                # 标记该邮件已读并返回详情
 GET    /api/mails/:id/attachments/:partId
 POST   /api/mails/mark-read
@@ -139,7 +139,7 @@ DELETE /api/mails/:id
 POST   /api/send
 POST   /api/reply
 
-GET    /api/events                   # SSE
+GET    /api/events                   # SSE，空闲时每 50 秒发送心跳
 GET    /api/listeners
 GET    /api/listener-settings
 PUT    /api/listener-settings
@@ -269,6 +269,23 @@ DATABASE_PATH=./data/app.db
 3. 从桌面图标打开，在同一页面点击“开启通知”，再发送一条测试通知。
 
 安卓 Chrome 通过谷歌推送服务送达，手机和服务器都需要能连接 `fcm.googleapis.com`；服务器会使用“系统设置”里的代理地址。通知内容端到端加密，推送服务无法读取。退出登录会同时关闭本机通知。
+
+### 安卓 App
+
+`android/` 是原生安卓客户端（Kotlin + Jetpack Compose，支持安卓 10 及以上），用网页版的地址和密码登录。可以查看、搜索、回复和删除邮件，一键复制验证码，生成 Duck 地址；添加邮箱、连接等设置仍在网页版完成。
+
+- 服务器地址必须是 `https`；密码用系统密钥库加密后保存在手机上。
+- 新邮件通知通过与服务器的长连接（`/api/events`）送达，不依赖谷歌服务，因此通知栏会有一条“正在等待新邮件”的常驻通知。需要允许后台运行，国产系统还需允许自启动。
+- 服务器需要更新到包含 `/api/mails?codes=true` 的版本，否则列表和通知里不显示验证码。
+
+构建需要 JDK 17 和 Android SDK：
+
+```bash
+cd android
+./gradlew testDebugUnitTest assembleRelease
+```
+
+安装包在 `android/app/build/outputs/apk/release/`。默认使用本机调试签名；正式签名通过环境变量 `CLAWEMAIL_KEYSTORE`、`CLAWEMAIL_KEYSTORE_PASSWORD`、`CLAWEMAIL_KEY_ALIAS`、`CLAWEMAIL_KEY_PASSWORD` 提供。换签名后需要先卸载旧版才能安装。
 
 ## 8. 本地运行
 

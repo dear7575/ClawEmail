@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from app.services.inbox_sync_scheduler import inbox_sync_scheduler
@@ -14,6 +15,9 @@ from app.services.sse import sse_hub
 
 router = APIRouter(tags=["events"])
 logger = logging.getLogger(__name__)
+
+# 定期发送心跳：防止代理因长时间无数据断开连接（Nginx 默认 60 秒），也让手机能及时发现连接已失效。
+HEARTBEAT_SECONDS = 50
 
 
 @router.get("/api/listeners")
@@ -35,7 +39,11 @@ async def stream_events() -> StreamingResponse:
 
         try:
             while True:
-                message = await queue.get()
+                try:
+                    message = await asyncio.wait_for(queue.get(), HEARTBEAT_SECONDS)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
                 if message is None:
                     break
                 yield message

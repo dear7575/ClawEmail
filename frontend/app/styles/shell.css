@@ -41,6 +41,20 @@ button.rail-close {
     box-shadow: 0 0 0 1px var(--line);
 }
 
+.mark-tile-a { stop-color: #2a2c33; }
+.mark-tile-b { stop-color: #0c0d10; }
+.mark-box-a { stop-color: #ffffff; }
+.mark-box-b { stop-color: #dedcd8; }
+.mark-mail-a { stop-color: #ffc9a6; }
+.mark-mail-b { stop-color: #e0834f; }
+
+[data-theme="light"] .mark-tile-a { stop-color: #ffffff; }
+[data-theme="light"] .mark-tile-b { stop-color: #f3f0ec; }
+[data-theme="light"] .mark-box-a { stop-color: #34363d; }
+[data-theme="light"] .mark-box-b { stop-color: #17181b; }
+[data-theme="light"] .mark-mail-a { stop-color: #f2985f; }
+[data-theme="light"] .mark-mail-b { stop-color: #cb5620; }
+
 .rail nav {
     display: grid;
     gap: 2px;

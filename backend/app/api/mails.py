@@ -65,8 +65,9 @@ def list_mails(
     offset: int = Query(default=0, ge=0),
     keyword: str | None = Query(default=None, max_length=200),
     unread: bool = Query(default=False),
+    codes: bool = Query(default=False),
 ) -> dict:
-    """查询邮件列表，可按参数触发远端同步。"""
+    """查询邮件列表，可按参数触发远端同步；codes 为真时附带每封邮件的验证码。"""
 
     logger.info(
         "API 查询邮件列表：connection=%s mailbox=%s sync=%s limit=%s offset=%s keyword=%s",
@@ -85,6 +86,7 @@ def list_mails(
         keyword=keyword,
         sync=sync == "true",
         unread_only=unread,
+        with_codes=codes,
     )
 
 

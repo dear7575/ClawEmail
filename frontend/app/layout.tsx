@@ -8,9 +8,12 @@ export const metadata: Metadata = {
   description: "ClawEmail migration workspace",
   icons: {
     // 版本参数让浏览器放弃缓存的旧图标。
-    icon: "/favicon.ico?v=2",
-    shortcut: "/favicon.ico?v=2",
-    apple: "/icons/apple-touch-icon.png"
+    // SVG 图标会跟随系统深浅色，不支持的浏览器使用 ico。
+    icon: [
+      { url: "/favicon.ico?v=3", sizes: "32x32" },
+      { url: "/icons/icon.svg?v=3", type: "image/svg+xml" }
+    ],
+    apple: "/icons/apple-touch-icon.png?v=3"
   }
 };
 
