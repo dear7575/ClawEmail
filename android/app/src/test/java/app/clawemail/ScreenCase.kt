@@ -99,6 +99,8 @@ abstract class ScreenCase(private val theme: String) {
 
     /** 等提交完成并出现提示。 */
     protected fun submit(button: String, message: String) {
+        // 先等上一次的同名提示消失，否则会把旧提示当成这次的结果。
+        waitUntil { rule.onAllNodesWithText(message, substring = true).fetchSemanticsNodes().isEmpty() }
         rule.onAllNodesWithText(button).onLast().performScrollToIfNeeded().performClick()
         waitFor(message)
         rule.waitForIdle()

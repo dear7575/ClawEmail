@@ -423,8 +423,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         tap("添加账号")
         type("账号名", "New＠163.com")
         tap("发送验证码")
-        waitFor("邮箱收到的验证码")
-        waitUntil { fake.bodies["POST /api/connections/send-code"] != null }
+        waitFor("重新发送验证码")
         assertEquals("new@163.com", fake.bodies["POST /api/connections/send-code"]!!.getString("email"))
         type("验证码", "12 34a56")
         shot("bind")

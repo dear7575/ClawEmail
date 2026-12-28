@@ -40,6 +40,34 @@ jobs:
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: 测试并构建
         run: ./gradlew testDebugUnitTest lintRelease
+      # 失败原因直接显示在检查结果里，不用翻日志。
+      - name: 列出失败原因
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          def show(title, text):
+              text = text[:1500].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+              print(f"::error title={title}::{text}")
+
+          for path in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              for case in ET.parse(path).iter("testcase"):
+                  problem = case.find("failure")
+                  if problem is None:
+                      problem = case.find("error")
+                  if problem is not None:
+                      lines = (problem.text or "").splitlines()
+                      own = [line.strip() for line in lines if "app.clawemail" in line][:4]
+                      show(case.get("name", "").replace(",", "，").replace(":", "："), "\n".join(lines[:6] + own))
+          for path in glob.glob("app/build/reports/lint-results-*.xml"):
+              for issue in ET.parse(path).iter("issue"):
+                  if issue.get("severity") in ("Error", "Fatal"):
+                      place = issue.find("location")
+                      where = f'{place.get("file")}:{place.get("line")}' if place is not None else ""
+                      show(issue.get("id", ""), f'{issue.get("message")}\n{where}')
+          PY
       - name: 打包（测试签名，仅检查）
         if: steps.signing.outputs.ready != 'true'
         run: ./gradlew assembleRelease
