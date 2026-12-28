@@ -110,6 +110,25 @@ def test_telegram_format_accepts_every_way_of_sending(inbound, notices, send) ->
     assert (rows[0]["title"], rows[0]["body"], rows[0]["source_name"]) == ("登录提醒", "香港 01", "SSH 登录提醒")
 
 
+def test_telegram_rich_message_table_becomes_lines(inbound, notices) -> None:
+    import json
+
+    source = add_source(notices)
+    rich = {"html": "<p><b>异地备份完成</b></p><p>已同步</p>"
+                     "<table compact striped><tr><td>├ 来源服务器</td><td align=\"left\">服务器 A</td></tr>"
+                     "<tr><td>└ 备份大小</td><td align=\"left\">333 MB</td></tr></table>"}
+    url = f"/api/tg/bot{source['token']}/sendRichMessage"
+
+    # 脚本用表单发送，rich_message 是一段 JSON 文字；JSON 发送时它直接是对象。
+    assert inbound.post(url, data={"chat_id": "5", "rich_message": json.dumps(rich)}).status_code == 200
+    assert inbound.post(url, json={"chat_id": 5, "rich_message": rich}).status_code == 200
+    assert inbound.post(url, json={"chat_id": 5, "rich_message": {"html": ""}}).json()["error_code"] == 400
+
+    rows, total = notices.repository.notices(10)
+    assert total == 2
+    assert (rows[0]["title"], rows[0]["body"]) == ("异地备份完成", "已同步\n├ 来源服务器 服务器 A\n└ 备份大小 333 MB")
+
+
 def test_token_looks_like_a_telegram_token(notices) -> None:
     import re
 

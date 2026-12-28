@@ -11,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app.services.notices import NoticeRateError, notice_service, plain_text, split_message
+from app.services.notices import NoticeRateError, notice_service, plain_text, rich_text, split_message
 from app.services.sse import sse_hub
 
 
@@ -261,13 +261,16 @@ async def receive_telegram(token: str, method: str, request: Request) -> JSONRes
     bot = {"id": int(token.split(":")[0]), "is_bot": True, "first_name": source["name"], "username": "notice_bot"}
     if method.lower() == "getme":
         return JSONResponse({"ok": True, "result": bot})
-    if method.lower() != "sendmessage":
-        return _telegram_error(404, "Not Found: only sendMessage is supported")
+    if method.lower() not in {"sendmessage", "sendrichmessage"}:
+        return _telegram_error(404, "Not Found: only sendMessage and sendRichMessage are supported")
     raw = await _read_body(request)
     if raw is None:
         return _telegram_error(413, "Request Entity Too Large")
     fields = {**request.query_params, **(_parse_fields(raw, request.headers.get("content-type", "")) or {})}
-    text = plain_text(str(fields.get("text") or ""), fields.get("parse_mode"))
+    if method.lower() == "sendrichmessage":
+        text = rich_text(fields.get("rich_message"))
+    else:
+        text = plain_text(str(fields.get("text") or ""), fields.get("parse_mode"))
     if not text.strip():
         return _telegram_error(400, "Bad Request: message text is empty")
     title, body = split_message(text)

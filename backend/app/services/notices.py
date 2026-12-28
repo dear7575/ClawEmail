@@ -1,4 +1,5 @@
 import html
+import json
 import logging
 import re
 import threading
@@ -44,6 +45,30 @@ def split_message(text: str) -> tuple[str, str]:
     title = lines[0] if lines else ""
     body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines[1:]).strip())
     return title, body
+
+
+def rich_text(value: Any) -> str:
+    """把 sendRichMessage 的内容拆成纯文字：段落和表格行各占一行，单元格用空格分开。
+
+    富文本消息形如 {"html": "<p>标题</p><table>...</table>"}，表单发送时它是一段 JSON 文字。
+    """
+
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return plain_text(value, "html")
+    if not isinstance(value, dict):
+        return ""
+    content = next((str(value[key]) for key in ("html", "text", "message") if value.get(key)), "")
+    if not content:
+        return ""
+    text = re.sub(r"<br\s*/?>", "\n", content, flags=re.I)
+    text = re.sub(r"</(?:p|div|h[1-6]|li|tr|table)>", "\n", text, flags=re.I)
+    text = re.sub(r"</(?:td|th)>", "  ", text, flags=re.I)
+    text = html.unescape(re.sub(r"</?[a-zA-Z][^>]*>", "", text))
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
 
 
 def plain_text(text: str, parse_mode: str | None) -> str:
