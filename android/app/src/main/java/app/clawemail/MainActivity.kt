@@ -1,0 +1,199 @@
+package app.clawemail
+
+import android.Manifest
+import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationManagerCompat
+import app.clawemail.notify.EXTRA_MAIL
+import app.clawemail.notify.MailService
+import app.clawemail.notify.Notifier
+import app.clawemail.ui.AppScreen
+import app.clawemail.ui.ClawTheme
+import app.clawemail.ui.SystemState
+import app.clawemail.ui.isDark
+
+class MainActivity : ComponentActivity() {
+    private val model: AppModel by viewModels()
+    private var theme by mutableStateOf("system")
+    private var system by mutableStateOf(SystemState())
+    private var leftAt = 0L
+    private var prompting = false
+
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        refreshSystem()
+        if (granted) MailService.sync(this)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Notifier.createChannels(this)
+        theme = model.store.theme
+        if (savedInstanceState == null) openFrom(intent)
+        applySecure()
+        setContent {
+            val dark = isDark(theme)
+            LaunchedEffect(dark) {
+                val transparent = android.graphics.Color.TRANSPARENT
+                val style = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
+                enableEdgeToEdge(style, style)
+            }
+            LaunchedEffect(model.session != null) { if (model.session != null) requestNotifications() }
+            ClawTheme(dark) {
+                AppScreen(
+                    model = model,
+                    system = system,
+                    theme = theme,
+                    onTheme = {
+                        theme = it
+                        model.store.theme = it
+                    },
+                    onUnlock = ::unlock,
+                    onFingerprint = ::setFingerprint,
+                    onLightIcon = ::setLightIcon,
+                    onAllowNotifications = ::openNotificationSettings,
+                    onAllowBackground = ::openBatterySettings,
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFrom(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val away = SystemClock.elapsedRealtime() - leftAt
+        if (leftAt > 0 && away > LOCK_AFTER_MS && model.session != null && model.store.fingerprint) model.locked = true
+        refreshSystem()
+        if (leftAt > 0) model.reload()
+        // 打开 App 时恢复可能被系统关掉的后台连接。
+        MailService.sync(this)
+        if (model.locked) unlock()
+    }
+
+    override fun onStop() {
+        leftAt = SystemClock.elapsedRealtime()
+        super.onStop()
+    }
+
+    private fun openFrom(intent: Intent) {
+        val id = intent.getLongExtra(EXTRA_MAIL, 0)
+        if (id > 0 && model.session != null) model.open(id)
+    }
+
+    private fun refreshSystem() {
+        system = SystemState(
+            notificationsAllowed = NotificationManagerCompat.from(this).areNotificationsEnabled(),
+            backgroundAllowed = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+            canLock = getSystemService(KeyguardManager::class.java).isDeviceSecure,
+        )
+    }
+
+    private fun requestNotifications() {
+        if (!model.store.notify || NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun openNotificationSettings() {
+        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
+    private fun openBatterySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    // ---------- 指纹解锁 ----------
+
+    private fun unlock() = authenticate("解锁 ClawEmail") { model.locked = false }
+
+    /** 开关都要先验证，防止别人拿到手机后直接关掉。 */
+    private fun setFingerprint(on: Boolean, done: () -> Unit) = authenticate(if (on) "开启指纹解锁" else "关闭指纹解锁") {
+        model.store.fingerprint = on
+        applySecure()
+        done()
+    }
+
+    private fun authenticate(title: String, onSuccess: () -> Unit) {
+        // 手机后来取消了锁屏密码时无法验证，直接放行，否则会再也打不开。
+        if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) {
+            onSuccess()
+            return
+        }
+        // 部分手机用单独页面输入锁屏密码，返回时不能再弹一次。
+        if (prompting) return
+        prompting = true
+        val builder = BiometricPrompt.Builder(this).setTitle(title)
+        if (Build.VERSION.SDK_INT >= 30) {
+            builder.setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            builder.setDeviceCredentialAllowed(true)
+        }
+        builder.build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                prompting = false
+                onSuccess()
+            }
+
+            override fun onAuthenticationError(code: Int, message: CharSequence?) {
+                prompting = false
+            }
+        })
+    }
+
+    /** 开启指纹解锁后，最近任务里不显示内容。 */
+    private fun applySecure() {
+        if (model.store.fingerprint) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    /** 切换桌面图标；先启用新入口再停用旧入口，桌面上始终有一个。 */
+    private fun setLightIcon(light: Boolean) {
+        model.store.lightIcon = light
+        fun set(name: String, on: Boolean) = packageManager.setComponentEnabledSetting(
+            ComponentName(this, "app.clawemail.$name"),
+            if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+        val (on, off) = if (light) "IconLight" to "IconDark" else "IconDark" to "IconLight"
+        set(on, true)
+        set(off, false)
+    }
+
+    private companion object {
+        const val LOCK_AFTER_MS = 60_000L
+    }
+}
