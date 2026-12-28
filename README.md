@@ -6,7 +6,7 @@
 - **服务器**：接入 Komari，在 App 里查看节点状态和历史曲线，掉线时提醒。
 - **通知**：接收脚本和其他软件的通知，兼容 Telegram Bot 接口，可以按来源设置提醒方式。
 
-项目原名 ClawEmail。镜像名 `clawemail` 和 App 包名 `app.clawemail` 沿用旧名，升级时不用改配置。
+项目原名 ClawEmail。旧镜像 `ghcr.io/dear7575/clawemail` 仍会同步发布，App 包名沿用 `app.clawemail`，可以直接升级。
 
 Claw 邮箱通过 Web UI 验证码登录 Claw，自动派生 Dashboard Cookie 与 API Key，为每个子邮箱维持长连接监听，新邮件实时入库并经 SSE 推送给前端，可在线发件、回复、删除（远端 + 本地双删）、下载附件。
 
@@ -351,7 +351,7 @@ npm run dev:frontend
 服务器默认不构建源码，只拉取 GitHub Actions 发布到 GHCR 的镜像：
 
 ```text
-ghcr.io/dear7575/clawemail:latest
+ghcr.io/dear7575/norhaven:latest
 ```
 
 镜像内同时运行 FastAPI 后端和 Next.js 前端：后端只监听容器内 `127.0.0.1:8000`，前端监听 `0.0.0.0:3000` 并转发 `/api/*` 到后端。宿主端口由 `HOST_PORT` 控制，SQLite 数据挂载到 `/app/data`。
@@ -404,12 +404,12 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ### 手动运行镜像
 
 ```bash
-docker run -d --name clawemail \
+docker run -d --name norhaven \
   -p 3000:3000 \
   -e ADMIN_PASSWORD='<your-strong-password>' \
   -e DATABASE_PATH=/app/data/app.db \
   -v $PWD/data:/app/data \
-  ghcr.io/dear7575/clawemail:latest
+  ghcr.io/dear7575/norhaven:latest
 ```
 
 `./data` 挂到 `/app/data` 持久化 SQLite。GitHub Actions 会在推送 `main` 后自动构建并推送 `latest` 镜像。

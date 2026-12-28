@@ -29,6 +29,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           # 未配置正式签名，这个安装包只用于检查能否构建。
-          name: clawemail-android
+          name: norhaven-android
           path: android/app/build/outputs/apk/release/*.apk
           retention-days: 14
