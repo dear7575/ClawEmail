@@ -20,7 +20,7 @@ class Store(context: Context) {
     var autoCopy by flag("autoCopy", false)
     var fingerprint by flag("fingerprint", false)
 
-    /** 选用的图标，如 A-dark；1.x 只存了深浅。 */
+    /** 选用的图标，如 H-dark；1.x 只存了深浅，A 是 2.0 默认的一款。 */
     var icon: String
         get() = prefs.getString("icon", null) ?: if (prefs.getBoolean("lightIcon", false)) "A-light" else "A-dark"
         set(value) = prefs.edit { putString("icon", value) }

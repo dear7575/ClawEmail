@@ -135,6 +135,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private set
 
     val hub = HubModel(this, viewModelScope)
+    val menu = MenuModel(this, viewModelScope)
 
     /** 正在修改提醒方式的来源。 */
     var levelOf by mutableStateOf<String?>(null)
@@ -235,6 +236,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         server = ServerState()
         draft = Draft()
         hub.clear()
+        menu.close()
         levelOf = null
         duckOpen = false
         scopeUnread = 0
@@ -306,6 +308,38 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (next != filter) chooseFilter(next)
         duckOpen = false
         tab = Tab.MAIL
+    }
+
+    /** 从桌面图标菜单进来时，先关掉正在进行的搜索。 */
+    var closeSearch by mutableStateOf(false)
+
+    /** 执行桌面图标菜单里的一项。 */
+    fun run(shortcut: Shortcut) {
+        detail = null
+        settings = null
+        hub.openNode = null
+        hub.opened = null
+        menu.close()
+        closeSearch = true
+        when (shortcut) {
+            Shortcut.CODE -> {
+                tab = Tab.HOME
+                copyLatestCode()
+            }
+            Shortcut.UNREAD -> openInbox(UNREAD)
+            Shortcut.NOTICES -> tab = Tab.NOTICES
+            Shortcut.SERVERS -> tab = Tab.KOMARI
+        }
+    }
+
+    /** 先从服务器读取，避免复制到上次打开时的旧验证码。 */
+    private fun copyLatestCode() {
+        viewModelScope.launch {
+            action { api ->
+                val code = buildHome(api.mails(limit = 40).items, 0, Instant.now()).codes.firstOrNull()?.code
+                if (code != null) copy(code, "已复制 $code", secret = true) else show("最近一小时没有收到验证码")
+            }?.let(::show)
+        }
     }
 
     private fun loadHome() {

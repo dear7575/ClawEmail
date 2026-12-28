@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="768"
+    android:viewportHeight="768">
+    <group
+        android:translateX="128"
+        android:translateY="128">
+        <path android:pathData="M150 384V138L362 384V236" android:strokeColor="#FFFFFF" android:strokeWidth="54" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M324 146a38 38 0 1 0 76 0a38 38 0 1 0 -76 0Z" android:fillColor="#FFFFFF" />
+    </group>
+</vector>

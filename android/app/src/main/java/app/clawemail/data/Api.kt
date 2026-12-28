@@ -340,8 +340,19 @@ class Api(private val session: Session) {
 
     suspend fun saveSource(value: NoticeSource): NoticeSource = call(
         "PATCH", "/api/notice-sources/${segment(value.id)}",
-        body = JSONObject().put("name", value.name).put("level", value.level.value).put("forwardTelegram", value.telegram).put("nightMute", value.nightMute),
+        body = JSONObject().put("name", value.name).put("level", value.level.value).put("forwardTelegram", value.telegram).put("nightMute", value.nightMute)
+            .apply { if (value.chatId != null) put("chatId", value.chatId) },
     ) { it.toNoticeSource() }
+
+    /** 打开脚本的菜单首页。 */
+    suspend fun openMenu(id: String): MenuReply = call("POST", "/api/notice-sources/${segment(id)}/menu", body = JSONObject()) { it.toMenuReply() }
+
+    /** 按下页面上的按钮。 */
+    suspend fun pressMenu(id: String, messageId: Long, data: String): MenuReply =
+        call("POST", "/api/notice-sources/${segment(id)}/menu", body = JSONObject().put("messageId", messageId).put("data", data)) { it.toMenuReply() }
+
+    /** 页面的最新内容，服务器已经不记得时为空。 */
+    suspend fun menuPage(id: String, messageId: Long): MenuPage? = call("GET", "/api/notice-sources/${segment(id)}/menu/$messageId") { it.toMenuReply().page }
 
     suspend fun renewToken(id: String): NoticeSource = call("POST", "/api/notice-sources/${segment(id)}/token") { it.toNoticeSource() }
 

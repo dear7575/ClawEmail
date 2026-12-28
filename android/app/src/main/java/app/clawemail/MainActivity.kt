@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
     private var theme by mutableStateOf("system")
     private var system by mutableStateOf(SystemState())
+    private var shortcut by mutableStateOf<Shortcut?>(null)
     private var leftAt = 0L
     private var prompting = false
 
@@ -63,6 +64,14 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(style, style)
             }
             LaunchedEffect(model.session != null) { if (model.session != null) requestNotifications() }
+            LaunchedEffect(model.session != null, model.icon) { if (model.session != null) Shortcut.publish(this@MainActivity, model.icon) else Shortcut.clear(this@MainActivity) }
+            // 开了指纹解锁时，解锁后再执行。
+            LaunchedEffect(shortcut, model.locked) {
+                shortcut?.takeIf { !model.locked }?.let {
+                    model.run(it)
+                    shortcut = null
+                }
+            }
             ClawTheme(dark) {
                 AppScreen(
                     model = model,
@@ -120,6 +129,8 @@ class MainActivity : ComponentActivity() {
         if (id > 0) model.open(id)
         val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
         if (notice > 0) model.hub.open(notice)
+        // 从最近任务回来时系统会带上原来的内容，不重复执行。
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Shortcut.of(intent)?.let { shortcut = it }
     }
 
     private fun refreshSystem() {
@@ -159,7 +170,7 @@ class MainActivity : ComponentActivity() {
 
     // ---------- 指纹解锁 ----------
 
-    private fun unlock() = authenticate("解锁北港不夏") { model.locked = false }
+    private fun unlock() = authenticate("解锁 Norhaven") { model.locked = false }
 
     /** 开关都要先验证，防止别人拿到手机后直接关掉。 */
     private fun setFingerprint(on: Boolean, done: () -> Unit) = authenticate(if (on) "开启指纹解锁" else "关闭指纹解锁") {

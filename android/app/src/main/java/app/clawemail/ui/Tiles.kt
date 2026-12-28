@@ -123,9 +123,9 @@ fun NoticeTile(notice: Notice) {
 }
 
 @Composable
-fun SourceTile(source: NoticeSource) {
+fun SourceTile(source: NoticeSource, size: Dp = 38.dp, dot: Color? = null) {
     val (icon, hue) = noticeIcon(source.kind, source.name)
-    IconTile(icon, hue)
+    IconTile(icon, hue, size, dot)
 }
 
 /** 服务的状态颜色；还没读到时为空。 */

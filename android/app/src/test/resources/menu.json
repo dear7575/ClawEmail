@@ -1,0 +1,1354 @@
+{
+ "alert": {
+  "title": "🔴 SSH 登录成功 · desktop-07",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "🔴 密钥指纹未登记，请核对"
+   },
+   {
+    "type": "heading",
+    "text": "🖥 服务器信息"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "主机名称",
+      "server-a"
+     ],
+     [
+      "操作系统",
+      "Debian 13"
+     ],
+     [
+      "内网地址",
+      "100.64.0.1"
+     ],
+     [
+      "运行时间",
+      "42 天"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "👤 登录信息"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "登录账号",
+      "root"
+     ],
+     [
+      "登录权限",
+      "超级管理员"
+     ],
+     [
+      "登录时间",
+      "12-28 19:42:10"
+     ],
+     [
+      "认证方式",
+      "密钥"
+     ],
+     [
+      "短指纹",
+      "SHA256:AbCdEfGh1234…"
+     ],
+     [
+      "密钥状态",
+      "⚠️ 未登记"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "🛡 安全信息"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "在线终端",
+      "1 个"
+     ],
+     [
+      "来源设备",
+      "待核对"
+     ],
+     [
+      "设备与密钥",
+      "未确认"
+     ]
+    ]
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "✅ 登记设备与密钥",
+     "data": "add:t3",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "忽略",
+     "data": "ignore:t3",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "🖥 已登记设备",
+     "data": "devices",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "start": {
+  "title": "🛡 SSH 安全中心",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "🟡 有 1 项等待确认"
+   },
+   {
+    "type": "heading",
+    "text": "🗂 登记概览"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "2 台"
+     ],
+     [
+      "密钥配对",
+      "2 组"
+     ],
+     [
+      "待登记",
+      "1 项"
+     ]
+    ]
+   },
+   {
+    "type": "note",
+    "text": "密钥登录后 10 分钟内可登记。登记只影响提醒标识，不改变 SSH 权限。"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "🛡 安全状态",
+     "data": "security",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🖥 在线终端",
+     "data": "online",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "📱 已登记设备",
+     "data": "devices",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🔑 密钥指纹",
+     "data": "keys",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "⏳ 待登记",
+     "data": "pending",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "➖ 取消登记",
+     "data": "remove",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "🕘 登录历史",
+     "data": "history",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🔄 刷新概览",
+     "data": "refresh_start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "💾 磁盘状态",
+     "data": "disk",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🗄 异地备份",
+     "data": "backup",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "security": {
+  "title": "🛡 安全状态",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "🔴 有服务停止或运行失败"
+   },
+   {
+    "type": "heading",
+    "text": "⚙️ 核心服务"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "SSH",
+      "🟢 运行中"
+     ],
+     [
+      "Tailscale",
+      "🟢 运行中"
+     ],
+     [
+      "Fail2ban",
+      "🔴 运行失败"
+     ],
+     [
+      "登录通知",
+      "🟢 运行中"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "🔐 SSH 防护"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "当前封禁",
+      "2 个"
+     ],
+     [
+      "24h 失败",
+      "37 条"
+     ]
+    ]
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "🕘 登录历史",
+     "data": "history",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🖥 在线终端",
+     "data": "online",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "🔄 刷新状态",
+     "data": "refresh_security",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "devices": {
+  "title": "📱 已登记设备",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "已登记配对 2 项"
+   },
+   {
+    "type": "heading",
+    "text": "📱 配对 01"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "desktop-01"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.8"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "heading",
+    "text": "📱 配对 02"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "laptop-02"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.9"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_devices",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "remove": {
+  "title": "➖ 取消登记",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "可取消的配对 2 项"
+   },
+   {
+    "type": "heading",
+    "text": "📱 配对 01"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "desktop-01"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.8"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "heading",
+    "text": "📱 配对 02"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "laptop-02"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.9"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "取消登记 01",
+     "data": "del:t1",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "取消登记 02",
+     "data": "del:t2",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_remove",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "keys": {
+  "title": "🔑 密钥指纹",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "已知密钥 1 项"
+   },
+   {
+    "type": "heading",
+    "text": "🔑 密钥 01"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "备注",
+      "办公电脑"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "note",
+    "text": "绿色登录标识还需匹配设备和账号。"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_keys",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "pending": {
+  "title": "⏳ 待登记",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "待登记 1 项"
+   },
+   {
+    "type": "heading",
+    "text": "📱 配对 01"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "desktop-07"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.17"
+     ],
+     [
+      "有效至",
+      "19:52:10"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "登记 01",
+     "data": "add:t3",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "忽略 01",
+     "data": "ignore:t3",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_pending",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "online": {
+  "title": "🖥 在线终端",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "有终端的会话 1 项"
+   },
+   {
+    "type": "heading",
+    "text": "🖥 终端 01"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "终端",
+      "pts/0"
+     ],
+     [
+      "登录时间",
+      "12-28 19:42:10"
+     ],
+     [
+      "来源",
+      "100.64.0.8"
+     ]
+    ]
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_online",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "history": {
+  "title": "🕘 登录历史",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "最近成功认证 2 项"
+   },
+   {
+    "type": "heading",
+    "text": "🕘 登录 01"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "时间",
+      "12-28 19:42:10"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "认证方式",
+      "密钥"
+     ],
+     [
+      "来源",
+      "100.64.0.8"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "🕘 登录 02"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "时间",
+      "12-28 08:15:33"
+     ],
+     [
+      "账号",
+      "deploy"
+     ],
+     [
+      "认证方式",
+      "密码"
+     ],
+     [
+      "来源",
+      "100.64.0.9"
+     ]
+    ]
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_history",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "disk": {
+  "title": "💾 磁盘状态",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "两台服务器根分区"
+   },
+   {
+    "type": "heading",
+    "text": "🖥 服务器 A"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "内网地址",
+      "100.64.0.1"
+     ],
+     [
+      "总容量",
+      "60 GB"
+     ],
+     [
+      "已用空间",
+      "35 GB"
+     ],
+     [
+      "剩余空间",
+      "25 GB"
+     ],
+     [
+      "使用率",
+      "58%"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "🖥 服务器 B"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "内网地址",
+      "100.64.0.2"
+     ],
+     [
+      "总容量",
+      "40 GB"
+     ],
+     [
+      "已用空间",
+      "36 GB"
+     ],
+     [
+      "剩余空间",
+      "4 GB"
+     ],
+     [
+      "使用率",
+      "90%"
+     ]
+    ]
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_disk",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "backup": {
+  "title": "🗄 异地备份",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "每天凌晨自动互备"
+   },
+   {
+    "type": "heading",
+    "text": "🗄 备份概览"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "备份方式",
+      "两台异地互备"
+     ],
+     [
+      "执行计划",
+      "每天凌晨 4:10 / 4:20"
+     ],
+     [
+      "保留份数",
+      "每方向 3 份"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "📦 服务器 A → B"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "来源服务器",
+      "服务器 A"
+     ],
+     [
+      "目标服务器",
+      "服务器 B"
+     ],
+     [
+      "最新备份",
+      "12-28 04:25"
+     ],
+     [
+      "现有份数",
+      "3 份"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "📦 服务器 B → A"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "来源服务器",
+      "服务器 B"
+     ],
+     [
+      "目标服务器",
+      "服务器 A"
+     ],
+     [
+      "最新备份",
+      "12-28 04:15"
+     ],
+     [
+      "现有份数",
+      "3 份"
+     ]
+    ]
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "▶️ 立即备份 服务器 A",
+     "data": "run_backup_a",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "▶️ 立即备份 服务器 B",
+     "data": "run_backup_b",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_backup",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "started": {
+  "title": "🗄 异地备份",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "🟡 已触发备份，约 2 分钟内开始，完成后推送结果。"
+   },
+   {
+    "type": "heading",
+    "text": "🗄 备份概览"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "备份方式",
+      "两台异地互备"
+     ],
+     [
+      "执行计划",
+      "每天凌晨 4:10 / 4:20"
+     ],
+     [
+      "保留份数",
+      "每方向 3 份"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "📦 服务器 A → B"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "来源服务器",
+      "服务器 A"
+     ],
+     [
+      "目标服务器",
+      "服务器 B"
+     ],
+     [
+      "最新备份",
+      "12-28 04:25"
+     ],
+     [
+      "现有份数",
+      "3 份"
+     ]
+    ]
+   },
+   {
+    "type": "heading",
+    "text": "📦 服务器 B → A"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "来源服务器",
+      "服务器 B"
+     ],
+     [
+      "目标服务器",
+      "服务器 A"
+     ],
+     [
+      "最新备份",
+      "12-28 04:15"
+     ],
+     [
+      "现有份数",
+      "3 份"
+     ]
+    ]
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "▶️ 立即备份 服务器 A",
+     "data": "run_backup_a",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "▶️ 立即备份 服务器 B",
+     "data": "run_backup_b",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ],
+   [
+    {
+     "text": "🔄 刷新",
+     "data": "refresh_backup",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "confirm": {
+  "title": "🔐 确认登记",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "请核对设备和完整指纹"
+   },
+   {
+    "type": "heading",
+    "text": "📱 设备"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "desktop-07"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.17"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "note",
+    "text": "仅改变提醒标识，不修改 SSH 权限。"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "确认登记",
+     "data": "yes:t4",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "取消",
+     "data": "cancel:t4",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "done": {
+  "title": "🗂 登记管理",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "登记成功"
+   },
+   {
+    "type": "heading",
+    "text": "📱 设备"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "desktop-07"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.17"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "⏳ 待登记",
+     "data": "pending",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "expired": {
+  "title": "🗂 登记管理",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "操作已失效"
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "⏳ 待登记",
+     "data": "pending",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "removing": {
+  "title": "🔐 确认取消登记",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "请核对设备和完整指纹"
+   },
+   {
+    "type": "heading",
+    "text": "📱 设备"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "desktop-01"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.8"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "note",
+    "text": "仅改变提醒标识，不修改 SSH 权限。"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "确认取消登记",
+     "data": "drop:t6",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "取消",
+     "data": "cancel:t6",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ },
+ "removed": {
+  "title": "🗂 登记管理",
+  "blocks": [
+   {
+    "type": "text",
+    "text": "已取消登记"
+   },
+   {
+    "type": "heading",
+    "text": "📱 设备"
+   },
+   {
+    "type": "table",
+    "rows": [
+     [
+      "设备",
+      "desktop-01"
+     ],
+     [
+      "账号",
+      "root"
+     ],
+     [
+      "来源 IP",
+      "100.64.0.8"
+     ]
+    ]
+   },
+   {
+    "type": "code",
+    "text": "SHA256:AbCdEfGh1234IjKlMnOp5678QrStUvWx90YzAbCdEfG"
+   },
+   {
+    "type": "note",
+    "text": "更新于 12-28 19:42:10"
+   }
+  ],
+  "buttons": [
+   [
+    {
+     "text": "⏳ 待登记",
+     "data": "pending",
+     "url": null,
+     "copy": null,
+     "danger": false
+    },
+    {
+     "text": "🏠 主菜单",
+     "data": "start",
+     "url": null,
+     "copy": null,
+     "danger": false
+    }
+   ]
+  ]
+ }
+}

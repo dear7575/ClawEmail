@@ -247,7 +247,7 @@ class WebPushService:
         if not device:
             raise ValueError("这台设备尚未开启通知")
         delivered = self.send(device, {
-            "title": "北港不夏通知正常",
+            "title": "Norhaven 通知正常",
             "body": "以后收到新邮件，会像这样提醒你。",
             "mailId": None,
             "code": None,

@@ -31,7 +31,7 @@ const val EXTRA_NOTICE = "notice"
 
 /** 复制到剪贴板；[secret] 为真时系统预览里不显示内容。 */
 fun copyText(context: Context, text: String, secret: Boolean = false) {
-    val clip = ClipData.newPlainText("北港不夏", text)
+    val clip = ClipData.newPlainText("Norhaven", text)
     if (secret) {
         clip.description.extras = PersistableBundle().apply {
             // 常量自安卓 13 提供，旧系统会忽略。
@@ -236,7 +236,7 @@ object Notifier {
     /** 显示一条示例验证码，用来查看通知和岛的效果。 */
     fun showSample(context: Context) = showMails(context, listOf(
         Mail(
-            id = SAMPLE_MAIL, connectionId = null, mailbox = "", sender = "北港不夏", senderAddress = "", recipient = "你的邮箱",
+            id = SAMPLE_MAIL, connectionId = null, mailbox = "", sender = "Norhaven", senderAddress = "", recipient = "你的邮箱",
             subject = "这是一条示例验证码", preview = "", unread = true, at = Instant.now(), code = "640271",
         )
     ))

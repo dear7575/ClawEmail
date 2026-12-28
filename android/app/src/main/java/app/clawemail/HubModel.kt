@@ -206,6 +206,12 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     val filters: List<NoticeFilter>
         get() = listOf(ALL, UNREAD, ALERT) + sources.orEmpty().filter { it.lastAt != null }.sortedByDescending { it.lastAt }.take(MAX_CHIPS).map { NoticeFilter(it.name, sourceId = it.id) }
 
+    /** 处理过通知里的按钮后，重新读取通知上的按钮。 */
+    fun refreshNotices() {
+        loadRecent()
+        if (notices.loaded) loadNotices(reset = false)
+    }
+
     private fun loadRecent() {
         val api = model.api() ?: return
         recentJob?.cancel()
@@ -338,6 +344,9 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
             }
         }
     }
+
+    /** 带菜单的脚本，与服务放在一起。 */
+    val menus get() = sources.orEmpty().filter { it.menu }
 
     fun source(id: String?) = sources?.firstOrNull { it.id == id }
 

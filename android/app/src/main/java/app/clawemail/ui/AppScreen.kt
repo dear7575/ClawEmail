@@ -153,7 +153,7 @@ private fun LockScreen(onUnlock: () -> Unit) = Column(
     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
 ) {
     BrandMark(72.dp)
-    Label("北港不夏已锁定", Type.title)
+    Label("Norhaven 已锁定", Type.title)
     AppButton("解锁", Modifier.widthIn(min = 160.dp), ButtonKind.SOLID, onClick = onUnlock)
 }
 
@@ -196,19 +196,26 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
         model.tab = tab
     }
 
+    LaunchedEffect(model.closeSearch) {
+        if (model.closeSearch && searching) stopSearch()
+        model.closeSearch = false
+    }
+
     BackHandler(model.tab != Tab.HOME) { show(Tab.HOME) }
     BackHandler(searching) { stopSearch() }
 
     val reading = model.detail != null
     val setting = model.settings != null
     val node = hub.openNode
+    val script = model.menu.source
     val detailPush = rememberPush(reading)
     val nodePush = rememberPush(node != null)
+    val menuPush = rememberPush(script != null)
     val settingsPush = rememberPush(setting)
     val glass = rememberHazeState()
 
     CompositionLocalProvider(LocalGlass provides glass) {
-        Box(Modifier.fillMaxSize().beneath(detailPush, settingsPush, nodePush).then(if (reading || setting || node != null) Modifier.clearAndSetSemantics {} else Modifier)) {
+        Box(Modifier.fillMaxSize().beneath(detailPush, settingsPush, nodePush, menuPush).then(if (reading || setting || node != null || script != null) Modifier.clearAndSetSemantics {} else Modifier)) {
             // 顶栏浮在内容上面，内容从顶栏高度以下开始。
             val density = LocalDensity.current
             val status = WindowInsets.statusBars.getTop(density)
@@ -267,6 +274,14 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     if (node != null) lastNode = node
     PushLayer(node != null, nodePush, { hub.openNode = null }, Modifier.beneath(detailPush, settingsPush).then(if (reading || setting) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting) {
         lastNode?.let { NodePage(model, it) { hub.openNode = null } }
+    }
+
+    // 脚本的菜单：返回时先逐级退回，退到首页后再关闭。
+    var lastScript by remember { mutableStateOf(script) }
+    if (script != null) lastScript = script
+    PushLayer(script != null, menuPush, model.menu::back, Modifier.beneath(detailPush, settingsPush).then(if (reading || setting) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting) {
+        BackHandler(model.menu.pages.size > 1 && !reading && !setting) { model.menu.back() }
+        lastScript?.let { MenuScreen(model, it) }
     }
 
     PushLayer(setting, settingsPush, { model.settings = null }, Modifier.beneath(detailPush).then(if (reading) Modifier.clearAndSetSemantics {} else Modifier)) { settings() }

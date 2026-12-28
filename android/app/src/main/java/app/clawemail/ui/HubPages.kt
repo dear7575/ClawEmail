@@ -190,6 +190,7 @@ private fun SourcePage(model: AppModel, source: NoticeSource, onBack: () -> Unit
     var webhook by rememberSaveable { mutableStateOf(false) }
     var asking by remember { mutableStateOf<String?>(null) }
     var naming by rememberSaveable { mutableStateOf(false) }
+    var chatting by rememberSaveable { mutableStateOf(false) }
     PageFrame(source.name, onBack) {
         block(14.dp) {
             Group("提醒方式", source.level.note + "。", androidx.compose.foundation.layout.PaddingValues(10.dp)) {
@@ -220,6 +221,17 @@ private fun SourcePage(model: AppModel, source: NoticeSource, onBack: () -> Unit
                 }
             }
         }
+        if (source.fromScript) block {
+            Group(
+                "菜单",
+                if (source.menu) "菜单在“服务”页里打开，内容和按钮由脚本决定。"
+                else "脚本如果带有 TG 机器人菜单，改好接口地址和 Token 并重启后，菜单会出现在“服务”页。",
+            ) {
+                SettingRow("连接状态", Glyph.Link, value = if (source.online) "已连上" else if (source.menu) "没有连上" else "没有菜单", dot = if (source.menu) source.menuDot() else null)
+                Divider()
+                SettingRow("Chat ID", Glyph.Send, note = "与脚本里填写的一致，收到通知后会自动填好", value = source.chatId ?: "未填写", go = Go.NEXT) { chatting = true }
+            }
+        }
         block {
             Group {
                 SettingRow("发送测试通知", Glyph.Bell) { work.launch { hub.testSource(source)?.let(model::show) } }
@@ -233,6 +245,11 @@ private fun SourcePage(model: AppModel, source: NoticeSource, onBack: () -> Unit
                 }
             }
         }
+    }
+    if (chatting) FormSheet("Chat ID", { chatting = false }) { busy ->
+        var chat by rememberSaveable { mutableStateOf(source.chatId.orEmpty()) }
+        FieldGroup("Chat ID") { Field(chat, { text -> chat = text.filter { it.isDigit() || it == '-' }.take(19) }, "脚本里填写的数字", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) }
+        SubmitButton("保存", enabled = Regex("-?\\d{1,18}").matches(chat), busy = busy, onDone = { chatting = false }) { hub.saveSource(source.copy(chatId = chat)) }
     }
     if (naming) NameSheet("修改名称", source.name, "保存", { naming = false }) { name -> hub.saveSource(source.copy(name = name.trim())) }
     when (asking) {
@@ -367,18 +384,20 @@ private fun DockRow(tab: Tab, action: DockAction?, handle: (@Composable () -> Un
 
 // ---------- 图标 ----------
 
-/** 五款图标，每款有深浅两种；桌面、通知栏和 App 内一起换。 */
+/** 每款图标有深浅两种；桌面、通知栏和 App 内一起换。 */
 @Composable
 fun IconPage(current: AppIcon, onPick: (AppIcon) -> Unit, onBack: () -> Unit) = PageFrame("图标", onBack) {
-    block(14.dp) {
-        Group(note = "桌面、通知栏和 App 里的标志会一起更换。桌面可能要几秒才更新，有的手机会把图标移到末尾。") {
-            Logo.entries.forEachIndexed { index, logo ->
-                if (index > 0) Divider(14.dp)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Label(logo.label, Type.row, Modifier.weight(1f))
-                    listOf(false, true).forEach { light ->
-                        val icon = AppIcon(logo, light)
-                        Pick(if (light) "浅色" else "深色", icon == current, Modifier.width(86.dp), { if (icon != current) onPick(icon) }, icon.label) { BrandMark(58.dp, Modifier.padding(2.dp), icon) }
+    listOf(false, true).forEach { chinese ->
+        block(14.dp) {
+            Group(if (chinese) "北港不夏" else "Norhaven", if (chinese) "桌面、通知栏和 App 里的标志会一起更换。桌面可能要几秒才更新，有的手机会把图标移到末尾。" else null) {
+                Logo.entries.filter { it.chinese == chinese }.forEachIndexed { index, logo ->
+                    if (index > 0) Divider(14.dp)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Label(logo.label, Type.row, Modifier.weight(1f))
+                        listOf(false, true).forEach { light ->
+                            val icon = AppIcon(logo, light)
+                            Pick(if (light) "浅色" else "深色", icon == current, Modifier.width(86.dp), { if (icon != current) onPick(icon) }, icon.label) { BrandMark(58.dp, Modifier.padding(2.dp), icon) }
+                        }
                     }
                 }
             }

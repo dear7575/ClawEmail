@@ -43,6 +43,11 @@
     font-size: 16px;
 }
 
+/* 默认的停用底色在浅色主题下和页面背景几乎一样。 */
+.login-form button.primary:disabled {
+    background: var(--line);
+}
+
 .login-form input {
     background: var(--card);
     padding: 0 20px;

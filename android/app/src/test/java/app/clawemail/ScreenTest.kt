@@ -305,7 +305,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         }
 
         enter("通知", SettingsPage.NOTIFY)
-        waitFor("系统没有允许北港不夏发通知")
+        waitFor("系统没有允许 Norhaven 发通知")
         shot("settings-notify-blocked")
         rule.runOnIdle { system = SystemState() }
         rule.waitForIdle()
@@ -341,7 +341,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("邮件编号 2085")
         shot("settings-log")
         leave()
-        enter("关于北港不夏", SettingsPage.ABOUT)
+        enter("关于 Norhaven", SettingsPage.ABOUT)
         shot("settings-about")
         leave()
         reveal("退出登录")
@@ -423,7 +423,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         tap("添加账号")
         type("账号名", "New＠163.com")
         tap("发送验证码")
-        waitFor("邮箱收到的验证码")
+        waitFor("重新发送验证码")
         assertEquals("new@163.com", fake.bodies["POST /api/connections/send-code"]!!.getString("email"))
         type("验证码", "12 34a56")
         shot("bind")

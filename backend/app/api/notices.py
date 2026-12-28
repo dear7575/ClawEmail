@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -11,6 +12,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
+from app.services.bot_menu import FIRST_MESSAGE_ID, BotMenuError, bot_menus
+from app.services.bot_page import read_page
 from app.services.notices import NoticeRateError, notice_service, plain_text, rich_text, split_message
 from app.services.sse import sse_hub
 
@@ -19,6 +22,12 @@ router = APIRouter(tags=["notices"])
 logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 64 * 1024
 # 这些地址由脚本和其他软件调用，只认来源自己的 Token，不需要也不接受后台密码。
+# 菜单机器人启动时常调用这些方法，Norhaven 用不到，直接返回成功。
+IGNORED_METHODS = {
+    "setmycommands", "deletemycommands", "setchatmenubutton", "deletewebhook", "sendchataction", "deletemessage", "logout", "close",
+}
+SEND_METHODS = {"sendmessage", "sendrichmessage"}
+EDIT_METHODS = {"editmessagetext", "editmessagereplymarkup"}
 INBOUND_PATH = re.compile(r"^/api/(?:tg/bot|notify/)[^/]+(?=/|$)")
 
 
@@ -56,6 +65,15 @@ class SourceUpdate(BaseModel):
     level: Literal["ring", "silent", "list"] | None = None
     forwardTelegram: bool | None = None
     nightMute: bool | None = None
+    chatId: str | None = Field(default=None, pattern=r"^-?\d{1,18}$")
+
+
+class MenuBody(BaseModel):
+    """打开菜单，或按下页面上的一个按钮。"""
+
+    command: str = Field(default="/start", min_length=1, max_length=64)
+    messageId: int | None = None
+    data: str | None = Field(default=None, max_length=256)
 
 
 class ReadBody(BaseModel):
@@ -80,6 +98,7 @@ def _notice(row: dict[str, Any]) -> dict[str, Any]:
         "remind": (row.get("source_level") or "list") != "list",
         "silent": bool(row["silent"]) or row.get("source_level") == "silent",
         "nightMute": bool(row.get("night_mute")),
+        "page": {**json.loads(row["page"]), "messageId": row["id"]} if row.get("page") else None,
     }
 
 
@@ -88,6 +107,7 @@ def _source(row: dict[str, Any]) -> dict[str, Any]:
         "id": row["id"], "kind": row["kind"], "name": row["name"], "level": row["level"],
         "forwardTelegram": bool(row["forward_telegram"]), "nightMute": bool(row["night_mute"]),
         "token": row["token"] or None, "lastAt": row["last_at"],
+        "chatId": row["chat_id"] or None, "menu": bool(row["menu"]), "online": bot_menus.online(row["id"]),
     }
 
 
@@ -159,6 +179,7 @@ def update_source(source_id: str, body: SourceUpdate) -> dict[str, Any]:
         "level": body.level,
         "forward_telegram": body.forwardTelegram,
         "night_mute": body.nightMute,
+        "chat_id": body.chatId,
         # 服务的名称在服务管理里改。
         "name": body.name.strip() if body.name and source["kind"] == "script" else None,
     }
@@ -198,8 +219,42 @@ def delete_source(source_id: str) -> dict[str, bool]:
     if _find_source(source_id)["kind"] != "script":
         raise HTTPException(status_code=400, detail="请在服务管理里移除这个服务")
     notice_service.repository.delete_source(source_id)
+    bot_menus.forget(source_id)
     logger.info("已删除通知来源：id=%s", source_id)
     return {"success": True}
+
+
+# ---------- 脚本的菜单 ----------
+
+
+@router.post("/api/notice-sources/{source_id}/menu")
+async def use_menu(source_id: str, body: MenuBody) -> dict[str, Any]:
+    """把指令或按钮操作交给脚本，等它返回页面。"""
+
+    source = await run_in_threadpool(_find_source, source_id)
+    if source["kind"] != "script":
+        raise HTTPException(status_code=400, detail="这个来源没有菜单")
+    if not source["chat_id"]:
+        raise HTTPException(status_code=400, detail="还不知道 Chat ID，请在“设置 → 通知来源”里填写")
+    chat_id = int(source["chat_id"])
+    try:
+        if body.data is None or body.messageId is None:
+            return await bot_menus.command(source, chat_id, body.command)
+        page = None
+        if body.messageId < FIRST_MESSAGE_ID:
+            notice = await run_in_threadpool(notice_service.repository.notice, body.messageId, source_id)
+            page = json.loads(notice["page"]) if notice and notice["page"] else None
+        logger.info("菜单操作：source=%s message=%s action=%s", source_id, body.messageId, body.data.split(":")[0][:32])
+        return await bot_menus.press(source, chat_id, body.messageId, body.data, page)
+    except BotMenuError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/api/notice-sources/{source_id}/menu/{message_id}")
+async def read_menu(source_id: str, message_id: int) -> dict[str, Any]:
+    """读取页面的最新内容；脚本可能在回应之后又改写了它。"""
+
+    return {"page": bot_menus.page(source_id, message_id), "toast": None}
 
 
 # ---------- 接收 ----------
@@ -215,6 +270,13 @@ async def _read_body(request: Request) -> bytes | None:
             return None
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+async def _until_closed(request: Request) -> None:
+    """对方断开连接时返回。"""
+
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
 
 
 def _parse_fields(raw: bytes, content_type: str) -> dict[str, Any] | None:
@@ -247,6 +309,13 @@ def _flag(value: Any) -> bool | None:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _number(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _telegram_error(code: int, description: str, **extra: Any) -> JSONResponse:
     return JSONResponse(status_code=code, content={"ok": False, "error_code": code, "description": description, **extra})
 
@@ -259,33 +328,76 @@ async def receive_telegram(token: str, method: str, request: Request) -> JSONRes
     if not source:
         return _telegram_error(401, "Unauthorized")
     bot = {"id": int(token.split(":")[0]), "is_bot": True, "first_name": source["name"], "username": "notice_bot"}
-    if method.lower() == "getme":
+    name = method.lower()
+    if name == "getme":
         return JSONResponse({"ok": True, "result": bot})
-    if method.lower() not in {"sendmessage", "sendrichmessage"}:
-        return _telegram_error(404, "Not Found: only sendMessage and sendRichMessage are supported")
+    if name in IGNORED_METHODS:
+        return JSONResponse({"ok": True, "result": True})
+    if name == "getwebhookinfo":
+        return JSONResponse({"ok": True, "result": {"url": "", "has_custom_certificate": False, "pending_update_count": 0}})
+    if name not in SEND_METHODS | EDIT_METHODS | {"getupdates", "answercallbackquery"}:
+        return _telegram_error(404, "Not Found: method is not supported")
     raw = await _read_body(request)
     if raw is None:
         return _telegram_error(413, "Request Entity Too Large")
     fields = {**request.query_params, **(_parse_fields(raw, request.headers.get("content-type", "")) or {})}
-    if method.lower() == "sendrichmessage":
+    if name == "getupdates":
+        if not source["menu"]:
+            await run_in_threadpool(notice_service.repository.update_source, source["id"], {"menu": 1})
+        # 经过中间件后 is_disconnected 查不到断开，改为一直等断开的消息。
+        closed = asyncio.create_task(_until_closed(request))
+        try:
+            updates = await bot_menus.poll(
+                source["id"], _number(fields.get("offset")), _number(fields.get("limit"), 100), _number(fields.get("timeout")), closed.done
+            )
+        finally:
+            closed.cancel()
+        return JSONResponse({"ok": True, "result": updates})
+    if name == "answercallbackquery":
+        bot_menus.answered(source["id"], str(fields.get("callback_query_id") or ""), str(fields.get("text") or ""))
+        return JSONResponse({"ok": True, "result": True})
+
+    raw_chat = str(fields.get("chat_id") or "0")
+    chat_id = int(raw_chat) if re.fullmatch(r"-?\d{1,18}", raw_chat) else 0
+    if chat_id and not source["chat_id"]:
+        await run_in_threadpool(notice_service.repository.update_source, source["id"], {"chat_id": str(chat_id)})
+    rich = bool(fields.get("rich_message"))
+    if rich:
         text = rich_text(fields.get("rich_message"))
     else:
         text = plain_text(str(fields.get("text") or ""), fields.get("parse_mode"))
-    if not text.strip():
+    if not text.strip() and name != "editmessagereplymarkup":
         return _telegram_error(400, "Bad Request: message text is empty")
+    page = read_page(fields, rich)
+
+    def message(message_id: int) -> JSONResponse:
+        return JSONResponse({"ok": True, "result": {
+            "message_id": message_id, "from": bot, "chat": {"id": chat_id, "type": "private"}, "date": int(time.time()), "text": text,
+        }})
+
+    if name in EDIT_METHODS:
+        message_id = _number(fields.get("message_id"))
+        if message_id <= 0:
+            return _telegram_error(400, "Bad Request: message identifier is not specified")
+        if message_id < FIRST_MESSAGE_ID:
+            if not await run_in_threadpool(notice_service.repository.notice, message_id, source["id"]):
+                return _telegram_error(400, "Bad Request: message to edit not found")
+            await run_in_threadpool(notice_service.repository.set_buttons, message_id, page["buttons"])
+        bot_menus.edited(source["id"], message_id, page, name == "editmessagereplymarkup")
+        return message(message_id)
+
+    answer = bot_menus.sent(source["id"], page)
+    if answer:
+        return message(answer)
     title, body = split_message(text)
     try:
         notice = await run_in_threadpool(
-            notice_service.receive, source, title, body, None, bool(_flag(fields.get("disable_notification")))
+            notice_service.receive, source, title, body, None, bool(_flag(fields.get("disable_notification"))),
+            page if rich or page["buttons"] else None,
         )
     except NoticeRateError:
         return _telegram_error(429, "Too Many Requests: retry after 60", parameters={"retry_after": 60})
-    raw_chat = str(fields.get("chat_id") or "0")
-    chat_id = int(raw_chat) if re.fullmatch(r"-?\d{1,18}", raw_chat) else 0
-    return JSONResponse({"ok": True, "result": {
-        "message_id": notice["id"], "from": bot, "chat": {"id": chat_id, "type": "private"},
-        "date": int(time.time()), "text": text,
-    }})
+    return message(notice["id"])
 
 
 @router.post("/api/notify/{token}")

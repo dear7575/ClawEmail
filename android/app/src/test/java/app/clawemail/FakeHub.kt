@@ -19,6 +19,40 @@ class FakeHub(private val now: Instant) {
     val notices = CopyOnWriteArrayList<JSONObject>()
     val sources = CopyOnWriteArrayList<JSONObject>()
 
+    /** 模拟脚本返回的页面，由后端测试里的机器人生成。 */
+    private val menu = JSONObject(FakeHub::class.java.getResource("/menu.json")!!.readText())
+    val presses = CopyOnWriteArrayList<String>()
+    var menuError: String? = null
+    private var version = 1L
+
+    private fun page(name: String, id: Long) = JSONObject(menu.getJSONObject(name).toString()).put("messageId", id).put("version", ++version)
+
+    /** 第一个来源带上菜单，并有一条能处理的登录提醒。 */
+    fun addMenu() {
+        sources.first().put("menu", true).put("online", true).put("chatId", "10086")
+        val alert = menu.getJSONObject("alert")
+        val item = add("ssh", alert.getString("title"), "密钥指纹未登记，请核对", 1)
+        item.put("page", page("alert", item.getLong("id")))
+    }
+
+    private fun press(body: JSONObject): JSONObject {
+        menuError?.let { return error(it) }
+        if (body.isNull("data")) return JSONObject().put("page", page("start", 1_800_000_000)).put("toast", JSONObject.NULL)
+        val data = body.getString("data")
+        presses += data
+        val name = when (data.substringBefore(':')) {
+            "add" -> "confirm"
+            "yes", "ignore", "cancel" -> "done"
+            "del" -> "removing"
+            "drop" -> "removed"
+            "run_backup_a", "run_backup_b" -> "started"
+            else -> data.removePrefix("refresh_")
+        }
+        val id = body.getLong("messageId")
+        notices.firstOrNull { it.getLong("id") == id }?.let { it.put("page", it.getJSONObject("page").put("buttons", menu.getJSONObject(name).getJSONArray("buttons"))) }
+        return JSONObject().put("page", page(name, id)).put("toast", JSONObject.NULL)
+    }
+
     init {
         services += JSONObject("""{"id":"k1","kind":"komari","name":"Komari","baseUrl":"https://status.example.com","hasSecret":true}""")
         node("东京 02", "JP", "日常", 0, 0.0, 0.0, 0.0, null, online = false)
@@ -101,6 +135,8 @@ class FakeHub(private val now: Instant) {
                 source("new", "script", body.getString("name"), "ring", "3234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", 0)
                 sources.last().put("lastAt", JSONObject.NULL)
             }
+            path.endsWith("/menu") -> press(body)
+            "/menu/" in path -> JSONObject().put("page", JSONObject.NULL)
             method == "PATCH" -> sources.first { it.getString("id") == part[3] }.also { target -> body.keys().forEach { target.put(it, body.get(it)) } }
             path.endsWith("/token") -> sources.first { it.getString("id") == part[3] }.put("token", "9999999999:abcdefghijklmnopqrstuvwxyzABCDEFGHI")
             path.endsWith("/test") -> ok.also { add(part[3], "测试通知", "通知会这样显示。", 0) }

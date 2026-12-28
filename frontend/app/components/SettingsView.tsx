@@ -348,7 +348,7 @@ export function SettingsView({settings, preferences, listenerBusy, onRefreshList
                     <div className="setting-row">
                         <span>
                             <strong>邮件通知格式</strong>
-                            <small>HTML 会转义邮件字段，并在已配置 Webhook 地址时附带“打开北港不夏”按钮。</small>
+                            <small>HTML 会转义邮件字段，并在已配置 Webhook 地址时附带“打开 Norhaven”按钮。</small>
                         </span>
                         <Select
                             value={telegramMessageFormatInput}
