@@ -108,6 +108,7 @@ class ServiceKind(val label: String, val short: String, val note: String, val ic
 val SERVICES = linkedMapOf(
     "komari" to ServiceKind("Komari", "Komari", "服务器状态监控", Glyph.Server, Hue.GREEN),
     "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "反向代理和证书", Glyph.Globe, Hue.PURPLE),
+    "substore" to ServiceKind("Sub-Store", "Sub-Store", "订阅和节点管理", Glyph.Feed, Hue.TEAL),
 )
 
 /** 认不出的服务按普通应用显示，例如服务器比 App 新。 */

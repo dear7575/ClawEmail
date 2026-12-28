@@ -18,7 +18,7 @@ data class LoginReply(val service: HubService?, val ticket: String?, val recover
 data class ServiceAction(val id: Long, val action: String, val target: String, val error: String, val at: Instant?)
 
 /** 登录服务时填写的内容。 */
-data class LoginForm(val kind: String, val name: String, val url: String, val account: String = "", val password: String = "", val token: String = "")
+data class LoginForm(val kind: String, val name: String, val url: String, val account: String = "", val password: String = "", val token: String = "", val shareUrl: String? = null)
 
 fun JSONObject.toIssue() = Issue(getString("key"), getString("title"), text("note").orEmpty(), text("target").orEmpty(), optBoolean("bad"))
 

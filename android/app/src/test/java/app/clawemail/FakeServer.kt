@@ -191,10 +191,11 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         fun query(name: String) = request.url.queryParameter(name)
         val id = path.substringAfterLast('/').toLongOrNull()
         val route = "${request.method} $path"
-        val body = request.body?.utf8()?.takeIf { it.isNotEmpty() }?.let(::JSONObject)
+        val raw = request.body?.utf8().orEmpty()
+        val body = raw.takeIf { it.startsWith("{") }?.let(::JSONObject)
         if (body != null) bodies[route] = body
         failures[route]?.let { return json(it, if (it.has("detail")) 422 else 400) }
-        hub.answer(route, body ?: JSONObject(), ::query)?.let { return json(it, it.optInt("status", 200)) }
+        hub.answer(route, body ?: JSONObject(), raw, ::query)?.let { return json(it, it.optInt("status", 200)) }
         (manage(route, body ?: JSONObject(), ::query) ?: manageDuck(request.method, path, body ?: JSONObject()))?.let { return it }
         return when {
             path == "/api/events" -> MockResponse.Builder().addHeader("content-type", "text/event-stream").body(events).build()

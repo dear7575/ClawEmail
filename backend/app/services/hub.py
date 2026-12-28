@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from app.core.credentials import encryption_enabled
 from app.db.hub_repository import HubRepository, hub_repository, service_source_id
@@ -15,6 +15,7 @@ from app.services.komari import KomariClient
 from app.services.notices import NoticeRateError, NoticeService, notice_service
 from app.services.npm import NpmClient
 from app.services.outside import CodeRequired, Jobs, LoginRequired, Outside, ServiceError
+from app.services.substore import SubStoreClient
 
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,7 @@ STATUS_SECONDS = 60
 # 输入两步验证码的时限和次数。
 TICKET_SECONDS = 300
 TICKET_TRIES = 5
-CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient,)}
+CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient, SubStoreClient)}
 
 
 def normalize_url(value: str) -> str:
@@ -45,6 +46,15 @@ def normalize_url(value: str) -> str:
     if target.username or target.password:
         raise ValueError("地址里不要包含账号密码")
     return raw.rstrip("/")
+
+
+def linked_address(value: str) -> str:
+    """Sub-Store 的一键配置链接把后台地址写在 api 参数里，粘贴这种链接时取出来。"""
+
+    try:
+        return (parse_qs(urlsplit(value.strip()).query).get("api") or [value])[0]
+    except ValueError:
+        return value
 
 
 class HubService:
@@ -123,7 +133,9 @@ class HubService:
         if service["kind"] == "komari":
             return shown
         secret = json.loads(service["secret"] or "{}")
-        return {**shown, "account": secret.get("account") or "", "method": secret.get("method") or ""}
+        shown |= {"account": secret.get("account") or "", "method": secret.get("method") or ""}
+        # 分享链接用对外的域名，没有填写时就是服务自己的地址。
+        return {**shown, "shareUrl": secret.get("share") or service["base_url"]} if service["kind"] == "substore" else shown
 
     # ---------- 用账号接入的服务 ----------
 
@@ -141,7 +153,10 @@ class HubService:
         current = self.repository.service(service_id) if service_id else None
         if service_id and (not current or current["kind"] != kind):
             raise LookupError("这个服务已被删除")
-        client = self.kinds[kind](normalize_url(base_url))
+        form = {**form, "share": normalize_url(form["share"]) if form.get("share") else ""}
+        client = self.kinds[kind](normalize_url(linked_address(base_url)))
+        if current:
+            client.previous = {**json.loads(current["secret"] or "{}"), "base_url": current["base_url"]}
         target = {"id": service_id, "kind": kind, "name": name.strip(), "client": client}
         try:
             client.sign_in({key: value.strip() if key != "password" else value for key, value in form.items()})

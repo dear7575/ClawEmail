@@ -26,9 +26,11 @@ class PanelModel(private val model: AppModel) {
         private set
 
     val npm = NpmModel(model, this)
+    val store = SubStoreModel(model, this)
 
     fun open(target: HubService, issue: String = "") {
         npm.clear()
+        store.clear()
         service = target
         pages = if (issue.isEmpty()) emptyList() else listOf(Spot(issue.substringBefore('/'), issue.substringAfter('/', "").ifEmpty { null }))
     }
@@ -40,6 +42,11 @@ class PanelModel(private val model: AppModel) {
     /** 用新页面换掉当前页面，例如新建完成后直接看结果。 */
     fun swap(page: String, id: String? = null) {
         pages = pages.dropLast(1) + Spot(page, id)
+    }
+
+    /** 改名后，让下面打开着的页面跟着换。 */
+    fun renamed(page: String, old: String, new: String) {
+        pages = pages.map { if (it.page == page && it.id == old) Spot(page, new) else it }
     }
 
     fun back() {
@@ -69,8 +76,14 @@ class PanelModel(private val model: AppModel) {
         return api.outside(service?.id ?: throw ApiException(0, "这个服务已关闭"), "GET", path, query = query)
     }
 
+    /** 用提交的内容查询，不修改任何东西；读取失败时抛出异常。 */
+    suspend fun ask(path: String, body: JSONObject): Any? {
+        val api = model.api() ?: throw ApiException(0, "请先登录")
+        return api.outside(service?.id ?: throw ApiException(0, "这个服务已关闭"), "POST", path, body)
+    }
+
     /** 修改内容，成功后提示 [done] 并重新读取；返回失败原因。 */
-    suspend fun send(method: String, path: String, body: JSONObject? = null, done: String? = null, use: (Any?) -> Unit = {}): String? {
+    suspend fun send(method: String, path: String, body: Any? = null, done: String? = null, use: (Any?) -> Unit = {}): String? {
         val id = service?.id ?: return "这个服务已关闭"
         return model.action { api ->
             use(api.outside(id, method, path, body))
@@ -82,6 +95,6 @@ class PanelModel(private val model: AppModel) {
 
     companion object {
         /** 有自己页面的服务。 */
-        val KINDS = setOf("npm")
+        val KINDS = setOf("npm", "substore")
     }
 }

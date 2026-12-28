@@ -53,6 +53,8 @@ data class HubService(
     val account: String = "",
     /** 登录方式，例如 account 或 token。 */
     val method: String = "",
+    /** Sub-Store 分享链接用的地址。 */
+    val shareUrl: String = "",
 ) {
     val isKomari get() = kind == "komari"
     val needsLogin get() = state == "login"
@@ -116,6 +118,7 @@ fun JSONObject.toHubService(): HubService {
         issues = objects("issues").map { it.toIssue() },
         account = text("account").orEmpty(),
         method = text("method").orEmpty(),
+        shareUrl = text("shareUrl").orEmpty(),
     )
 }
 

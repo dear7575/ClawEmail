@@ -1,6 +1,14 @@
 package app.clawemail
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performScrollToNode
 import android.app.Application
 import android.content.ClipboardManager
 import android.os.Looper
@@ -104,6 +112,52 @@ abstract class ScreenCase(private val theme: String) {
         rule.onAllNodesWithText(button).onLast().performScrollToIfNeeded().performClick()
         waitFor(message)
         rule.waitForIdle()
+    }
+
+    // ---------- 服务的页面 ----------
+
+    /** 打开服务，等主页出现 [home]，再依次进入 [spots] 这些页面。 */
+    protected fun openPanel(kind: String, home: String, vararg spots: Spot) {
+        start()
+        waitFor("个新验证码")
+        waitUntil { model.hub.services?.any { it.kind == kind && it.nodes != null } == true }
+        rule.runOnIdle { model.panel.open(model.hub.services!!.first { it.kind == kind }) }
+        waitFor(home)
+        spots.forEach { spot ->
+            rule.runOnIdle { model.panel.go(spot.page, spot.id) }
+            rule.waitForIdle()
+        }
+    }
+
+    /** 列表里没有滚到的行还没有生成，先滚过去。 */
+    protected fun find(text: String) {
+        rule.waitForIdle()
+        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true)) }
+        rule.waitForIdle()
+    }
+
+    protected fun press(text: String) {
+        find(text)
+        waitFor(text)
+        rule.onAllNodesWithText(text).onLast().performClick()
+        rule.waitForIdle()
+    }
+
+    /** 先滚到按钮，再提交并等结果。 */
+    protected fun confirm(button: String, message: String) {
+        rule.waitForIdle()
+        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(button)) }
+        submit(button, message)
+    }
+
+    protected fun gone(text: String) = waitUntil { rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+    protected fun back() = rule.onAllNodesWithContentDescription("返回").onLast().performClick()
+
+    /** 用辅助功能的“前移”“后移”换位置，负数是前移。 */
+    protected fun shift(row: String, by: Int) = repeat(kotlin.math.abs(by)) {
+        rule.runOnIdle {}
+        val node = rule.onNode(hasAnyDescendant(hasContentDescription(row)) and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNode()
+        rule.runOnIdle { node.config[SemanticsActions.CustomActions].first { it.label == if (by < 0) "前移" else "后移" }.action() }
     }
 
     protected fun SemanticsNodeInteraction.performScrollToIfNeeded() = apply { runCatching { performScrollTo() } }

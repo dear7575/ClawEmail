@@ -19,6 +19,7 @@ class FakeHub(private val now: Instant) {
     val notices = CopyOnWriteArrayList<JSONObject>()
     val sources = CopyOnWriteArrayList<JSONObject>()
     val npm = FakeNpm(now)
+    val store = FakeSubStore(now)
     val actions = CopyOnWriteArrayList<JSONObject>()
 
     /** 服务器能否保存账号登录信息；为空时模拟旧版。 */
@@ -31,8 +32,17 @@ class FakeHub(private val now: Instant) {
         services += JSONObject("""{"id":"n1","kind":"npm","name":"反向代理","baseUrl":"https://npm.example.com","hasSecret":true,"account":"admin@example.com","method":"account"}""")
     }
 
+    fun addSubStore() {
+        services += JSONObject("""{"id":"s1","kind":"substore","name":"我的订阅","baseUrl":"https://sub.example.com","hasSecret":true,"account":"","method":"address","shareUrl":"https://sub.example.com"}""")
+    }
+
     /** 登录服务：密码错误、需要验证码和成功三种情况。 */
     private fun login(body: JSONObject): JSONObject {
+        if (body.getString("kind") == "substore") {
+            if (body.getString("baseUrl").endsWith("/wrong")) return error("没有找到 Sub-Store 后台，请填写带后台路径的完整地址")
+            if (services.none { it.getString("kind") == "substore" }) addSubStore()
+            return JSONObject().put("service", overview(services.first { it.getString("kind") == "substore" }.put("name", body.getString("name"))))
+        }
         if (body.getString("password") == "wrong") return error("邮箱或密码不正确")
         if (body.getString("password") == "need-code") return JSONObject().put("ticket", "t1").put("seconds", 300).put("recovery", false)
         return entered(body)
@@ -49,6 +59,7 @@ class FakeHub(private val now: Instant) {
 
     private fun overview(service: JSONObject): JSONObject {
         val item = JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
+        if (service.getString("kind") == "substore") return item.put("state", "ok").put("summary", "${store.rows("subs").size} 条订阅 · ${store.rows("collections").size} 个组合").put("issues", store.issues())
         if (service.getString("kind") != "npm") return item
         return if (loginLost) item.put("state", "login").put("error", "登录已失效，请重新登录").put("issues", JSONArray())
         else item.put("state", "ok").put("summary", "${npm.rows("proxy-hosts").size + 2} 个站点 · ${npm.rows("certificates").size} 张证书").put("issues", npm.issues())
@@ -134,8 +145,12 @@ class FakeHub(private val now: Instant) {
         return item
     }
 
+    private fun outside(method: String, service: String, path: String, body: JSONObject, raw: String, query: (String) -> String?): Any =
+        if (services.first { it.getString("id") == service }.getString("kind") == "npm") npm.answer(method, path, body, query)
+        else store.answer(method, path, if (raw.startsWith("[")) JSONArray(raw) else body, query)
+
     /** 不属于这些接口时返回 null；内容带 error 时表示失败。 */
-    fun answer(route: String, body: JSONObject, query: (String) -> String?): JSONObject? {
+    fun answer(route: String, body: JSONObject, raw: String, query: (String) -> String?): JSONObject? {
         val (method, path) = route.split(' ')
         if (!Regex("/api/(hub|notices|notice-sources)(/.*)?").matches(path)) return null
         if (missing) return error("Not Found")
@@ -147,7 +162,7 @@ class FakeHub(private val now: Instant) {
             path.startsWith("/api/hub/services/login/") -> if (body.getString("code") == "123456") entered(JSONObject()) else error("验证码不正确")
             path.startsWith("/api/hub/jobs/") -> JSONObject().put("data", npm.jobs.getValue(part[4]))
             path.endsWith("/actions") -> items(actions)
-            "/api/" in path.substringAfter("/services/", "") -> when (val reply = npm.answer(method, path.substringAfter("/services/").substringAfter("/api/"), body, query)) {
+            "/api/" in path.substringAfter("/services/", "") -> when (val reply = outside(method, part[4], path.substringAfter("/services/").substringAfter("/api/"), body, raw, query)) {
                 is String -> error(reply)
                 is JSONObject -> if (reply.has("job")) reply else JSONObject().put("data", reply)
                 else -> JSONObject().put("data", reply)

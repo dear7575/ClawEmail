@@ -38,12 +38,13 @@ class ServiceLogin(BaseModel):
     """用账号或密钥登录服务的请求；带 id 表示重新登录已有的服务。"""
 
     id: str | None = Field(default=None, max_length=40)
-    kind: Literal["npm"]
+    kind: Literal["npm", "substore"]
     name: str = Field(min_length=1, max_length=40)
     baseUrl: str = Field(min_length=1, max_length=500)
     account: str = Field(default="", max_length=254)
     password: str = Field(default="", max_length=200)
     token: str = Field(default="", max_length=4000)
+    shareUrl: str = Field(default="", max_length=500)
 
 
 class ServiceCode(BaseModel):
@@ -102,7 +103,7 @@ def add_service(body: ServiceBody) -> dict[str, Any]:
 def login_service(body: ServiceLogin) -> dict[str, Any]:
     """登录并保存服务；开启了两步验证时返回 ticket。"""
 
-    form = {"account": body.account, "password": body.password, "token": body.token}
+    form = {"account": body.account, "password": body.password, "token": body.token, "share": body.shareUrl}
     return _run(lambda: hub_service.login(body.id, body.kind, body.name, body.baseUrl, form))
 
 

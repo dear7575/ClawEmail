@@ -1,9 +1,7 @@
 package app.clawemail.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,33 +17,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import app.clawemail.AppIcon
 import app.clawemail.AppModel
-import app.clawemail.HubModel
 import app.clawemail.Logo
 import app.clawemail.Tab
-import app.clawemail.data.HubService
 import app.clawemail.data.NoticeLevel
 import app.clawemail.data.NoticeSource
 import app.clawemail.data.shortTime
@@ -221,7 +209,7 @@ fun DockPage(model: AppModel, onBack: () -> Unit) = PageFrame("底栏图标", on
     block {
         Group("底栏显示", "按住右边的横线拖动可以换位置。移除后仍可以从“服务”页进入。") {
             DockRow(Tab.HOME, null)
-            Reorder({ model.dock.drop(1).dropLast(1) }, model::arrangeDock)
+            DockOrder({ model.dock.drop(1).dropLast(1) }, model::arrangeDock)
             Divider(64.dp)
             DockRow(Tab.SERVICES, null)
         }
@@ -239,60 +227,9 @@ fun DockPage(model: AppModel, onBack: () -> Unit) = PageFrame("底栏图标", on
 
 private class DockAction(val icon: ImageVector, val name: String, val color: Color, val run: () -> Unit)
 
-/** 能拖动排序的几行；拖过半行就与相邻的一行换位。[current] 每次都取最新顺序，一帧内连续移动也不会错。 */
 @Composable
-private fun Reorder(current: () -> List<Tab>, onChange: (List<Tab>) -> Unit) {
-    val vibrate = rememberFeel()
-    val change by rememberUpdatedState(onChange)
-    var dragged by remember { mutableStateOf<Tab?>(null) }
-    var offset by remember { mutableFloatStateOf(0f) }
-    fun move(tab: Tab, by: Int) {
-        val from = current().indexOf(tab)
-        change(current().toMutableList().apply { add((from + by).coerceIn(0, lastIndex), removeAt(from)) })
-    }
-    current().forEach { tab ->
-        androidx.compose.runtime.key(tab) {
-            val held = tab == dragged
-            val lift by animateFloatAsState(if (held) 1f else 0f, label = "lift")
-            Column(
-                Modifier.zIndex(if (held) 1f else 0f).graphicsLayer {
-                    translationY = if (held) offset else 0f
-                    shadowElevation = lift * 6.dp.toPx()
-                }.background(if (held) palette.raised else Color.Transparent).semantics {
-                    customActions = listOf(CustomAccessibilityAction("前移") { move(tab, -1); true }, CustomAccessibilityAction("后移") { move(tab, 1); true })
-                },
-            ) {
-                Divider(64.dp)
-                DockRow(tab, DockAction(Glyph.Minus, "移除", palette.danger) { change(current() - tab) }) {
-                    Box(
-                        Modifier.size(44.dp).pointerInput(tab) {
-                            val row = DOCK_ROW.toPx()
-                            detectDragGestures(
-                                onDragStart = {
-                                    dragged = tab
-                                    offset = 0f
-                                    vibrate(Feel.HEAVY)
-                                },
-                                onDragEnd = { dragged = null },
-                                onDragCancel = { dragged = null },
-                            ) { event, amount ->
-                                event.consume()
-                                offset += amount.y
-                                val at = current().indexOf(tab)
-                                val step = if (offset > row / 2 && at < current().lastIndex) 1 else if (offset < -row / 2 && at > 0) -1 else 0
-                                if (step != 0) {
-                                    move(tab, step)
-                                    offset -= step * row
-                                    vibrate(Feel.SLIDE)
-                                }
-                            }
-                        },
-                        Alignment.Center,
-                    ) { Glyph(Glyph.Handle, 18.dp, "拖动${tab.label}", palette.faint) }
-                }
-            }
-        }
-    }
+private fun DockOrder(current: () -> List<Tab>, onChange: (List<Tab>) -> Unit) = Reorder(current, { it }, Tab::label, DOCK_ROW, onChange, 64.dp) { tab, handle ->
+    DockRow(tab, DockAction(Glyph.Minus, "移除", palette.danger) { onChange(current() - tab) }, handle)
 }
 
 @Composable

@@ -53,6 +53,7 @@ private fun Layer(model: AppModel, service: HubService, spot: Spot?, depth: Int,
     androidx.compose.foundation.layout.Box(Modifier.beneath(push).then(if (next != null) Modifier.clearAndSetSemantics {} else Modifier)) {
         when (service.kind) {
             "npm" -> NpmPage(model, spot)
+            "substore" -> SubStorePage(model, spot)
         }
     }
     PushLayer(next != null, push, { panel.backTo(depth) }, backEnabled = backEnabled && panel.pages.size == depth + 1) {

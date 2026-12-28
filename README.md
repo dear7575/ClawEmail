@@ -5,6 +5,7 @@
 - **邮箱**：批量管理 `claw.163.com` 子邮箱、Mailpit 临时邮箱和 Duck 地址，实时收发，一键复制验证码。
 - **服务器**：接入 Komari，在 App 里查看节点状态和历史曲线，掉线时提醒。
 - **反向代理**：登录 Nginx Proxy Manager，在 App 里管理站点、证书和访问控制，证书快到期或站点出错时提醒。
+- **订阅管理**：接入 Sub-Store，在 App 里管理订阅、组合订阅和文件，预览节点、复制链接，流量快用完或快到期时提醒。
 - **通知**：接收脚本和其他软件的通知，兼容 Telegram Bot 接口，可以按来源设置提醒方式。
 
 项目原名 ClawEmail。旧镜像 `ghcr.io/dear7575/clawemail` 仍会同步发布，App 包名沿用 `app.clawemail`，可以直接升级。
@@ -55,7 +56,7 @@ scripts/
 | Duck 邮箱 | 保存 DuckDuckGo Email Protection Bearer Token；调用非官方邮箱生成接口；记录已生成 `@duck.com` 邮箱、备注和预期转发目标 | `backend/app/api/duck.py`、`backend/app/services/duck.py`、`frontend/app/App.tsx` |
 | 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
 | 桌面应用与系统通知 | 可从浏览器安装到手机或电脑桌面；收到新邮件时弹出系统通知，标题直接显示验证码，点击打开对应邮件 | `frontend/app/manifest.ts`、`frontend/public/sw.js`、`backend/app/services/web_push.py` |
-| 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线；登录 Nginx Proxy Manager 管理站点、证书、访问控制和用户；接收脚本和软件的通知，兼容 Telegram Bot 接口和普通 Webhook，可按来源设置响铃、静音或只进列表；打开脚本自带的机器人菜单并操作按钮 | `backend/app/api/hub.py`、`backend/app/services/npm.py`、`backend/app/api/notices.py`、`backend/app/services/bot_menu.py` |
+| 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线；登录 Nginx Proxy Manager 管理站点、证书、访问控制和用户；接入 Sub-Store 管理订阅、组合订阅、文件、分享链接和同步任务；接收脚本和软件的通知，兼容 Telegram Bot 接口和普通 Webhook，可按来源设置响铃、静音或只进列表；打开脚本自带的机器人菜单并操作按钮 | `backend/app/api/hub.py`、`backend/app/services/npm.py`、`backend/app/services/substore.py`、`backend/app/api/notices.py`、`backend/app/services/bot_menu.py` |
 | 前端体验 | 暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
 
 ## 2. Claw 验证码登录链
@@ -318,6 +319,10 @@ DATABASE_PATH=./data/app.db
   - 所有请求都由服务器转发，只放行 App 用到的接口。请把地址填成服务器能访问的内网地址，不需要把 Nginx Proxy Manager 的后台开放到公网。
   - App 自己正在使用的站点不能停用、删除或改动转发，由服务器判断并拒绝。
   - 证书快到期、站点配置出错、登录失效或连不上时会发通知，同一件事只提醒一次。
+- 接入 Sub-Store（需要 2.3 以上的服务器）：同样要先设置 `CREDENTIAL_ENCRYPTION_KEY`。后台地址要带上部署时设置的 `SUB_STORE_FRONTEND_BACKEND_PATH`，例如 `https://sub.example.com/后台路径`，也可以粘贴网页的一键配置链接。
+  - 后台路径相当于密码，只加密保存在服务器上，不会传给手机；GitHub Token 同样只显示有没有设置。
+  - 后台填的是内网地址时，再填一个客户端能打开的域名，用来生成分享链接。只需要把 `/share/` 开放到公网。
+  - 整库备份和恢复、从文件导入要到网页上操作。
 - 接收其他通知：在“设置 → 通知来源”添加来源。原来用 Telegram Bot 的脚本，把 `https://api.telegram.org` 换成 `https://<你的域名>/api/tg`，再换掉 Token 即可，Chat ID 不用改。其他软件可以把 JSON 发到 `https://<你的域名>/api/notify/<Token>`，例如 `{"title":"备份完成","message":"1.2 GB"}`，加上 `"alert": true` 按告警处理。
 - 使用脚本的菜单：脚本如果带 Telegram 机器人菜单，并用长轮询（`getUpdates`）收指令，改好上面的接口地址和 Token 后，菜单会出现在 App 的“服务”页，脚本不用另外开端口。打开时 App 发送 `/start`，再把脚本返回的标题、表格和按钮排成原生页面；内容和按钮都由脚本决定，改了脚本不用更新 App。支持 `sendMessage`、`sendRichMessage`、`editMessageText`、`editMessageReplyMarkup` 和 `answerCallbackQuery`，不支持 Webhook 方式的机器人。脚本没有连上时操作不会排队，恢复后也不会补执行。
 - 新邮件通知默认走系统推送（谷歌服务），没有常驻通知。手机需要有谷歌服务，手机和服务器都要能连接 `fcm.googleapis.com`；服务器会使用“系统设置”里的代理地址。内容端到端加密。推送不可用时，设置里会显示原因，并改为每 15 分钟检查一次。“设置 → 推送记录”列出最近收到的推送，可与服务器日志里的 `mailId` 对照。

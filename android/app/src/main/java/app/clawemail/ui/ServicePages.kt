@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,7 +30,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.clawemail.AppModel
@@ -78,7 +84,11 @@ private fun ServicePage(model: AppModel, old: HubService?, onBack: () -> Unit) {
         PageFrame(if (old == null) "添加服务" else old.name, onBack, modifier) {
             if (old == null) block(14.dp) { KindPicker(kind) { kind = it } }
             block(if (old == null) 12.dp else 14.dp) {
-                if (kind == "komari") KomariForm(model, old, onBack) else AccountForm(model, old, kind, onBack) { form, reply -> code = form to reply }
+                when (kind) {
+                    "komari" -> KomariForm(model, old, onBack)
+                    "substore" -> StoreLogin(model, old, onBack)
+                    else -> AccountForm(model, old, kind, onBack) { form, reply -> code = form to reply }
+                }
             }
             if (old != null) block {
                 Group {
@@ -148,6 +158,43 @@ private fun KomariForm(model: AppModel, old: HubService?, onBack: () -> Unit) {
 @Composable
 private fun AddressField(title: String, value: String, hint: String, onChange: (String) -> Unit) =
     FieldGroup(title) { Field(value, onChange, hint, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri)) }
+
+/** Sub-Store 没有账号，地址里的后台路径相当于密码；保存后不会传回手机。 */
+@Composable
+private fun StoreLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val ready = model.hub.encryption
+    if (ready != true) EncryptionCard(model, old = ready == null)
+    var name by rememberSaveable { mutableStateOf(old?.name ?: "Sub-Store") }
+    var url by remember { mutableStateOf("") }
+    val saved = old?.shareUrl?.takeIf { it != old.baseUrl }.orEmpty()
+    var share by rememberSaveable { mutableStateOf(saved) }
+    var shown by remember { mutableStateOf(false) }
+    Box(Modifier.alpha(if (ready == true) 1f else 0.5f)) {
+        Form("地址最后那段随机路径相当于密码，和部署时填的 SUB_STORE_FRONTEND_BACKEND_PATH 一致。它只加密保存在你的服务器上，保存后手机里只显示域名。") {
+            old?.error?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), if (old.needsLogin) palette.warning else palette.danger, lines = 4) }
+            FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 Sub-Store") }
+            FieldGroup("后台地址") {
+                Field(
+                    url, { url = it }, if (old == null) "https://sub.example.com/后台路径" else "已设置，留空则不变", keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), visual = if (shown) VisualTransformation.None else HidePath,
+                    trailing = if (url.isEmpty()) null else ({ Box(Modifier.size(30.dp).clip(CircleShape).tap(feel = Feel.TICK) { shown = !shown }, Alignment.Center) { Glyph(Glyph.Eye, 17.dp, if (shown) "隐藏" else "显示", if (shown) palette.control else palette.text3) } }),
+                )
+            }
+            AddressField("分享链接的域名（可选）", share, "https://sub.example.com") { share = it }
+            Label("后台地址是内网地址时才需要填，客户端要能打开这个域名。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3, lines = 3)
+            val renameOnly = old != null && url.isBlank() && share.trim() == saved
+            if (renameOnly && !old.needsLogin) SubmitButton("保存", enabled = name.isNotBlank() && name != old.name, onDone = onBack) { model.hub.rename(old, name) }
+            else SubmitButton(if (old == null) "连接" else "保存", enabled = ready == true && name.isNotBlank() && (url.isNotBlank() || old != null && !old.needsLogin), onDone = onBack) {
+                model.hub.login(old, LoginForm("substore", name, url.ifBlank { old?.baseUrl.orEmpty() }, shareUrl = share)) {}
+            }
+        }
+    }
+}
+
+/** 把域名后面的路径显示成圆点。 */
+private val HidePath = VisualTransformation { text ->
+    val at = text.text.indexOf('/', text.text.indexOf("://").let { if (it < 0) 0 else it + 3 })
+    TransformedText(if (at < 0) text else AnnotatedString(text.text.take(at + 1) + "•".repeat(text.length - at - 1)), OffsetMapping.Identity)
+}
 
 /** 用账号或 Token 登录；密码只发给自己的服务器，不留在手机里。 */
 @Composable

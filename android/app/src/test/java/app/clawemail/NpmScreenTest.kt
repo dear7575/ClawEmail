@@ -2,14 +2,11 @@ package app.clawemail
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import org.json.JSONObject
@@ -29,45 +26,13 @@ import java.time.Instant
 class NpmScreenTest(theme: String) : ScreenCase(theme) {
     private val npm get() = fake.hub.npm
 
-    /** 打开服务，再依次进入 [spots] 这些页面。 */
     private fun open(text: String, vararg spots: Spot) {
         fake.hub.addNpm()
-        start()
-        waitFor("个新验证码")
-        waitUntil { model.hub.services?.any { it.kind == "npm" && it.nodes != null } == true }
-        rule.runOnIdle { model.panel.open(model.hub.services!!.first { it.kind == "npm" }) }
-        waitFor("项需要留意")
-        spots.forEach { spot ->
-            rule.runOnIdle { model.panel.go(spot.page, spot.id) }
-            rule.waitForIdle()
-        }
+        openPanel("npm", "项需要留意", *spots)
         find(text)
         waitFor(text)
     }
 
-    /** 列表里没有滚到的行还没有生成，先滚过去。 */
-    private fun find(text: String) {
-        rule.waitForIdle()
-        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true)) }
-        rule.waitForIdle()
-    }
-
-    private fun press(text: String) {
-        find(text)
-        waitFor(text)
-        rule.onAllNodesWithText(text).onLast().performClick()
-        rule.waitForIdle()
-    }
-
-    /** 先滚到按钮，再提交并等结果。 */
-    private fun confirm(button: String, message: String) {
-        rule.waitForIdle()
-        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(button)) }
-        submit(button, message)
-    }
-
-    private fun gone(text: String) = waitUntil { rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
-    private fun back() = rule.onAllNodesWithContentDescription("返回").onLast().performClick()
     private fun sent(route: String): JSONObject = npm.bodies.getValue(route)
 
     @Test

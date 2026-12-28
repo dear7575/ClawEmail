@@ -45,10 +45,6 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         waitFor(text)
     }
 
-    private fun gone(text: String) = waitUntil { rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
-
-    private fun back() = rule.onAllNodesWithContentDescription("返回").onLast().performClick()
-
     @Test
     fun `查看节点、筛选和详情里的曲线`() {
         go(Tab.KOMARI, "7 / 8 在线")

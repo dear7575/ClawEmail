@@ -110,6 +110,8 @@ class Outside:
         self.secret = secret or {}
         self.save = save
         self.client_factory = client_factory
+        # 重新登录时原来的登录信息和地址。
+        self.previous: dict[str, Any] = {}
 
     # ---------- 各服务实现 ----------
 
