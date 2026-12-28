@@ -4,16 +4,16 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ClawEmail",
-  description: "ClawEmail migration workspace",
+  title: "北港不夏",
+  description: "邮箱管理与新邮件提醒",
   icons: {
     // 版本参数让浏览器放弃缓存的旧图标。
     // SVG 图标会跟随系统深浅色，不支持的浏览器使用 ico。
     icon: [
-      { url: "/favicon.ico?v=3", sizes: "32x32" },
-      { url: "/icons/icon.svg?v=3", type: "image/svg+xml" }
+      { url: "/favicon.ico?v=4", sizes: "32x32" },
+      { url: "/icons/icon.svg?v=4", type: "image/svg+xml" }
     ],
-    apple: "/icons/apple-touch-icon.png?v=3"
+    apple: "/icons/apple-touch-icon.png?v=4"
   }
 };
 

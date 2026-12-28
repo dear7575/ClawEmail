@@ -19,7 +19,7 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
-    app_name: str = "ClawEmail API"
+    app_name: str = "Norhaven API"
     host: str = "127.0.0.1"
     port: int = 8000
     log_level: LogLevel = "info"

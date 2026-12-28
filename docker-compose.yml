@@ -1,6 +1,6 @@
 services:
   claw-email:
-    image: ghcr.io/dear7575/clawemail:latest
+    image: ghcr.io/dear7575/norhaven:latest
     pull_policy: always
     container_name: claw-email
     restart: unless-stopped

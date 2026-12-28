@@ -1,7 +1,14 @@
-# ClawEmail Web Manager
+# 北港不夏 · Norhaven
 
-基于 `claw.163.com` 的 **子邮箱批量管理 / 实时收发** 一体化前后端。
-通过 Web UI 验证码登录 Claw，自动派生 Dashboard Cookie 与 API Key，为每个子邮箱维持长连接监听，新邮件实时入库并经 SSE 推送给前端，可在线发件、回复、删除（远端 + 本地双删）、下载附件。
+自己的 **邮箱、服务器和通知中心**，包含服务器端、网页版和安卓 App。
+
+- **邮箱**：批量管理 `claw.163.com` 子邮箱、Mailpit 临时邮箱和 Duck 地址，实时收发，一键复制验证码。
+- **服务器**：接入 Komari，在 App 里查看节点状态和历史曲线，掉线时提醒。
+- **通知**：接收脚本和其他软件的通知，兼容 Telegram Bot 接口，可以按来源设置提醒方式。
+
+项目原名 ClawEmail。旧镜像 `ghcr.io/dear7575/clawemail` 仍会同步发布，App 包名沿用 `app.clawemail`，可以直接升级。
+
+Claw 邮箱通过 Web UI 验证码登录 Claw，自动派生 Dashboard Cookie 与 API Key，为每个子邮箱维持长连接监听，新邮件实时入库并经 SSE 推送给前端，可在线发件、回复、删除（远端 + 本地双删）、下载附件。
 
 仓库结构：
 
@@ -48,7 +55,7 @@ scripts/
 | 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
 | 桌面应用与系统通知 | 可从浏览器安装到手机或电脑桌面；收到新邮件时弹出系统通知，标题直接显示验证码，点击打开对应邮件 | `frontend/app/manifest.ts`、`frontend/public/sw.js`、`backend/app/services/web_push.py` |
 | 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线；接收脚本和软件的通知，兼容 Telegram Bot 的 `sendMessage` 和普通 Webhook，可按来源设置响铃、静音或只进列表 | `backend/app/api/hub.py`、`backend/app/api/notices.py` |
-| 前端体验 | 中英双语、暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
+| 前端体验 | 暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
 
 ## 2. Claw 验证码登录链
 
@@ -285,7 +292,7 @@ DATABASE_PATH=./data/app.db
 
 ### 安装到手机并开启系统通知
 
-1. 用 HTTPS 域名在手机 Chrome 中打开 ClawEmail 并登录（iPhone 使用 Safari，需 iOS 16.4 以上）。
+1. 用 HTTPS 域名在手机 Chrome 中打开北港不夏并登录（iPhone 使用 Safari，需 iOS 16.4 以上）。
 2. 在“消息通知”页点击“安装到桌面”；没有该按钮时，从浏览器菜单选择“添加到主屏幕”。
 3. 从桌面图标打开，在同一页面点击“开启通知”，再发送一条测试通知。
 
@@ -344,7 +351,7 @@ npm run dev:frontend
 服务器默认不构建源码，只拉取 GitHub Actions 发布到 GHCR 的镜像：
 
 ```text
-ghcr.io/dear7575/clawemail:latest
+ghcr.io/dear7575/norhaven:latest
 ```
 
 镜像内同时运行 FastAPI 后端和 Next.js 前端：后端只监听容器内 `127.0.0.1:8000`，前端监听 `0.0.0.0:3000` 并转发 `/api/*` 到后端。宿主端口由 `HOST_PORT` 控制，SQLite 数据挂载到 `/app/data`。
@@ -352,8 +359,8 @@ ghcr.io/dear7575/clawemail:latest
 ### 服务器部署
 
 ```bash
-git clone https://github.com/dear7575/ClawEmail.git
-cd ClawEmail
+git clone https://github.com/dear7575/Norhaven.git
+cd Norhaven
 cp .env.example .env
 # 修改 .env 中的 ADMIN_PASSWORD
 docker compose pull
@@ -397,12 +404,12 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ### 手动运行镜像
 
 ```bash
-docker run -d --name clawemail \
+docker run -d --name norhaven \
   -p 3000:3000 \
   -e ADMIN_PASSWORD='<your-strong-password>' \
   -e DATABASE_PATH=/app/data/app.db \
   -v $PWD/data:/app/data \
-  ghcr.io/dear7575/clawemail:latest
+  ghcr.io/dear7575/norhaven:latest
 ```
 
 `./data` 挂到 `/app/data` 持久化 SQLite。GitHub Actions 会在推送 `main` 后自动构建并推送 `latest` 镜像。

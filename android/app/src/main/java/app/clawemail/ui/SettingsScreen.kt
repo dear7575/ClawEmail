@@ -228,7 +228,7 @@ fun SettingsScreen(
                         Label("版本 ${BuildConfig.VERSION_NAME}", Type.facts, color = palette.text3)
                     }
                 }
-                block { Group { OpenRow("项目主页", Glyph.Code, "https://github.com/dear7575/ClawEmail") } }
+                block { Group { OpenRow("项目主页", Glyph.Code, "https://github.com/dear7575/Norhaven") } }
             }
             else -> Unit
         }
