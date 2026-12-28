@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 SYNC_RECOVERABLE_ERRORS = (RuntimeError, ValueError, httpx.HTTPError, OSError)
 MAX_PARALLEL_MAILBOX_SYNCS = 4
 MAX_CONSECUTIVE_READ_FAILURES = 3
+MAX_CACHED_CODES = 5000
 
 
 def _header_value(headers: object, name: str) -> object | None:
@@ -94,6 +95,7 @@ class MailService:
         self.alert_service = alert_service
         self.inbucket_client = inbucket_client_value
         self.inbucket_settings = inbucket_settings_value
+        self.code_cache: dict[int, str | None] = {}
 
     @staticmethod
     def sync_error_payload(
@@ -375,6 +377,7 @@ class MailService:
         keyword: str | None = None,
         sync: bool = False,
         unread_only: bool = False,
+        with_codes: bool = False,
     ) -> dict:
         """按请求参数决定是否先同步远端，再返回本地邮件列表。"""
 
@@ -394,9 +397,22 @@ class MailService:
         elif sync:
             sync_errors.extend(self.sync_all_mailbox_inboxes(connection_id))
         result = self.list(connection_id, normalized_mailbox, limit, offset, keyword, unread_only)
+        if with_codes:
+            self._attach_verification_codes(result["items"])
         if sync_errors:
             result["syncErrors"] = sync_errors
         return result
+
+    def _attach_verification_codes(self, items: list[dict]) -> None:
+        """为列表中的邮件补充验证码；邮件内容入库后不变，识别结果按邮件 ID 缓存。"""
+
+        for item in items:
+            mail_id = item["id"]
+            if mail_id not in self.code_cache:
+                if len(self.code_cache) >= MAX_CACHED_CODES:
+                    self.code_cache.clear()
+                self.code_cache[mail_id] = mail_verification_code(self.repository.get_mail(mail_id) or item)
+            item["verification_code"] = self.code_cache[mail_id]
 
     def delete_remote(self, mail_id: int) -> bool:
         """删除单封远端邮件并删除本地缓存并广播 SSE。"""

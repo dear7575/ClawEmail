@@ -505,3 +505,27 @@ def test_clear_mails_only_deletes_keyword_matches(tmp_path, monkeypatch, test_cl
     assert response.json()["deleted"] == 1
     assert fake_mail_client.deleted_mails == [("one@claw.163.com", "remote-1", "legacy")]
     assert [item["subject"] for item in test_client.get("/api/mails").json()["items"]] == ["newsletter"]
+
+
+def test_mail_list_includes_codes_only_when_requested(tmp_path, monkeypatch, test_client) -> None:
+    """手机端列表需要验证码；正文只有 HTML 的邮件也要能识别，且不能因此变成已读。"""
+
+    repository, _ = reset_mail_services(tmp_path, monkeypatch)
+    for provider_id, subject, html in (
+        ("m-1", "登录提醒", "<p>您的验证码是 <b>640271</b>，5 分钟内有效</p>"),
+        ("m-2", "周报", "<p>本周一切正常</p>"),
+    ):
+        repository.save_mail({
+            "connection_id": "conn-1", "provider_mail_id": provider_id, "mailbox_email": "demo@claw.163.com",
+            "source": "a@example.com", "address": "demo@claw.163.com", "subject": subject, "text": None, "html": html,
+            "raw_json": "{}", "header_raw": None, "has_attachments": False, "received_at": "2026-01-01T00:00:00Z",
+        })
+
+    plain = test_client.get("/api/mails").json()["items"]
+    first = test_client.get("/api/mails?codes=true").json()["items"]
+    second = test_client.get("/api/mails?codes=true").json()["items"]
+
+    assert all("verification_code" not in item for item in plain)
+    assert {item["subject"]: item["verification_code"] for item in first} == {"登录提醒": "640271", "周报": None}
+    assert first == second
+    assert all(item["read_at"] is None for item in second)
