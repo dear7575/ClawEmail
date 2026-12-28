@@ -584,13 +584,6 @@ class MailRepository:
             ), {"mail_id": mail_id}).scalar()
         return int(attempts) if attempts is not None else None
 
-    def clear_telegram_notifications(self) -> int:
-        """清空全部待发送通知，返回清理数量。"""
-
-        with self.engine.begin() as connection:
-            result = connection.execute(text("DELETE FROM telegram_notification_jobs"))
-        return max(result.rowcount, 0)
-
     def is_historical_mail(self, mail_id: int) -> bool:
         """判断邮件是否在邮箱接入本系统之前就已收到。
 

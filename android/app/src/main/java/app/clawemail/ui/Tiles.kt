@@ -1,0 +1,153 @@
+package app.clawemail.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import app.clawemail.Tab
+import app.clawemail.data.HubService
+import app.clawemail.data.Notice
+import app.clawemail.data.NoticeSource
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+/** 色块的颜色，顺序与头像的配色一致。 */
+enum class Hue { GREEN, BLUE, PURPLE, AMBER, RED, TEAL, GRAY }
+
+/** 圆角色块，里面放图标或文字；[dot] 为右上角的状态圆点。 */
+@Composable
+fun Tile(hue: Hue, size: Dp = 38.dp, dot: Color? = null, content: @Composable (tint: Color) -> Unit) = Box {
+    val (back, front) = tintOf(hue.ordinal)
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(back), Alignment.Center) { content(front) }
+    if (dot != null) StatusDot(dot)
+}
+
+@Composable
+fun IconTile(icon: ImageVector, hue: Hue, size: Dp = 38.dp, dot: Color? = null) = Tile(hue, size, dot) { Glyph(icon, size * 0.47f, tint = it) }
+
+/** 压在色块右上角的圆点，外面留一圈底色。 */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.StatusDot(color: Color) =
+    Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(12.dp).clip(CircleShape).background(palette.page), Alignment.Center) { Dot(color, 8.dp) }
+
+/** 占用比例的细条；接近用满时变色。 */
+@Composable
+fun UsageBar(share: Double?, height: Dp = 4.dp) = Box(Modifier.fillMaxWidth().height(height).clip(CircleShape).background(if (palette.dark) palette.track else palette.field)) {
+    if (share != null && share > 0) Box(Modifier.fillMaxWidth(share.coerceIn(0.02, 1.0).toFloat()).fillMaxHeight().clip(CircleShape).background(usageColor(share)))
+}
+
+@Composable
+fun usageColor(share: Double): Color = when {
+    share >= 0.95 -> palette.danger
+    share >= 0.85 -> palette.warning
+    else -> palette.switchOn
+}
+
+fun percent(share: Double?) = if (share == null) "—" else "${(share * 100).roundToInt()}%"
+
+/** 页面在屏幕上时，立即执行一次 [action]，之后每隔 [everyMs] 再执行。 */
+@Composable
+fun Repeat(vararg keys: Any?, everyMs: Long, action: suspend () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    val latest by rememberUpdatedState(action)
+    LaunchedEffect(*keys) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                latest()
+                delay(everyMs)
+            }
+        }
+    }
+}
+
+// ---------- 图标和颜色的对应 ----------
+
+val Tab.icon
+    get() = when (this) {
+        Tab.HOME -> Glyph.Home
+        Tab.MAIL -> Glyph.Mail
+        Tab.KOMARI -> Glyph.Server
+        Tab.NOTICES -> Glyph.Bell
+        Tab.SERVICES -> Glyph.Apps
+    }
+
+val Tab.hue
+    get() = when (this) {
+        Tab.HOME, Tab.MAIL -> Hue.BLUE
+        Tab.KOMARI -> Hue.GREEN
+        Tab.NOTICES -> Hue.RED
+        Tab.SERVICES -> Hue.GRAY
+    }
+
+/** 按内容给通知选图标，认不出来时用铃铛。 */
+fun noticeIcon(kind: String, text: String): Pair<ImageVector, Hue> {
+    fun has(vararg words: String) = words.any { text.contains(it, ignoreCase = true) }
+    return when {
+        kind == "komari" -> Glyph.Server to Hue.GREEN
+        kind == "mail" -> Glyph.Mail to Hue.BLUE
+        has("ssh", "登录", "login") -> Glyph.Key to Hue.BLUE
+        has("备份", "backup") -> Glyph.Database to Hue.GREEN
+        has("流量", "日报", "周报", "统计", "traffic") -> Glyph.Chart to Hue.GRAY
+        has("证书", "域名", "ssl") -> Glyph.Globe to Hue.PURPLE
+        else -> Glyph.Bell to Hue.TEAL
+    }
+}
+
+@Composable
+fun NoticeTile(notice: Notice) {
+    val (icon, hue) = noticeIcon(notice.kind, "${notice.title} ${notice.source}")
+    IconTile(icon, if (notice.alert) Hue.RED else hue)
+}
+
+@Composable
+fun SourceTile(source: NoticeSource) {
+    val (icon, hue) = noticeIcon(source.kind, source.name)
+    IconTile(icon, hue)
+}
+
+/** 服务的状态颜色；还没读到时为空。 */
+@Composable
+fun HubService.dot(): Color? = when {
+    error != null -> palette.danger
+    nodes == null -> null
+    nodes.any { !it.online } -> palette.danger
+    else -> palette.good
+}
+
+/** 列表里的一行：左边是色块，右边最多两行文字和时间。 */
+@Composable
+fun FactRow(title: String, note: String, time: String = "", titleColor: Color = palette.text, unread: Boolean = false, lead: @Composable () -> Unit, modifier: Modifier = Modifier) =
+    Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        lead()
+        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(title, if (unread) Type.row.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else Type.row, Modifier.weight(1f), titleColor)
+                if (time.isNotEmpty()) Label(time, Type.facts.digits, color = palette.text3)
+                if (unread) Box(Modifier.clearAndSetSemantics {}) { Dot(palette.control) }
+            }
+            Label(note, Type.facts, color = if (unread) palette.text2 else palette.text3)
+        }
+    }

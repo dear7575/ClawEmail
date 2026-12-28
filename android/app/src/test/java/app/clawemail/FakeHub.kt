@@ -1,0 +1,128 @@
+package app.clawemail
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.sin
+
+/** 示例服务器里的管理中心：接入的服务、节点、通知和来源。 */
+class FakeHub(private val now: Instant) {
+    /** 模拟没有更新的旧版服务器。 */
+    var missing = false
+
+    /** 服务读取失败的原因。 */
+    var serviceError: String? = null
+    val services = CopyOnWriteArrayList<JSONObject>()
+    val nodes = CopyOnWriteArrayList<JSONObject>()
+    val notices = CopyOnWriteArrayList<JSONObject>()
+    val sources = CopyOnWriteArrayList<JSONObject>()
+
+    init {
+        services += JSONObject("""{"id":"k1","kind":"komari","name":"Komari","baseUrl":"https://status.example.com","hasSecret":true}""")
+        node("东京 02", "JP", "日常", 0, 0.0, 0.0, 0.0, null, online = false)
+        node("香港 01", "HK", "日常", 42, 18.0, 0.61, 0.88, 36.0, 8_600_000, 1_990_000)
+        node("洛杉矶 01", "US", "落地", 118, 6.0, 0.34, 0.47, 158.0, 2_700_000, 840_000)
+        node("法兰克福 01", "DE", "落地", 9, 11.0, 0.52, 0.29, 203.0, 940_000, 310_000)
+        node("新加坡 01", "SG", "日常", 76, 9.0, 0.45, 0.38, 62.0, 620_000, 104_000)
+        node("首尔 01", "KR", "日常", 31, 14.0, 0.57, 0.42, 48.0, 100_000, 90_000)
+        node("伦敦 01", "GB", "落地", 0, 97.0, 0.96, 0.33, null, 0, 0)
+        node("圣何塞 01", "US", "落地", 220, 3.0, 0.21, 0.12, 149.0, 30_000, 12_000)
+        source("ssh", "script", "SSH 登录提醒", "ring", "1234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", 14)
+        source("backup", "script", "备份脚本", "list", "2234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", 700)
+        source("svc-k1", "komari", "Komari", "ring", null, 3)
+        add("backup", "数据库备份完成", "1.2 GB，用时 48 秒", 1560, unread = false)
+        add("svc-k1", "洛杉矶 01 恢复在线", "离线 2 分钟", 1500, unread = false)
+        add("backup", "流量日报", "昨日共 91 GB", 700, unread = false)
+        add("ssh", "SSH 登录提醒", "洛杉矶 01\ndeploy 登录成功\n来源 203.0.113.8", 172)
+        add("ssh", "SSH 登录提醒", "香港 01\nroot 登录成功\n来源 203.0.113.8", 14)
+        add("svc-k1", "东京 02 离线", "最后在线 21:03", 3, alert = true)
+    }
+
+    private fun node(name: String, region: String, group: String, days: Long, cpu: Double, ram: Double, disk: Double, ping: Double?, down: Long = 0, up: Long = 0, online: Boolean = true) {
+        val total = 8L shl 30
+        val space = 80L shl 30
+        nodes += JSONObject().put("id", "n${nodes.size + 1}").put("name", name).put("region", region).put("group", group).put("os", "Debian 13").put("cores", 4)
+            .put("online", online).put("lastSeen", now.minusSeconds(if (online) 2 else 190).toString()).put("uptime", days * 86_400 + 7_300)
+            .put("cpu", cpu).put("ram", (total * ram).toLong()).put("ramTotal", total).put("disk", (space * disk).toLong()).put("diskTotal", space)
+            .put("netIn", down).put("netOut", up).put("ping", ping ?: JSONObject.NULL).put("loss", if (ping == null) JSONObject.NULL else 0)
+            .put("trafficUsed", 612L shl 30).put("trafficLimit", 1L shl 40).put("trafficResetAt", now.plus(Duration.ofDays(4)).toString())
+    }
+
+    private fun source(id: String, kind: String, name: String, level: String, token: String?, minutesAgo: Long) {
+        sources += JSONObject().put("id", id).put("kind", kind).put("name", name).put("level", level).put("forwardTelegram", false).put("nightMute", false)
+            .put("token", token ?: JSONObject.NULL).put("lastAt", now.minusSeconds(minutesAgo * 60).toString())
+    }
+
+    fun add(source: String, title: String, body: String, minutesAgo: Long, unread: Boolean = true, alert: Boolean = false): JSONObject {
+        val from = sources.first { it.getString("id") == source }
+        val level = from.getString("level")
+        val item = JSONObject().put("id", (notices.maxOfOrNull { it.getLong("id") } ?: 0) + 1).put("sourceId", source).put("sourceName", from.getString("name")).put("kind", from.getString("kind"))
+            .put("title", title).put("body", body).put("alert", alert).put("unread", unread).put("createdAt", now.minusSeconds(minutesAgo * 60).toString())
+            .put("remind", level != "list").put("silent", level == "silent").put("nightMute", from.getBoolean("nightMute"))
+        notices += item
+        return item
+    }
+
+    /** 不属于这些接口时返回 null；内容带 error 时表示失败。 */
+    fun answer(route: String, body: JSONObject, query: (String) -> String?): JSONObject? {
+        val (method, path) = route.split(' ')
+        if (!Regex("/api/(hub|notices|notice-sources)(/.*)?").matches(path)) return null
+        if (missing) return error("Not Found")
+        val part = path.split('/')
+        val ok = JSONObject().put("success", true)
+        return when {
+            route == "GET /api/hub/overview" -> items(services.map { service ->
+                JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
+            })
+            route == "POST /api/hub/services/test" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else JSONObject().put("nodes", 8)
+            route == "POST /api/hub/services" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else
+                JSONObject().put("id", "k${services.size + 1}").put("kind", "komari").put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl")).put("hasSecret", body.getString("secret").isNotEmpty()).also { services += it }
+            path.endsWith("/history") -> history(query("hours")!!.toInt())
+            path.startsWith("/api/hub/services/") && method == "PUT" -> services.first { it.getString("id") == part[4] }.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
+            path.startsWith("/api/hub/services/") && method == "DELETE" -> ok.also { services.removeIf { it.getString("id") == part[4] } }
+            route == "GET /api/notices" -> {
+                val all = notices.filter {
+                    (query("unread") != "true" || it.getBoolean("unread")) && (query("alert") != "true" || it.getBoolean("alert")) &&
+                        (query("after") == null || it.getLong("id") > query("after")!!.toLong()) && (query("sourceId") == null || it.getString("sourceId") == query("sourceId")) &&
+                        (query("keyword") == null || query("keyword")!! in it.getString("title") + it.getString("body"))
+                }.sortedByDescending { it.getLong("id") }
+                items(all.drop(query("offset")!!.toInt()).take(query("limit")!!.toInt())).put("total", all.size).put("unread", notices.count { it.getBoolean("unread") })
+            }
+            route == "POST /api/notices/read" -> {
+                val hit = notices.filter { it.getBoolean("unread") && (body.isNull("id") || it.getLong("id") == body.getLong("id")) && (body.isNull("sourceId") || it.getString("sourceId") == body.getString("sourceId")) }
+                hit.forEach { it.put("unread", false) }
+                JSONObject().put("updated", hit.size)
+            }
+            path.startsWith("/api/notices/") -> ok.also { notices.removeIf { "${it.getLong("id")}" == part[3] } }
+            route == "GET /api/notice-sources" -> items(sources)
+            route == "POST /api/notice-sources" -> {
+                source("new", "script", body.getString("name"), "ring", "3234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", 0)
+                sources.last().put("lastAt", JSONObject.NULL)
+            }
+            method == "PATCH" -> sources.first { it.getString("id") == part[3] }.also { target -> body.keys().forEach { target.put(it, body.get(it)) } }
+            path.endsWith("/token") -> sources.first { it.getString("id") == part[3] }.put("token", "9999999999:abcdefghijklmnopqrstuvwxyzABCDEFGHI")
+            path.endsWith("/test") -> ok.also { add(part[3], "测试通知", "通知会这样显示。", 0) }
+            method == "DELETE" -> ok.also { sources.removeIf { it.getString("id") == part[3] } }
+            else -> error("Not Found")
+        }
+    }
+
+    /** 有起伏的曲线，中间空出一段表示当时没有数据。 */
+    private fun history(hours: Int): JSONObject {
+        val end = now.epochSecond
+        val start = end - hours * 3600L
+        val step = hours * 3600.0 / 120
+        val spots = (0 until 120).filter { it !in 70..78 }
+        fun at(index: Int) = (start + (index + 0.5) * step).toLong()
+        return JSONObject().put("start", start).put("end", end).put("load", JSONArray(spots.map {
+            JSONObject().put("t", at(it)).put("cpu", 18 + 12 * sin(it / 9.0) + if (it in 48..56) 32 else 0).put("ram", (4.5 + 0.4 * sin(it / 20.0)) * (1L shl 30))
+                .put("disk", 70.0 * (1L shl 30)).put("netIn", (5 + 3 * sin(it / 7.0)) * 1_000_000).put("netOut", (1.6 + sin(it / 5.0)) * 1_000_000)
+        })).put("ping", JSONArray(spots.map { JSONObject().put("t", at(it)).put("value", 36 + 6 * sin(it / 4.0)) }))
+    }
+
+    private fun items(list: List<JSONObject>) = JSONObject().put("items", JSONArray(list))
+
+    private fun error(text: String) = JSONObject().put("error", text).put("status", if (text == "Not Found") 404 else 502)
+}

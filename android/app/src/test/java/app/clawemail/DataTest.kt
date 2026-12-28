@@ -22,6 +22,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.clawemail.data.Notice
+import app.clawemail.data.areaOf
+import app.clawemail.data.byteText
+import app.clawemail.data.isNight
+import app.clawemail.data.spanText
+import app.clawemail.data.usageText
+import app.clawemail.notify.NoticeWatcher
+import app.clawemail.notify.Notifier
+import app.clawemail.ui.niceTop
+import java.time.Duration
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -95,15 +105,47 @@ class DataTest {
     }
 
     @Test
-    fun `首页验证码不会在未读里重复出现`() {
+    fun `总览只放一小时内的验证码`() {
         val code = mail(3, now.minusSeconds(60), code = "123456")
         val old = mail(2, now.minusSeconds(7200), code = "654321")
-        val read = mail(1, now.minusSeconds(9000), unread = false)
-        val home = AppModel.buildHome(listOf(code, old, read), listOf(code, old), 2, now)
+        val home = AppModel.buildHome(listOf(code, old, mail(1, now)), 2, now)
         assertEquals(listOf(code), home.codes)
-        assertEquals(listOf(old), home.unread)
-        assertEquals(listOf(read), home.earlier)
         assertEquals(2, home.unreadTotal)
+    }
+
+    @Test
+    fun `底部栏固定总览和服务，中间按保存的顺序`() {
+        assertEquals(Tab.entries, AppModel.dockOf(null))
+        assertEquals(listOf(Tab.HOME, Tab.NOTICES, Tab.MAIL, Tab.SERVICES), AppModel.dockOf("NOTICES,MAIL,NOTICES,OLD,HOME"))
+        assertEquals("可以全部移除", listOf(Tab.HOME, Tab.SERVICES), AppModel.dockOf(""))
+    }
+
+    @Test
+    fun `流量、时长和地区的写法`() {
+        assertEquals(listOf("0 B", "999 B", "1 KB", "8.2 MB", "612 GB", "1 TB"), listOf(0.0, 999.0, 1024.0, 8.2 * (1 shl 20), 612.0 * (1 shl 30), 1024.0 * (1 shl 30)).map(::byteText))
+        assertEquals("4.9 / 8 GB", usageText((4.9 * (1L shl 30)).toLong(), 8L shl 30))
+        assertEquals("512 MB / 2 GB", usageText(512L shl 20, 2L shl 30))
+        assertEquals(listOf("42 天", "3 小时", "1 分钟"), listOf(Duration.ofDays(42), Duration.ofMinutes(190), Duration.ofSeconds(5)).map(::spanText))
+        assertEquals(listOf("亚洲", "美洲", "欧洲", "其他"), listOf("hk", "US", "DE", "").map(::areaOf))
+        assertEquals(listOf(true, true, false, false), listOf(23, 7, 8, 22).map(::isNight))
+    }
+
+    @Test
+    fun `图表的最大刻度取整，且不低于数据`() {
+        assertEquals(listOf(50.0, 100.0, 200.0, 1.0), listOf(42.0, 100.0, 101.0, 0.7).map { niceTop(it) })
+        assertEquals(10.0 * (1 shl 20), niceTop(8.0 * (1 shl 20), 1024.0), 0.1)
+        for (value in listOf(1.0, 999.0, 1001.0, 1023.0, 5e5, 1e6, 3.3e9)) assertTrue("$value", niceTop(value, 1024.0) >= value * 0.999)
+    }
+
+    @Test
+    fun `通知按来源设置和时间决定响不响`() {
+        val plain = Notice(5, "a", "脚本", "script", "标题", "", alert = false, unread = true, at = now, nightMute = true)
+        assertEquals(listOf("notice", "notice-quiet"), listOf(12, 23).map { Notifier.channelOf(plain, it) })
+        assertEquals("告警不受夜间静音影响", "alert", Notifier.channelOf(plain.copy(alert = true), 23))
+        assertEquals("静音的来源始终不响", "notice-quiet", Notifier.channelOf(plain.copy(alert = true, silent = true), 12))
+        val items = listOf(plain, plain.copy(id = 6, remind = false), plain.copy(id = 7, unread = false), plain.copy(id = 8, at = now.minusSeconds(90_000)), plain.copy(id = 9))
+        assertEquals(listOf(5L, 9L), NoticeWatcher.selectNew(items, 4, now).map { it.id })
+        assertTrue(NoticeWatcher.selectNew(items, -1, now).isEmpty())
     }
 
     @Test
@@ -127,12 +169,14 @@ class DataTest {
     @Test
     fun `实时连接能区分新邮件和已读`() {
         val fake = FakeServer()
-        fake.events = ": connected\n\n: ping\n\nevent: mail\ndata: {\"id\": 5}\n\nevent: mail\ndata: {\"type\": \"mark_read\", \"data\": {\"id\": 7, \"updated\": 1}}\n\n"
+        fake.events = ": connected\n\n: ping\n\nevent: mail\ndata: {\"id\": 5}\n\nevent: mail\ndata: {\"type\": \"mark_read\", \"data\": {\"id\": 7, \"updated\": 1}}\n\nevent: notice\ndata: {\"type\": \"notice\", \"data\": {\"id\": 8}}\n\nevent: notice\ndata: {\"type\": \"notice_read\", \"data\": {\"noticeId\": 9}}\n\n"
         val seen = mutableListOf<Long?>()
         var opened = 0
-        Api(Session(fake.url, FakeServer.PASSWORD)).listen({}, { opened++ }, { seen += it })
+        val read = mutableListOf<Long?>()
+        Api(Session(fake.url, FakeServer.PASSWORD)).listen({}, { opened++ }, { read += it }) { seen += it }
         assertEquals(1, opened)
-        assertEquals(listOf(null, 7L), seen)
+        assertEquals(listOf(null, 7L, null, null), seen)
+        assertEquals("通知编号不能当成邮件编号", listOf(9L), read)
     }
 
     @Test

@@ -11,6 +11,7 @@ from app.services.claw_dashboard import (
     validate_login_email,
 )
 from app.services.listeners import listener_manager
+from app.services.notices import notice_service
 
 
 logger = logging.getLogger(__name__)
@@ -158,6 +159,8 @@ class ClawAuthService:
             logger.warning("Claw 连接在线校验失败，标记为断开：connection=%s error=%s", connection_id, exc)
             self.repository.mark_disconnected(connection_id)
             listener_manager.mark_connection_stopped(connection_id)
+            name = connection.get("label") or connection.get("user_email") or "Claw"
+            notice_service.receive_mail_trouble("Claw 连接已断开", f"{name} 收不到新邮件，请重新登录")
             return self.repository.get_connection(connection_id) or {**connection, "status": "disconnected"}
 
     def restore_listeners(self) -> None:

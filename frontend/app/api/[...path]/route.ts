@@ -27,6 +27,11 @@ function targetUrl(request: Request): string {
   return url.toString();
 }
 
+/** 日志里的地址去掉查询参数和通知来源的 Token。 */
+function loggedUrl(url: string): string {
+  return url.split("?")[0].replace(/(\/api\/(?:tg\/bot|notify\/))[^/]+/, "$1***");
+}
+
 /** 过滤逐跳请求头，避免把代理连接内部状态透传给 FastAPI。 */
 function forwardRequestHeaders(request: Request): Headers {
   const headers = new Headers(request.headers);
@@ -71,7 +76,7 @@ async function proxyRequest(request: Request): Promise<Response> {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`后端代理请求失败：${url} error=${message}`);
+    console.error(`后端代理请求失败：${loggedUrl(url)} error=${message}`);
     return Response.json(
       {
         error: "backend unavailable",

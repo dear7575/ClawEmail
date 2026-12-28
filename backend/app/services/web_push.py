@@ -258,40 +258,40 @@ class WebPushService:
     def notify_mail(self, mail: dict[str, Any]) -> None:
         """在后台把新邮件推送到全部设备，不阻塞收信。"""
 
-        devices = self.repository.list()
-        if not devices:
-            return
-        payload = mail_push_payload(mail)
-        for device in devices:
-            self._submit(device, payload, 0)
+        self.broadcast(mail_push_payload(mail), f"mailId={mail['id']}")
 
-    def _submit(self, device: dict[str, Any], payload: dict[str, Any], attempt: int) -> None:
+    def broadcast(self, payload: dict[str, Any], label: str) -> None:
+        """在后台把内容推送到全部设备；label 只用于日志。"""
+
+        for device in self.repository.list():
+            self._submit(device, payload, 0, label)
+
+    def _submit(self, device: dict[str, Any], payload: dict[str, Any], attempt: int, label: str) -> None:
         with self.lock:
             if self.stop_event.is_set():
                 return
             if self.executor is None:
                 self.executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="web-push")
-            self.executor.submit(self._deliver, device, payload, attempt)
+            self.executor.submit(self._deliver, device, payload, attempt, label)
 
-    def _deliver(self, device: dict[str, Any], payload: dict[str, Any], attempt: int) -> None:
-        mail_id = payload.get("mailId")
+    def _deliver(self, device: dict[str, Any], payload: dict[str, Any], attempt: int, label: str) -> None:
         try:
             # 重试期间设备可能已关闭通知。
             if attempt and not self.repository.get(device["id"]):
                 return
             if self.send(device, payload):
-                logger.info("系统推送已发送：mailId=%s device=%s", mail_id, device["id"])
+                logger.info("系统推送已发送：%s device=%s", label, device["id"])
         except PushTemporaryError as exc:
             if attempt >= len(self.RETRY_DELAYS):
-                logger.error("系统推送多次失败，已放弃：mailId=%s error=%s", mail_id, exc)
+                logger.error("系统推送多次失败，已放弃：%s error=%s", label, exc)
                 return
             delay = self.RETRY_DELAYS[attempt]
-            logger.warning("系统推送失败，%s 秒后重试：mailId=%s error=%s", delay, mail_id, exc)
-            timer = threading.Timer(delay, self._submit, (device, payload, attempt + 1))
+            logger.warning("系统推送失败，%s 秒后重试：%s error=%s", delay, label, exc)
+            timer = threading.Timer(delay, self._submit, (device, payload, attempt + 1, label))
             timer.daemon = True
             timer.start()
         except Exception as exc:
-            logger.error("系统推送失败：mailId=%s error=%s", mail_id, exc)
+            logger.error("系统推送失败：%s error=%s", label, exc)
 
 
 web_push_service = WebPushService()
