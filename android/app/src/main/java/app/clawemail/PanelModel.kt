@@ -27,10 +27,12 @@ class PanelModel(private val model: AppModel) {
 
     val npm = NpmModel(model, this)
     val store = SubStoreModel(model, this)
+    val renewlet = RenewletModel(this)
 
     fun open(target: HubService, issue: String = "") {
         npm.clear()
         store.clear()
+        renewlet.clear()
         service = target
         pages = if (issue.isEmpty()) emptyList() else listOf(Spot(issue.substringBefore('/'), issue.substringAfter('/', "").ifEmpty { null }))
     }
@@ -95,6 +97,6 @@ class PanelModel(private val model: AppModel) {
 
     companion object {
         /** 有自己页面的服务。 */
-        val KINDS = setOf("npm", "substore")
+        val KINDS = setOf("npm", "substore", "renewlet")
     }
 }

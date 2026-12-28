@@ -48,6 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.io.OutputStream
 import java.time.Duration
 import java.time.Instant
 
@@ -508,13 +509,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun download(mailId: Long, attachment: Attachment) {
         val api = api() ?: return
         show("正在下载 ${attachment.name}")
+        saveFile(attachment.name, attachment.type) { api.download(mailId, attachment.partId, it) }
+    }
+
+    /** 把 [write] 写出的内容存进手机的“下载”文件夹。 */
+    fun saveFile(name: String, type: String, write: suspend (OutputStream) -> Unit) {
         viewModelScope.launch {
             val resolver = getApplication<Application>().contentResolver
             val target = resolver.insert(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, attachment.name.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
-                    put(MediaStore.Downloads.MIME_TYPE, attachment.type)
+                    put(MediaStore.Downloads.DISPLAY_NAME, name.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
+                    put(MediaStore.Downloads.MIME_TYPE, type)
                     put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 },
@@ -524,7 +530,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             try {
-                resolver.openOutputStream(target)!!.use { api.download(mailId, attachment.partId, it) }
+                resolver.openOutputStream(target)!!.use { write(it) }
                 resolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
                 show("已保存到“下载”")
             } catch (error: IOException) {
@@ -538,7 +544,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun enter(service: HubService) {
         when {
             service.isKomari -> tab = Tab.KOMARI
-            service.needsLogin || service.kind !in PanelModel.KINDS -> {
+            !service.viewable || service.kind !in PanelModel.KINDS -> {
                 hub.editingService = service.id
                 settings = SettingsPage.SERVICES
             }

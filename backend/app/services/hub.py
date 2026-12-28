@@ -15,6 +15,7 @@ from app.services.komari import KomariClient
 from app.services.notices import NoticeRateError, NoticeService, notice_service
 from app.services.npm import NpmClient
 from app.services.outside import CodeRequired, Jobs, LoginRequired, Outside, ServiceError
+from app.services.renewlet import RenewletClient
 from app.services.substore import SubStoreClient
 
 
@@ -25,7 +26,7 @@ STATUS_SECONDS = 60
 # 输入两步验证码的时限和次数。
 TICKET_SECONDS = 300
 TICKET_TRIES = 5
-CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient, SubStoreClient)}
+CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient, SubStoreClient, RenewletClient)}
 
 
 def normalize_url(value: str) -> str:
@@ -135,7 +136,7 @@ class HubService:
         secret = json.loads(service["secret"] or "{}")
         shown |= {"account": secret.get("account") or "", "method": secret.get("method") or ""}
         # 分享链接用对外的域名，没有填写时就是服务自己的地址。
-        return {**shown, "shareUrl": secret.get("share") or service["base_url"]} if service["kind"] == "substore" else shown
+        return {**shown, "shareUrl": secret.get("share") or service["base_url"]} if service["kind"] in {"substore", "renewlet"} else shown
 
     # ---------- 用账号接入的服务 ----------
 
@@ -253,9 +254,20 @@ class HubService:
     def delete(self, service_id: str) -> None:
         """移除服务。"""
 
+        service = self.repository.service(service_id)
         self.repository.delete_service(service_id)
         self.cache.pop(service_id, None)
         self.statuses.pop(service_id, None)
+        if service and service["kind"] in self.kinds:
+            # 服务可能已经连不上，不让用户等。
+            threading.Thread(target=self._leave, args=(self.outside(service),), name="service-leave", daemon=True).start()
+
+    @staticmethod
+    def _leave(client: Outside) -> None:
+        try:
+            client.leave()
+        except Exception as exc:
+            logger.info("移除服务时没有退出登录：kind=%s error=%s", client.kind, exc)
 
     def nodes(self, service: dict[str, Any], fresh: bool = False) -> list[dict[str, Any]]:
         """读取节点；几秒内重复读取时使用刚才的结果。"""
@@ -407,10 +419,12 @@ class HubMonitor:
         if status["state"] == "login":
             # 登录失效时读不到其他内容，之前的事项先保留，避免恢复后重复提醒。
             if self.hub.repository.add_alert(service["id"], "login"):
-                self._notify(service, f"{service['name']} 需要重新登录", "登录状态已失效，在 App 的设置里重新登录后恢复提醒。", True)
-            return
+                self._notify(service, f"{service['name']} 需要重新登录", f"{status['error']}。请在 App 的“设置 → 服务管理”里处理。", True)
+            if not status.get("partial"):
+                return
         issues = status["issues"]
-        fresh_keys = self.hub.repository.sync_alerts(service["id"], [item["key"] for item in issues])
+        keys = [item["key"] for item in issues] + (["login"] if status["state"] == "login" else [])
+        fresh_keys = self.hub.repository.sync_alerts(service["id"], keys)
         fresh = [item for item in issues if item["key"] in fresh_keys]
         if len(fresh) > self.MERGE_ABOVE:
             self._notify(service, f"{service['name']} 有 {len(fresh)} 项需要留意", "\n".join(item["title"] for item in fresh), any(item["bad"] for item in fresh))

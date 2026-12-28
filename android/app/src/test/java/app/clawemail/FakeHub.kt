@@ -20,10 +20,14 @@ class FakeHub(private val now: Instant) {
     val sources = CopyOnWriteArrayList<JSONObject>()
     val npm = FakeNpm(now)
     val store = FakeSubStore(now)
+    val renewlet = FakeRenewlet()
     val actions = CopyOnWriteArrayList<JSONObject>()
 
     /** 服务器能否保存账号登录信息；为空时模拟旧版。 */
     var encryption: Boolean? = true
+
+    /** 正在等验证码的服务。 */
+    private var waiting = "npm"
 
     /** 已接入的服务登录失效。 */
     var loginLost = false
@@ -36,6 +40,10 @@ class FakeHub(private val now: Instant) {
         services += JSONObject("""{"id":"s1","kind":"substore","name":"我的订阅","baseUrl":"https://sub.example.com","hasSecret":true,"account":"","method":"address","shareUrl":"https://sub.example.com"}""")
     }
 
+    fun addRenewlet() {
+        services += JSONObject("""{"id":"r1","kind":"renewlet","name":"Renewlet","baseUrl":"https://renew.example.com","hasSecret":true,"account":"me@example.com","method":"account","shareUrl":"https://renew.example.com"}""")
+    }
+
     /** 登录服务：密码错误、需要验证码和成功三种情况。 */
     private fun login(body: JSONObject): JSONObject {
         if (body.getString("kind") == "substore") {
@@ -44,15 +52,17 @@ class FakeHub(private val now: Instant) {
             return JSONObject().put("service", overview(services.first { it.getString("kind") == "substore" }.put("name", body.getString("name"))))
         }
         if (body.getString("password") == "wrong") return error("邮箱或密码不正确")
+        waiting = body.getString("kind")
         if (body.getString("password") == "need-code") return JSONObject().put("ticket", "t1").put("seconds", 300).put("recovery", false)
         return entered(body)
     }
 
     private fun entered(body: JSONObject): JSONObject {
         loginLost = false
-        val old = services.firstOrNull { it.getString("kind") == "npm" }
-        if (old == null) addNpm()
-        val target = services.first { it.getString("kind") == "npm" }
+        renewlet.readonly("", "")
+        val kind = body.optString("kind", waiting)
+        if (services.none { it.getString("kind") == kind }) if (kind == "npm") addNpm() else addRenewlet()
+        val target = services.first { it.getString("kind") == kind }
         if (body.has("name")) target.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
         return JSONObject().put("service", overview(target))
     }
@@ -60,6 +70,10 @@ class FakeHub(private val now: Instant) {
     private fun overview(service: JSONObject): JSONObject {
         val item = JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
         if (service.getString("kind") == "substore") return item.put("state", "ok").put("summary", "${store.rows("subs").size} 条订阅 · ${store.rows("collections").size} 个组合").put("issues", store.issues())
+        if (service.getString("kind") == "renewlet") {
+            item.put("state", "ok").put("summary", "6 项使用中 · 30 天内 5 项要付").put("issues", renewlet.issues())
+            return if (loginLost) item.put("state", "login").put("error", "登录已到期，需要输入验证码") else item
+        }
         if (service.getString("kind") != "npm") return item
         return if (loginLost) item.put("state", "login").put("error", "登录已失效，请重新登录").put("issues", JSONArray())
         else item.put("state", "ok").put("summary", "${npm.rows("proxy-hosts").size + 2} 个站点 · ${npm.rows("certificates").size} 张证书").put("issues", npm.issues())
@@ -146,8 +160,11 @@ class FakeHub(private val now: Instant) {
     }
 
     private fun outside(method: String, service: String, path: String, body: JSONObject, raw: String, query: (String) -> String?): Any =
-        if (services.first { it.getString("id") == service }.getString("kind") == "npm") npm.answer(method, path, body, query)
-        else store.answer(method, path, if (raw.startsWith("[")) JSONArray(raw) else body, query)
+        when (services.first { it.getString("id") == service }.getString("kind")) {
+            "npm" -> npm.answer(method, path, body, query)
+            "renewlet" -> renewlet.answer(method, path, body, query)
+            else -> store.answer(method, path, if (raw.startsWith("[")) JSONArray(raw) else body, query)
+        }
 
     /** 不属于这些接口时返回 null；内容带 error 时表示失败。 */
     fun answer(route: String, body: JSONObject, raw: String, query: (String) -> String?): JSONObject? {

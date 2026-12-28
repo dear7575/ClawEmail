@@ -54,6 +54,7 @@ private fun Layer(model: AppModel, service: HubService, spot: Spot?, depth: Int,
         when (service.kind) {
             "npm" -> NpmPage(model, spot)
             "substore" -> SubStorePage(model, spot)
+            "renewlet" -> RenewletPage(model, spot)
         }
     }
     PushLayer(next != null, push, { panel.backTo(depth) }, backEnabled = backEnabled && panel.pages.size == depth + 1) {

@@ -58,6 +58,8 @@ data class HubService(
 ) {
     val isKomari get() = kind == "komari"
     val needsLogin get() = state == "login"
+    /** 登录到期，但还能用只读方式查看。 */
+    val viewable get() = !needsLogin || summary.isNotEmpty()
     /** 它的通知归在这个来源下。 */
     val sourceId get() = "svc-$id"
     val host get() = baseUrl.substringAfter("://")

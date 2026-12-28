@@ -59,7 +59,7 @@ fun HubServicesPage(model: AppModel, onBack: () -> Unit) {
                         services.forEachIndexed { index, service ->
                             if (index > 0) Divider(64.dp)
                             val (text, color) = when {
-                                service.needsLogin -> "需要登录" to palette.warning
+                                service.needsLogin -> (if (service.error.orEmpty().contains("验证码")) "需要验证码" else "需要登录") to palette.warning
                                 service.error != null -> "连不上" to palette.danger
                                 service.nodes == null -> "正在读取" to palette.text3
                                 else -> "正常" to palette.good
@@ -214,23 +214,32 @@ private fun AccountForm(model: AppModel, old: HubService?, kind: String, onBack:
     var token by remember(kind) { mutableStateOf("") }
     val busy = remember { mutableStateOf(false) }
     val byToken = method == "token"
+    val renewlet = kind == "renewlet"
+    val savedShare = old?.shareUrl?.takeIf { it != old.baseUrl }.orEmpty()
+    var share by rememberSaveable(kind) { mutableStateOf(savedShare) }
     // 只改名称时不用重新登录。
-    val renameOnly = old != null && !old.needsLogin && password.isEmpty() && token.isEmpty() && url == old.baseUrl
+    val renameOnly = old != null && !old.needsLogin && password.isEmpty() && token.isEmpty() && url == old.baseUrl && method == old.method && share.trim() == savedShare
+    // 服务器上已经有密码，地址和邮箱没变时不用再填。
+    val passwordKept = renewlet && old != null && old.method == "account" && url == old.baseUrl && account == old.account
     Box(Modifier.alpha(if (ready == true) 1f else 0.5f)) {
-        Form(if (byToken) TOKEN_NOTE else "密码只用来登录一次，不会保存；登录状态加密保存在你的服务器上，手机里不留。") {
+        Form(if (renewlet) RENEWLET_NOTE else if (byToken) TOKEN_NOTE else "密码只用来登录一次，不会保存；登录状态加密保存在你的服务器上，手机里不留。") {
             old?.error?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), if (old.needsLogin) palette.warning else palette.danger, lines = 4) }
             FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 ${look.short}") }
-            Segments(listOf("account" to "账号登录", "token" to "Token"), method) { method = it }
+            Segments(listOf("account" to "账号登录", "token" to if (renewlet) "只读 Token" else "Token"), method) { method = it }
             AddressField("地址", url, "https://${kind}.example.com") { url = it }
-            if (byToken) FieldGroup("Token") { SecretField(token, { token = it }, if (old != null) "重新登录时填写" else "粘贴 Token") }
+            if (byToken) FieldGroup("Token") { SecretField(token, { token = it }, if (old != null) "重新登录时填写" else if (renewlet) "以 rlt_ 开头" else "粘贴 Token") }
             else {
                 FieldGroup("邮箱") { Field(account, { account = it }, "admin@example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) }
-                FieldGroup("密码") { SecretField(password, { password = it }, if (old != null) "重新登录时填写" else "密码") }
+                FieldGroup("密码") { SecretField(password, { password = it }, if (passwordKept) "已保存，没改过就不用填" else if (old != null) "重新登录时填写" else "密码") }
             }
-            val filled = if (byToken) token.isNotBlank() else account.isNotBlank() && password.isNotEmpty()
+            if (renewlet) {
+                AddressField("对外的域名（可选）", share, "https://renewlet.example.com") { share = it }
+                Label("上面填内网地址时才需要，日历订阅和公开状态页的链接会用这个域名。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3, lines = 3)
+            }
+            val filled = if (byToken) token.isNotBlank() else account.isNotBlank() && (password.isNotEmpty() || passwordKept)
             if (renameOnly) SubmitButton("保存", enabled = name.isNotBlank() && name != old.name, busy = busy, onDone = onBack) { model.hub.rename(old, name) }
             else {
-                val form = LoginForm(kind, name, url, if (byToken) "" else account, if (byToken) "" else password, if (byToken) token else "")
+                val form = LoginForm(kind, name, url, if (byToken) "" else account, if (byToken) "" else password, if (byToken) token else "", if (renewlet) share else null)
                 var waiting by remember { mutableStateOf(false) }
                 SubmitButton(if (old == null) "登录" else "重新登录", enabled = ready == true && filled && name.isNotBlank() && url.isNotBlank(), busy = busy, onDone = { if (!waiting) onBack() }) {
                     waiting = false
@@ -243,6 +252,8 @@ private fun AccountForm(model: AppModel, old: HubService?, kind: String, onBack:
         }
     }
 }
+
+private const val RENEWLET_NOTE = "用账号登录可以新增、修改和续费。只读 Token 只能查看，在 Renewlet 的设置里创建。\n密码只加密保存在你的服务器上，用来在登录到期后自动重新登录，手机里不留。"
 
 private const val TOKEN_NOTE = "粘贴已有的 Token，服务器会换成 30 天有效的，并每天自动续期。加密保存在你的服务器上，手机里不留。"
 

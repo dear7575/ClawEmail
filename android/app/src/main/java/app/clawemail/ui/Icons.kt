@@ -86,6 +86,7 @@ object Glyph {
     val Tag = line("M4.500 5.500a1 1 0 0 1 1-1h6l8 8-7 7-8-8Z", "M8.500 8.500v.1")
     val Archive = line("M4.500 5h15v4h-15Z", "M6 9v9.500a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9M10 13h4")
     val Upload = line("M12 14.500v-10M8 8l4-4 4 4", "M4.500 14v3.500a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V14")
+    val Calendar = line("M6 6h12a1.500 1.500 0 0 1 1.500 1.500v10.500a1.500 1.500 0 0 1-1.500 1.500H6A1.500 1.500 0 0 1 4.500 18V7.500A1.500 1.500 0 0 1 6 6Z", "M4.500 10.500h15M8.500 4v3.500M15.500 4v3.500")
     val Moon = line("M19 14.200A7.500 7.500 0 0 1 9.800 5a7.500 7.500 0 1 0 9.200 9.200Z")
 
     private fun line(vararg paths: String, width: Float = 1.7f): ImageVector =

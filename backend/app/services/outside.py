@@ -140,6 +140,9 @@ class Outside:
 
         return ""
 
+    def leave(self) -> None:
+        """用户移除服务后清理在那边留下的内容。"""
+
     # ---------- 公共部分 ----------
 
     def rule(self, method: str, segments: list[str]) -> Rule:
