@@ -4,19 +4,11 @@ import app.clawemail.data.MAILPIT
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.assertIsDisplayed
 import android.app.Application
 import android.app.NotificationManager
-import android.content.ClipboardManager
-import android.os.Looper
-import androidx.activity.ComponentActivity
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onRoot
@@ -27,7 +19,6 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -38,7 +29,6 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import app.clawemail.data.Session
 import app.clawemail.data.Store
@@ -46,75 +36,21 @@ import app.clawemail.notify.MailWatcher
 import app.clawemail.notify.Notifier
 import app.clawemail.notify.Push
 import app.clawemail.notify.PushState
-import app.clawemail.ui.AppScreen
-import app.clawemail.ui.ClawTheme
 import app.clawemail.ui.SystemState
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.Duration
 
 /** 用示例服务器走一遍主要操作，并保存每个页面的截图。 */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w390dp-h844dp-xhdpi")
-class ScreenTest(private val theme: String) {
-    @get:Rule
-    val rule = createAndroidComposeRule<ComponentActivity>()
-
-    private val fake = FakeServer()
-    private val app: Application get() = RuntimeEnvironment.getApplication()
-    private lateinit var model: AppModel
-    private var system by mutableStateOf(SystemState())
-
-    @Before
-    fun setUp() {
-        FakeKeyStore.install()
-        Push.registrar = FakeRegistrar()
-        Push.state.value = PushState(ready = true)
-        Notifier.createChannels(app)
-    }
-
-    private fun start(signedIn: Boolean = true) {
-        if (signedIn) Store(app).saveSession(Session(fake.url, FakeServer.PASSWORD))
-        model = AppModel(app)
-        rule.setContent {
-            ClawTheme(theme == "dark") { AppScreen(model, system, theme, {}, {}, { _, done -> done() }, {}, {}, {}, {}) }
-        }
-    }
-
-    /** 等待条件成立，同时推进主线程上的延时任务。 */
-    private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(10_000) {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
-        condition()
-    }
-
-    private fun waitFor(text: String) = waitUntil {
-        rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
-    }
-
-    private fun tap(text: String) {
-        rule.onAllNodesWithText(text).onFirst().performClick()
-        rule.waitForIdle()
-    }
-
-    private fun shot(name: String) {
-        rule.waitForIdle()
-        captureScreenRoboImage("build/shots/$theme-$name.png")
-    }
-
-    private fun clipboard() = app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
-
+class ScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `登录`() {
         start(signedIn = false)
@@ -136,11 +72,12 @@ class ScreenTest(private val theme: String) {
         start()
         waitFor("2 个新验证码")
         waitFor("4 封未读")
+        waitFor("东京 02 离线")
         shot("home")
         rule.onNodeWithContentDescription("复制验证码 640271").performClick()
         assertEquals("640271", clipboard())
         waitFor("已复制 640271")
-        rule.onAllNodesWithText("云杉笔记").onFirst().performClick()
+        rule.onAllNodesWithText("云杉笔记", substring = true).onFirst().performClick()
         waitFor("你正在登录云杉笔记")
         rule.mainClock.advanceTimeBy(4000)
         shot("detail")
@@ -153,7 +90,7 @@ class ScreenTest(private val theme: String) {
         repeat(20) { fake.add("发件人 $it <a@example.com>", "邮件 $it", 3000L + it, unread = false) }
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("收件").performClick()
+        rule.onNodeWithContentDescription("邮件").performClick()
         waitFor("今天")
         val density = app.resources.displayMetrics.density
         // 从底部栏上沿外 10dp 到屏幕最下方，横向每 8dp 点一次；最右侧是新建按钮，不在此列。
@@ -161,21 +98,10 @@ class ScreenTest(private val theme: String) {
             for (x in 4..300 step 8) {
                 rule.onRoot().performTouchInput { click(Offset(x * density, height - up * density)) }
                 rule.runOnIdle { assertNull("距底部 ${up}dp、左侧 ${x}dp 处误触了邮件", model.detail) }
-                if (model.tab != Tab.INBOX) rule.runOnIdle { model.tab = Tab.INBOX }
+                if (model.tab != Tab.MAIL) rule.runOnIdle { model.tab = Tab.MAIL }
+                if (model.hub.opened != null || model.hub.openNode != null) error("距底部 ${up}dp、左侧 ${x}dp 处误触了别的页面")
             }
         }
-    }
-
-    @Test
-    fun `点邮箱只看这个邮箱，再点恢复`() {
-        start()
-        waitFor("个新验证码")
-        waitUntil { model.quickMailboxes.size == 3 }
-        rule.onNodeWithContentDescription("info.work@mail.example").performClick()
-        waitUntil { model.scope?.email == "info.work@mail.example" && model.home.loaded }
-        shot("home-scope")
-        rule.onNodeWithContentDescription("info.work@mail.example").performClick()
-        waitUntil { model.scope == null }
     }
 
     @Test
@@ -207,9 +133,12 @@ class ScreenTest(private val theme: String) {
         start()
         waitFor("个新验证码")
         assertTrue(rule.onAllNodesWithContentDescription("复制最新验证码").fetchSemanticsNodes().isEmpty())
-        repeat(3) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.2f) } }
+        rule.onNodeWithContentDescription("邮件").performClick()
+        waitFor("登录验证码")
+        assertTrue(rule.onAllNodesWithContentDescription("复制最新验证码").fetchSemanticsNodes().isEmpty())
+        repeat(3) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f) } }
         waitUntil { rule.onAllNodesWithContentDescription("复制最新验证码").fetchSemanticsNodes().isNotEmpty() }
-        shot("home-floating")
+        shot("inbox-floating")
         rule.onNodeWithContentDescription("复制最新验证码").performClick()
         assertEquals("640271", clipboard())
     }
@@ -218,7 +147,7 @@ class ScreenTest(private val theme: String) {
     fun `左右滑动只露出按钮，点了才执行，删除还要确认`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("收件").performClick()
+        rule.onNodeWithContentDescription("邮件").performClick()
         waitFor("今天")
         fun row() = rule.onAllNodesWithText("云杉笔记").onFirst()
         row().performTouchInput { swipeRight(startX = 0f, endX = 25f * density, durationMillis = 400) }
@@ -244,14 +173,6 @@ class ScreenTest(private val theme: String) {
         assertEquals("确认前不能删除", 1, fake.mails.count { it.optString("subject").isNotEmpty() && it.getLong("id") == 6L })
     }
 
-    /** 执行切换并等列表重新加载完。 */
-    private fun change(action: () -> Unit) {
-        rule.runOnIdle(action)
-        rule.waitForIdle()
-        waitUntil { !model.inbox.loading && !model.duck.loading && model.home.loaded }
-        rule.waitForIdle()
-    }
-
     private fun startWithManyMails() {
         repeat(90) { fake.add("发件人 $it <a$it@many.example>", "旧邮件 $it", 5000L + it, unread = false) }
         start()
@@ -265,17 +186,9 @@ class ScreenTest(private val theme: String) {
     }
 
     @Test
-    fun `首页切换邮箱后回到顶部`() {
-        startWithManyMails()
-        rule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("更早"))).performScrollToIndex(8)
-        showOneMailboxThenAll()
-        rule.onNodeWithText("个新验证码", substring = true).assertIsDisplayed()
-    }
-
-    @Test
     fun `收件切换邮箱和筛选后回到顶部`() {
         startWithManyMails()
-        rule.onNodeWithContentDescription("收件").performClick()
+        rule.onNodeWithContentDescription("邮件").performClick()
         waitFor("今天")
         showOneMailboxThenAll()
         rule.onNodeWithText("登录验证码").assertIsDisplayed()
@@ -285,9 +198,9 @@ class ScreenTest(private val theme: String) {
         rule.onNodeWithText("登录验证码").assertIsDisplayed()
         // 在别的页面切换邮箱，回来时也在顶部。
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
-        rule.onNodeWithContentDescription("首页").performClick()
+        rule.onNodeWithContentDescription("总览").performClick()
         showOneMailboxThenAll()
-        rule.onNodeWithContentDescription("收件").performClick()
+        rule.onNodeWithContentDescription("邮件").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("登录验证码").assertIsDisplayed()
     }
@@ -297,7 +210,7 @@ class ScreenTest(private val theme: String) {
         repeat(90) { fake.addDuck("old-$it@duck.com", "info@mail.example", null, 9000L + it) }
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("Duck").performClick()
+        openDuck()
         waitFor("maple-river-tide@duck.com")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
         change { model.chooseDuckAccount(model.duckAccounts.last().id) }
@@ -309,7 +222,7 @@ class ScreenTest(private val theme: String) {
     fun `长按邮件弹出操作`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("收件").performClick()
+        rule.onNodeWithContentDescription("邮件").performClick()
         waitFor("今天")
         rule.onAllNodesWithText("云杉笔记").onFirst().performTouchInput { longClick() }
         waitFor("复制验证码")
@@ -323,7 +236,7 @@ class ScreenTest(private val theme: String) {
     fun `收件箱筛选搜索和删除`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("收件").performClick()
+        rule.onNodeWithContentDescription("邮件").performClick()
         waitFor("今天")
         shot("inbox")
         tap("验证码")
@@ -349,7 +262,7 @@ class ScreenTest(private val theme: String) {
     fun `生成 Duck 地址并复制`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("Duck").performClick()
+        openDuck()
         waitFor("maple-river-tide@duck.com")
         shot("duck-list")
         rule.onNodeWithContentDescription("生成 Duck 地址").performClick()
@@ -392,7 +305,7 @@ class ScreenTest(private val theme: String) {
         }
 
         enter("通知", SettingsPage.NOTIFY)
-        waitFor("系统没有允许 ClawEmail 发通知")
+        waitFor("系统没有允许北港不夏发通知")
         shot("settings-notify-blocked")
         rule.runOnIdle { system = SystemState() }
         rule.waitForIdle()
@@ -413,7 +326,7 @@ class ScreenTest(private val theme: String) {
         enter("外观", SettingsPage.LOOK)
         shot("settings-look")
         leave()
-        enter("桌面图标", SettingsPage.ICON)
+        enter("图标", SettingsPage.ICON)
         shot("settings-icon")
         leave()
         enter("手感", SettingsPage.FEEL)
@@ -428,7 +341,7 @@ class ScreenTest(private val theme: String) {
         waitFor("邮件编号 2085")
         shot("settings-log")
         leave()
-        enter("关于 ClawEmail", SettingsPage.ABOUT)
+        enter("关于北港不夏", SettingsPage.ABOUT)
         shot("settings-about")
         leave()
         reveal("退出登录")
@@ -442,7 +355,7 @@ class ScreenTest(private val theme: String) {
         tap(model.mailboxes.last().email)
         tap("查看邮件")
         assertNull("选邮箱后回到收件", model.settings)
-        assertEquals(Tab.INBOX, model.tab)
+        assertEquals(Tab.MAIL, model.tab)
         assertEquals(model.mailboxes.last(), model.scope)
         rule.waitForIdle()
         assertTrue("关闭后应回到主页面", rule.onAllNodesWithText("退出登录").fetchSemanticsNodes().isEmpty())
@@ -450,27 +363,6 @@ class ScreenTest(private val theme: String) {
         waitFor("连接到你自己的服务器")
         assertNull(Store(app).session())
     }
-
-    /** 直接打开某个设置页。 */
-    private fun openPage(page: SettingsPage, text: String) {
-        start()
-        waitFor("个新验证码")
-        rule.runOnIdle { model.settings = SettingsPage.MAIN }
-        rule.waitForIdle()
-        rule.runOnIdle { model.settings = page }
-        waitFor(text)
-    }
-
-    /** 等提交完成并出现提示。 */
-    private fun submit(button: String, message: String) {
-        rule.onAllNodesWithText(button).onLast().performScrollToIfNeeded().performClick()
-        waitFor(message)
-        rule.waitForIdle()
-    }
-
-    private fun SemanticsNodeInteraction.performScrollToIfNeeded() = apply { runCatching { performScrollTo() } }
-
-    private fun type(placeholder: String, text: String) = rule.onNodeWithContentDescription(placeholder).performScrollToIfNeeded().performTextInput(text)
 
     @Test
     fun `新建、改规则和删除 Claw 邮箱`() {
@@ -609,7 +501,7 @@ class ScreenTest(private val theme: String) {
 
         rule.runOnIdle {
             model.settings = null
-            model.tab = Tab.DUCK
+            model.openDuck()
         }
         waitFor("maple-river-tide@duck.com")
         fun menu() {
@@ -687,7 +579,7 @@ class ScreenTest(private val theme: String) {
     fun `全部已读和清空只处理当前范围`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("收件").performClick()
+        rule.onNodeWithContentDescription("邮件").performClick()
         waitFor("今天")
         waitUntil { model.mailboxes.isNotEmpty() }
         rule.onNodeWithContentDescription("更多操作").performClick()

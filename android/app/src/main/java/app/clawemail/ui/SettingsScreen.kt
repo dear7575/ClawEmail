@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import app.clawemail.AppIcon
 import app.clawemail.AppModel
 import app.clawemail.BuildConfig
 import app.clawemail.SettingsPage
@@ -72,7 +74,7 @@ fun SettingsScreen(
     theme: String,
     onTheme: (String) -> Unit,
     onFingerprint: (Boolean, () -> Unit) -> Unit,
-    onLightIcon: (Boolean) -> Unit,
+    onIcon: (AppIcon) -> Unit,
     onAllowNotifications: () -> Unit,
     onAllowBackground: () -> Unit,
     onAllowIsland: () -> Unit,
@@ -81,7 +83,6 @@ fun SettingsScreen(
     var notify by remember { mutableStateOf(store.notify) }
     var keepConnected by remember { mutableStateOf(store.keepConnected) }
     var fingerprint by remember { mutableStateOf(store.fingerprint) }
-    var lightIcon by remember { mutableStateOf(store.lightIcon) }
     var leaving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.loadServer() }
     val push by Push.state.collectAsState()
@@ -96,6 +97,25 @@ fun SettingsScreen(
 
     PageFrame("设置", { model.settings = null }, Modifier.beneath(motion).then(if (sub != null) Modifier.clearAndSetSemantics {} else Modifier)) {
         block(14.dp) { AccountCard(model) { model.settings = SettingsPage.ACCOUNT } }
+        // 头像上有红点时，进来先看到是哪一项。
+        val blocked = notify && !system.notificationsAllowed
+        val broken = notify && !keepConnected && push.error != null
+        if (blocked || broken) block {
+            Group("需要处理") {
+                if (blocked) SettingRow("系统没有允许发通知", Glyph.Bell, tint = palette.danger, go = Go.NEXT) { model.settings = SettingsPage.NOTIFY }
+                if (blocked && broken) Divider()
+                if (broken) SettingRow("系统推送不可用", Glyph.Link, tint = palette.danger, go = Go.NEXT) { model.settings = SettingsPage.CONNECT }
+            }
+        }
+        block {
+            Group("管理中心") {
+                SettingRow("服务管理", Glyph.Apps, value = model.hub.services?.let { "${it.size}" }, go = Go.NEXT) { model.settings = SettingsPage.SERVICES }
+                Divider()
+                SettingRow("通知来源", Glyph.Bell, value = model.hub.sources?.let { "${it.size}" }, go = Go.NEXT) { model.settings = SettingsPage.SOURCES }
+                Divider()
+                SettingRow("底栏图标", Glyph.Dock, value = "${model.dock.size}", go = Go.NEXT) { model.settings = SettingsPage.DOCK }
+            }
+        }
         block {
             val (mailpit, claw) = model.mailboxes.partition { it.fromMailpit }
             Group("邮箱") {
@@ -130,12 +150,11 @@ fun SettingsScreen(
         }
         block {
             Group("这台设备") {
-                val blocked = notify && !system.notificationsAllowed
                 SettingRow("通知", Glyph.Bell, value = if (blocked) "需要处理" else onOff(notify), valueColor = if (blocked) palette.danger else palette.text2, go = Go.NEXT) { model.settings = SettingsPage.NOTIFY }
                 Divider()
                 SettingRow("外观", Glyph.Look, value = themeName(theme), go = Go.NEXT) { model.settings = SettingsPage.LOOK }
                 Divider()
-                SettingRow("桌面图标", Glyph.Apps, value = if (lightIcon) "浅色" else "深色", go = Go.NEXT, trailing = { BrandMark(22.dp, dark = !lightIcon) }) { model.settings = SettingsPage.ICON }
+                SettingRow("图标", Glyph.Apps, value = model.icon.label, go = Go.NEXT, trailing = { BrandMark(22.dp) }) { model.settings = SettingsPage.ICON }
                 Divider()
                 SettingRow("手感", Glyph.Touch, value = onOff(model.feelOn), go = Go.NEXT) { model.settings = SettingsPage.FEEL }
                 Divider()
@@ -144,7 +163,6 @@ fun SettingsScreen(
         }
         block {
             Group("推送") {
-                val broken = notify && !keepConnected && push.error != null
                 SettingRow(
                     "接收方式", Glyph.Link, value = if (broken) "需要处理" else if (keepConnected) "常驻连接" else "系统推送",
                     valueColor = if (broken) palette.danger else palette.text2, go = Go.NEXT,
@@ -157,7 +175,7 @@ fun SettingsScreen(
         }
         block {
             Group("关于") {
-                SettingRow("关于 ClawEmail", Glyph.Info, value = BuildConfig.VERSION_NAME, go = Go.NEXT) { model.settings = SettingsPage.ABOUT }
+                SettingRow("关于北港不夏", Glyph.Info, value = BuildConfig.VERSION_NAME, go = Go.NEXT) { model.settings = SettingsPage.ABOUT }
             }
         }
         block { Group { SettingRow("退出登录", Glyph.Leave, tint = palette.danger, feel = Feel.HEAVY) { leaving = true } } }
@@ -166,6 +184,9 @@ fun SettingsScreen(
     PushLayer(sub != null, motion, back, backEnabled = model.detail == null) {
         when (last) {
             SettingsPage.ACCOUNT -> AccountPage(model, back)
+            SettingsPage.SERVICES -> HubServicesPage(model, back)
+            SettingsPage.SOURCES -> SourcesPage(model, back)
+            SettingsPage.DOCK -> DockPage(model, back)
             SettingsPage.CLAW -> MailboxPage(model, false, back)
             SettingsPage.MAILPIT -> MailboxPage(model, true, back)
             SettingsPage.DUCK -> DuckAccountsPage(model, back)
@@ -185,10 +206,7 @@ fun SettingsScreen(
                 model.setKeepConnected(it)
             }, push, link, onAllowBackground, back)
             SettingsPage.LOOK -> LookPage(theme, onTheme, back)
-            SettingsPage.ICON -> IconPage(lightIcon, {
-                lightIcon = it
-                onLightIcon(it)
-            }, back)
+            SettingsPage.ICON -> IconPage(model.icon, onIcon, back)
             SettingsPage.FEEL -> PageFrame("手感", back) {
                 block(14.dp) {
                     Group(note = "还需在手机系统里打开“触感反馈”。") { SwitchRow("按键震动", model.feelOn, Glyph.Touch) { model.setFeel(it) } }
@@ -206,7 +224,7 @@ fun SettingsScreen(
                 block(28.dp) {
                     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                         BrandMark(72.dp)
-                        Label("ClawEmail", Type.title.copy(fontSize = 18.sp), Modifier.padding(top = 8.dp))
+                        Label("北港不夏", Type.title.copy(fontSize = 18.sp), Modifier.padding(top = 8.dp))
                         Label("版本 ${BuildConfig.VERSION_NAME}", Type.facts, color = palette.text3)
                     }
                 }
@@ -217,7 +235,7 @@ fun SettingsScreen(
     }
 
     if (leaving) {
-        ConfirmDialog("退出登录？", "这台手机将不再收到新邮件通知，服务器上的邮件不受影响。", "退出", { leaving = false }) {
+        ConfirmDialog("退出登录？", "这台手机将不再收到任何通知，服务器上的邮件不受影响。", "退出", { leaving = false }) {
             model.logout()
             null
         }
@@ -240,7 +258,7 @@ private fun AccountCard(model: AppModel, onClick: () -> Unit) = Card(Modifier.ta
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         BrandMark(54.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Label("ClawEmail", Type.title.copy(fontSize = 18.sp))
+            Label("北港不夏", Type.title.copy(fontSize = 18.sp))
             Label(model.session?.host.orEmpty(), Type.value, color = palette.text3)
         }
         Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
@@ -298,11 +316,11 @@ private fun NotifyPage(
     val bad = palette.danger
     PageFrame("通知", onBack) {
         if (notify && !system.notificationsAllowed) {
-            block(14.dp) { Notice("系统没有允许 ClawEmail 发通知", "新邮件和验证码都不会提醒，请在系统设置里打开。", "前往系统设置", onAllowNotifications) }
+            block(14.dp) { Notice("系统没有允许北港不夏发通知", "邮件、验证码和其他通知都不会提醒，请在系统设置里打开。", "前往系统设置", onAllowNotifications) }
         }
         block(if (notify && !system.notificationsAllowed) 20.dp else 14.dp) {
             Group("通知总控") {
-                SwitchRow("新邮件通知", notify, Glyph.Bell, onChange = onNotify)
+                SwitchRow("接收通知", notify, Glyph.Bell, onChange = onNotify)
                 Divider()
                 SettingRow(
                     "横幅与铃声", Glyph.Tune, value = if (system.notificationsAllowed) "已允许" else "未允许",
@@ -346,16 +364,16 @@ private fun ConnectPage(
     push: PushState, link: Link, onAllowBackground: () -> Unit, onBack: () -> Unit,
 ) = PageFrame("接收方式", onBack) {
     val broken = notify && !keepConnected && push.error != null
-    if (broken) block(14.dp) { Notice("系统推送不可用", "${push.error}。在恢复之前，每 15 分钟检查一次新邮件。", "重试", model::retryPush) }
+    if (broken) block(14.dp) { Notice("系统推送不可用", "${push.error}。在恢复之前，每 15 分钟检查一次。", "重试", model::retryPush) }
     block(if (broken) 20.dp else 14.dp) {
-        Group("新邮件怎样送到手机") {
+        Group("通知怎样送到手机") {
             WayRow("系统推送", "由谷歌服务送达，通知栏没有常驻通知", Glyph.Send, !keepConnected) { onKeep(false) }
             Divider()
             WayRow("常驻连接", "不依赖谷歌服务，通知栏会一直有一条通知", Glyph.Link, keepConnected) { onKeep(true) }
         }
     }
     block {
-        Group("状态", "部分国产手机还需在系统的应用管理里允许 ClawEmail 自启动，否则息屏后可能收不到。") {
+        Group("状态", "部分国产手机还需在系统的应用管理里允许北港不夏自启动，否则息屏后可能收不到。") {
             val (dot, text) = when {
                 !notify -> palette.faint to "通知已关闭"
                 keepConnected && link == Link.ONLINE -> palette.good to "已连接"
@@ -410,23 +428,13 @@ private fun LookPage(theme: String, onTheme: (String) -> Unit, onBack: () -> Uni
     }
 }
 
-@Composable
-private fun IconPage(light: Boolean, onLight: (Boolean) -> Unit, onBack: () -> Unit) = PageFrame("桌面图标", onBack) {
-    block(14.dp) {
-        Group(note = "更换后桌面可能需要几秒才会更新。", padding = PaddingValues(horizontal = 12.dp, vertical = 18.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-                listOf(false to "深色", true to "浅色").forEach { (value, name) ->
-                    Pick(name, light == value, Modifier.width(84.dp), { if (light != value) onLight(value) }) { Box(Modifier.fillMaxWidth().padding(vertical = 5.dp), Alignment.Center) { BrandMark(64.dp, dark = !value) } }
-                }
-            }
-        }
-    }
-}
-
 /** 带预览的单选项，选中时有蓝色外框和对勾。 */
 @Composable
-private fun Pick(name: String, on: Boolean, modifier: Modifier, onClick: () -> Unit, preview: @Composable (RoundedCornerShape) -> Unit) = Column(
-    modifier.clip(RoundedCornerShape(16.dp)).tap(feel = Feel.TICK, role = Role.RadioButton, onClick = onClick).semantics { selected = on }.padding(2.dp),
+internal fun Pick(name: String, on: Boolean, modifier: Modifier, onClick: () -> Unit, description: String? = null, preview: @Composable (RoundedCornerShape) -> Unit) = Column(
+    modifier.clip(RoundedCornerShape(16.dp)).tap(feel = Feel.TICK, role = Role.RadioButton, onClick = onClick).semantics {
+        selected = on
+        if (description != null) contentDescription = description
+    }.padding(2.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {

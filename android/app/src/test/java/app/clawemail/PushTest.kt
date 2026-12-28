@@ -12,6 +12,7 @@ import app.clawemail.data.Store
 import app.clawemail.notify.Hub
 import app.clawemail.notify.MailWatcher
 import app.clawemail.notify.Notifier
+import app.clawemail.notify.NoticeWatcher
 import app.clawemail.notify.Push
 import app.clawemail.notify.PushRegistrar
 import app.clawemail.notify.PushState
@@ -171,6 +172,46 @@ class PushTest {
         next.put("read_at", "2026-12-28T00:00:00Z")
         MailWatcher.check(app, session)
         assertEquals("在别处读过后收起", 0, shown.size)
+    }
+
+    private val notices get() = app.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.tag == "notice" }
+
+    private fun noticePayload(id: Long, body: String = "root 登录成功") = JSONObject().put("title", "SSH 登录提醒").put("body", body).put("mailId", JSONObject.NULL).put("code", JSONObject.NULL)
+        .put("noticeId", id).put("sourceName", "SSH 登录提醒").put("alert", false).put("silent", false).put("nightMute", false).toString().toByteArray()
+
+    @Test
+    fun `通知推送和查询不会重复提醒，在别处读过后收起`() = runBlocking {
+        NoticeWatcher.check(app, session)
+        assertEquals("首次登录不提醒已有通知", 0, notices.size)
+        val added = fake.hub.add("ssh", "SSH 登录提醒", "root 登录成功", 0)
+        val id = added.getLong("id")
+        Push.onContent(app, noticePayload(id))!!.join()
+        val shown = notices.single().notification
+        assertEquals("SSH 登录提醒", shown.extras.getString("android.title"))
+        assertEquals("root 登录成功", shown.extras.getString("android.text"))
+        assertEquals("notice", shown.channelId)
+        assertEquals("通知 $id：已显示", store.pushLog.first().result)
+
+        NoticeWatcher.check(app, session)
+        assertEquals("推送过的不再提醒", 1, notices.size)
+        // 没推送到的由查询补上；只进列表的不提醒。
+        fake.hub.add("ssh", "第二条", "", 0)
+        fake.hub.add("backup", "备份完成", "", 0)
+        NoticeWatcher.check(app, session)
+        assertEquals(setOf(id.toInt(), id.toInt() + 1), notices.map { it.id }.toSet())
+
+        added.put("unread", false)
+        NoticeWatcher.check(app, session)
+        assertEquals(listOf(id.toInt() + 1), notices.map { it.id })
+        Notifier.cancelNotices(app)
+        assertEquals("最后一条收起后分组标题也收起", 0, app.getSystemService(NotificationManager::class.java).activeNotifications.size)
+    }
+
+    @Test
+    fun `旧版服务器没有通知中心时不报错`() = runBlocking {
+        fake.hub.missing = true
+        NoticeWatcher.check(app, session)
+        assertEquals(-1L, store.lastNoticeId)
     }
 
     @Test

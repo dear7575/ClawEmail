@@ -8,6 +8,7 @@ import android.util.Log
 import app.clawemail.data.Api
 import app.clawemail.data.ApiException
 import app.clawemail.data.Mail
+import app.clawemail.data.Notice
 import app.clawemail.data.Session
 import app.clawemail.data.Store
 import app.clawemail.data.readable
@@ -67,7 +68,7 @@ private object GoogleRegistrar : PushRegistrar {
 }
 
 /**
- * 系统推送：新邮件由谷歌推送服务送达，App 不需要常驻后台。
+ * 系统推送：新邮件和通知由谷歌推送服务送达，App 不需要常驻后台。
  *
  * 开启时会让服务器发一条测试消息，手机确实收到才算可用。内容端到端加密，推送服务无法读取。
  */
@@ -211,7 +212,8 @@ object Push {
             return null
         }
         val mail = parseMail(data)
-        if (mail == null) {
+        val notice = parseNotice(data)
+        if (mail == null && notice == null) {
             // 测试消息只用来确认能收到，不打扰用户。
             if (echo?.complete(Unit) != true && !store.keepConnected && store.pushId != null) markReady(store)
             return null
@@ -219,7 +221,26 @@ object Push {
         val app = context.applicationContext
         app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "clawemail:push").acquire(10_000)
         Hub.changes.tryEmit(Unit)
-        return scope.launch { MailWatcher.pushed(app, mail) }
+        return scope.launch { if (mail != null) MailWatcher.pushed(app, mail) else if (notice != null) NoticeWatcher.pushed(app, notice) }
+    }
+
+    internal fun parseNotice(data: JSONObject): Notice? {
+        val id = data.optLong("noticeId").takeIf { it > 0 } ?: return null
+        val source = data.optString("sourceName")
+        return Notice(
+            id = id,
+            sourceId = null,
+            source = source,
+            kind = "",
+            title = data.optString("title"),
+            // 没有正文时服务器会填上来源名称。
+            body = data.optString("body").takeIf { it != source }.orEmpty(),
+            alert = data.optBoolean("alert"),
+            unread = true,
+            at = Instant.now(),
+            silent = data.optBoolean("silent"),
+            nightMute = data.optBoolean("nightMute"),
+        )
     }
 
     /** 推送内容里已带有验证码、发件人和主题，不用联网查询就能显示。 */

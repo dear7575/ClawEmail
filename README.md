@@ -47,6 +47,7 @@ scripts/
 | Duck 邮箱 | 保存 DuckDuckGo Email Protection Bearer Token；调用非官方邮箱生成接口；记录已生成 `@duck.com` 邮箱、备注和预期转发目标 | `backend/app/api/duck.py`、`backend/app/services/duck.py`、`frontend/app/App.tsx` |
 | 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
 | 桌面应用与系统通知 | 可从浏览器安装到手机或电脑桌面；收到新邮件时弹出系统通知，标题直接显示验证码，点击打开对应邮件 | `frontend/app/manifest.ts`、`frontend/public/sw.js`、`backend/app/services/web_push.py` |
+| 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线；接收脚本和软件的通知，兼容 Telegram Bot 的 `sendMessage` 和普通 Webhook，可按来源设置响铃、静音或只进列表 | `backend/app/api/hub.py`、`backend/app/api/notices.py` |
 | 前端体验 | 中英双语、暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
 
 ## 2. Claw 验证码登录链
@@ -165,6 +166,26 @@ POST   /api/telegram/commands/install
 DELETE /api/telegram/commands
 POST   /api/telegram/send
 POST   /api/telegram/webhook
+
+GET    /api/hub/overview             # 已接入的服务和节点状态
+GET    /api/hub/services
+POST   /api/hub/services
+PUT    /api/hub/services/:id
+DELETE /api/hub/services/:id
+POST   /api/hub/services/test
+GET    /api/hub/services/:id/nodes/:nodeId/history?hours=1|24|168
+GET    /api/notices?limit=&offset=&after=&unread=&alert=&sourceId=&keyword=
+POST   /api/notices/read
+DELETE /api/notices/:id
+GET    /api/notice-sources
+POST   /api/notice-sources
+PATCH  /api/notice-sources/:id
+DELETE /api/notice-sources/:id
+POST   /api/notice-sources/:id/token
+POST   /api/notice-sources/:id/test
+
+POST   /api/tg/bot<Token>/sendMessage   # 兼容 Telegram，用来源自己的 Token
+POST   /api/notify/<Token>              # Webhook，用来源自己的 Token
 ```
 
 请求样例：
@@ -272,15 +293,17 @@ DATABASE_PATH=./data/app.db
 
 ### 安卓 App
 
-`android/` 是原生安卓客户端（Kotlin + Jetpack Compose，支持安卓 10 及以上），用网页版的地址和密码登录。网页版的功能都有：收发和清理邮件，一键复制验证码，管理 Claw 邮箱、Duck 地址和各项服务器设置。
+`android/` 是原生安卓客户端（Kotlin + Jetpack Compose，支持安卓 10 及以上），用网页版的地址和密码登录。App 名称是“北港不夏”。网页版的功能都有：收发和清理邮件，一键复制验证码，管理 Claw 邮箱、Duck 地址和各项服务器设置；另外可以查看 Komari 的服务器状态，接收其他脚本和软件的通知。
 
 - 服务器地址必须是 `https`；密码用系统密钥库加密后保存在手机上。
-- 点左上角头像进入设置；通知、外观、指纹解锁和退出登录都在里面。
+- 点左上角头像进入设置；通知、外观、指纹解锁和退出登录都在里面。底部栏显示哪些图标、桌面图标用哪一款也在设置里选。
+- 接入 Komari：在“设置 → 服务管理”填写域名，站点不公开时再填 API Key。密钥只保存在服务器上，由服务器去读取。节点离线和恢复时会发通知。
+- 接收其他通知：在“设置 → 通知来源”添加来源。原来用 Telegram Bot 的脚本，把 `https://api.telegram.org` 换成 `https://<你的域名>/api/tg`，再换掉 Token 即可，Chat ID 不用改。其他软件可以把 JSON 发到 `https://<你的域名>/api/notify/<Token>`，例如 `{"title":"备份完成","message":"1.2 GB"}`，加上 `"alert": true` 按告警处理。
 - 新邮件通知默认走系统推送（谷歌服务），没有常驻通知。手机需要有谷歌服务，手机和服务器都要能连接 `fcm.googleapis.com`；服务器会使用“系统设置”里的代理地址。内容端到端加密。推送不可用时，设置里会显示原因，并改为每 15 分钟检查一次。“设置 → 推送记录”列出最近收到的推送，可与服务器日志里的 `mailId` 对照。
 - 没有谷歌服务的手机可在“设置 → 接收方式”改为“常驻连接”：通过与服务器的长连接（`/api/events`）送达，但通知栏会一直有一条常驻通知，并需要允许后台运行和自启动。
 - “验证码上岛”使用安卓 16 的实时通知，显示在哪里、是否显示由手机系统决定；可在“设置 → 通知”发送示例通知试一下。
 - 同一台手机如果还开着网页版的通知，会收到两次提醒，关掉其中一个即可。
-- 服务器需要更新到包含 `/api/mails?codes=true` 的版本，否则列表和通知里不显示验证码。
+- 服务器需要更新到包含 `/api/mails?codes=true` 的版本，否则列表和通知里不显示验证码；Komari 和通知中心需要 2.0 以上的服务器。
 
 构建需要 JDK 17 和 Android SDK：
 

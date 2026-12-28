@@ -10,13 +10,13 @@ self.addEventListener("push", (event) => {
     } catch {
         // 内容无法解析时仍需显示通知，否则浏览器会显示“网站已在后台更新”。
     }
-    const {title = "收到新邮件", body = "", mailId = null, code = null} = message;
+    const {title = "收到新邮件", body = "", mailId = null, code = null, noticeId = null} = message;
     event.waitUntil(self.registration.showNotification(title, {
         body,
         icon: "/icons/icon-192.png?v=3",
         badge: "/icons/badge.png?v=3",
-        // 同一封邮件重复送达时只保留一条。
-        tag: mailId ? `mail-${mailId}` : "clawemail",
+        // 同一封邮件或同一条通知重复送达时只保留一条。
+        tag: mailId ? `mail-${mailId}` : noticeId ? `notice-${noticeId}` : "clawemail",
         data: {mailId},
         actions: mailId && code ? [{action: "copy", title: "复制验证码"}] : []
     }));

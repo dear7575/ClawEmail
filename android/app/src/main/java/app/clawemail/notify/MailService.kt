@@ -137,6 +137,8 @@ class MailService : Service() {
                             Hub.link.value = Link.ONLINE
                             checkNow.trySend(Unit)
                         },
+                        // 不止一条时交给随后的查询处理。
+                        onNoticeRead = { id -> if (id != null) Notifier.cancelNotice(this, id) },
                         onMail = { readId ->
                             wakeLock.acquire(TimeUnit.SECONDS.toMillis(30))
                             Hub.changes.tryEmit(Unit)
@@ -169,9 +171,10 @@ class MailService : Service() {
             for (attempt in 1..3) {
                 try {
                     MailWatcher.check(this, session)
+                    NoticeWatcher.check(this, session)
                     break
                 } catch (error: IOException) {
-                    Log.i(TAG, "查询新邮件失败：${error.javaClass.simpleName}")
+                    Log.i(TAG, "查询新消息失败：${error.javaClass.simpleName}")
                     delay(attempt * 3000L)
                 }
             }
@@ -227,7 +230,7 @@ class MailService : Service() {
     }
 }
 
-/** 兜底：定时查一次新邮件，并检查推送或连接是否正常。 */
+/** 兜底：定时查一次新邮件和通知，并检查推送或连接是否正常。 */
 class PollJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -239,6 +242,7 @@ class PollJob : JobService() {
         scope.launch {
             try {
                 MailWatcher.check(this@PollJob, session)
+                NoticeWatcher.check(this@PollJob, session)
             } catch (error: IOException) {
                 Log.i(TAG, "定时查询失败：${error.javaClass.simpleName}")
             }

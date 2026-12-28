@@ -54,7 +54,7 @@ fun LoginScreen(model: AppModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BrandMark(72.dp)
-            Label("ClawEmail", Type.hello, Modifier.padding(top = 18.dp))
+            Label("北港不夏", Type.hello, Modifier.padding(top = 18.dp))
             Label("连接到你自己的服务器", Type.body, Modifier.padding(top = 4.dp, bottom = 28.dp), palette.text2)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(

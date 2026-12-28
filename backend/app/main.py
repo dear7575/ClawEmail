@@ -18,9 +18,11 @@ from app.api.claw_auth import router as claw_auth_router
 from app.api.duck import router as duck_router
 from app.api.events import router as events_router
 from app.api.health import router as health_router
+from app.api.hub import router as hub_router
 from app.api.inbucket import router as inbucket_router
 from app.api.mailboxes import router as mailboxes_router
 from app.api.mails import router as mails_router
+from app.api.notices import is_inbound, router as notices_router, safe_path
 from app.api.push import router as push_router
 from app.api.send import router as send_router
 from app.api.system import router as system_router
@@ -31,10 +33,12 @@ from app.core.logging import configure_logging
 from app.db.credential_migration import prepare_stored_credentials
 from app.db.settings_repository import settings_repository
 from app.services.claw_auth import claw_auth_service
+from app.services.hub import hub_monitor
 from app.services.inbucket import InbucketMonitor, inbucket_settings_service
 from app.services.mail_alerts import mail_alert_service
 from app.services.mails import mail_service
 from app.services.inbox_sync_scheduler import inbox_sync_scheduler
+from app.services.notices import notice_service
 from app.services.web_push import web_push_service
 
 
@@ -59,9 +63,13 @@ async def lifespan(_app: FastAPI):
     inbox_sync_scheduler.start()
     inbucket_monitor.start()
     mail_alert_service.start()
+    notice_service.start()
+    hub_monitor.start()
     try:
         yield
     finally:
+        hub_monitor.shutdown()
+        notice_service.shutdown()
         mail_alert_service.shutdown()
         inbucket_monitor.shutdown()
         inbox_sync_scheduler.shutdown()
@@ -80,6 +88,8 @@ def create_app() -> FastAPI:
     app.include_router(duck_router)
     app.include_router(telegram_router)
     app.include_router(push_router)
+    app.include_router(hub_router)
+    app.include_router(notices_router)
     app.include_router(events_router)
     app.include_router(claw_auth_router)
     app.include_router(mailboxes_router)
@@ -91,7 +101,7 @@ def create_app() -> FastAPI:
         """对 /api/ 路径执行后台密码校验。"""
 
         is_telegram_webhook = request.url.path == "/api/telegram/webhook"
-        if request.url.path.startswith("/api/") and not is_telegram_webhook:
+        if request.url.path.startswith("/api/") and not is_telegram_webhook and not is_inbound(request.url.path):
             header_password = request.headers.get("x-admin-password")
             query_password = request.query_params.get("token")
             # 经 Next.js 转发时对端恒为本机，来源取自 X-Forwarded-For；该头可伪造，由限流器的全局上限兜底。
@@ -121,10 +131,11 @@ def create_app() -> FastAPI:
         """记录请求入口、响应状态和耗时。"""
 
         started_at = time.perf_counter()
-        logger.info("%s %s <- incoming", request.method, request.url.path)
+        path = safe_path(request.url.path)
+        logger.info("%s %s <- incoming", request.method, path)
         response = await call_next(request)
         elapsed_ms = (time.perf_counter() - started_at) * 1000
-        logger.info("%s %s -> %s %.2fms", request.method, request.url.path, response.status_code, elapsed_ms)
+        logger.info("%s %s -> %s %.2fms", request.method, path, response.status_code, elapsed_ms)
         return response
 
     @app.exception_handler(ValidationError)

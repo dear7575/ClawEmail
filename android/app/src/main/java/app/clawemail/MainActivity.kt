@@ -3,9 +3,7 @@ package app.clawemail
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -28,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
 import app.clawemail.notify.EXTRA_MAIL
+import app.clawemail.notify.EXTRA_NOTICE
 import app.clawemail.notify.Hub
 import app.clawemail.notify.MailService
 import app.clawemail.notify.Notifier
@@ -75,7 +74,10 @@ class MainActivity : ComponentActivity() {
                     },
                     onUnlock = ::unlock,
                     onFingerprint = ::setFingerprint,
-                    onLightIcon = ::setLightIcon,
+                    onIcon = {
+                        model.chooseIcon(it)
+                        it.apply(this)
+                    },
                     onAllowNotifications = ::openNotificationSettings,
                     onAllowBackground = ::openBatterySettings,
                     onAllowIsland = ::openIslandSettings,
@@ -114,7 +116,10 @@ class MainActivity : ComponentActivity() {
 
     private fun openFrom(intent: Intent) {
         val id = intent.getLongExtra(EXTRA_MAIL, 0)
-        if (id > 0 && model.session != null) model.open(id)
+        if (model.session == null) return
+        if (id > 0) model.open(id)
+        val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
+        if (notice > 0) model.hub.open(notice)
     }
 
     private fun refreshSystem() {
@@ -154,7 +159,7 @@ class MainActivity : ComponentActivity() {
 
     // ---------- 指纹解锁 ----------
 
-    private fun unlock() = authenticate("解锁 ClawEmail") { model.locked = false }
+    private fun unlock() = authenticate("解锁北港不夏") { model.locked = false }
 
     /** 开关都要先验证，防止别人拿到手机后直接关掉。 */
     private fun setFingerprint(on: Boolean, done: () -> Unit) = authenticate(if (on) "开启指纹解锁" else "关闭指纹解锁") {
@@ -197,19 +202,6 @@ class MainActivity : ComponentActivity() {
     private fun applySecure() {
         if (model.store.fingerprint) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-    }
-
-    /** 切换桌面图标；先启用新入口再停用旧入口，桌面上始终有一个。 */
-    private fun setLightIcon(light: Boolean) {
-        model.store.lightIcon = light
-        fun set(name: String, on: Boolean) = packageManager.setComponentEnabledSetting(
-            ComponentName(this, "app.clawemail.$name"),
-            if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP,
-        )
-        val (on, off) = if (light) "IconLight" to "IconDark" else "IconDark" to "IconLight"
-        set(on, true)
-        set(off, false)
     }
 
     private companion object {

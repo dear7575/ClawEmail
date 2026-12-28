@@ -27,6 +27,7 @@ import app.clawemail.data.MAILPIT
 import app.clawemail.data.Mail
 import app.clawemail.data.MailDetail
 import app.clawemail.data.Mailbox
+import app.clawemail.data.Notice
 import app.clawemail.data.Session
 import app.clawemail.data.Store
 import app.clawemail.data.normalizeServer
@@ -49,12 +50,13 @@ import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 
-enum class Tab { HOME, INBOX, DUCK }
+/** 主要页面，顺序就是底部栏的默认顺序。[MAIL] 里再分收件和 Duck 地址。 */
+enum class Tab(val label: String) { HOME("总览"), MAIL("邮件"), KOMARI("Komari"), NOTICES("通知"), SERVICES("服务") }
 
 /** 从头像进入的设置；[MAIN] 为总览，其余为下一级页面。 */
 enum class SettingsPage {
     MAIN, ACCOUNT, CLAW, MAILPIT, DUCK, STATS, CLAW_LINK, MAILPIT_LINK, SYNC, NETWORK, TELEGRAM,
-    NOTIFY, LOOK, ICON, FEEL, LOCK, CONNECT, DEVICES, LOG, ABOUT,
+    SERVICES, SOURCES, DOCK, NOTIFY, LOOK, ICON, FEEL, LOCK, CONNECT, DEVICES, LOG, ABOUT,
 }
 
 enum class FilterKind { ALL, UNREAD, CODE, CONNECTION }
@@ -63,8 +65,6 @@ data class Filter(val kind: FilterKind, val label: String, val connectionId: Str
 
 data class HomeState(
     val codes: List<Mail> = emptyList(),
-    val unread: List<Mail> = emptyList(),
-    val earlier: List<Mail> = emptyList(),
     val unreadTotal: Int = 0,
     val loaded: Boolean = false,
     val error: String? = null,
@@ -120,7 +120,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var feelOn by mutableStateOf(store.feel)
         private set
 
+    /** 选用的图标，桌面和 App 内一起换。 */
+    var icon by mutableStateOf(AppIcon.of(store.icon))
+        private set
+
     var tab by mutableStateOf(Tab.HOME)
+
+    /** “邮件”页正在看 Duck 地址，而不是收件。 */
+    var duckOpen by mutableStateOf(false)
+        private set
+
+    /** 底部栏上的页面。 */
+    var dock by mutableStateOf(dockOf(store.dock))
+        private set
+
+    val hub = HubModel(this, viewModelScope)
+
+    /** 正在修改提醒方式的来源。 */
+    var levelOf by mutableStateOf<String?>(null)
 
     /** 正在显示的设置页，为空时没有打开设置。 */
     var settings by mutableStateOf<SettingsPage?>(null)
@@ -131,11 +148,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var mailboxes by mutableStateOf<List<Mailbox>>(emptyList())
         private set
 
-    /** 首页横排的邮箱，最近收到邮件的在前。 */
-    var quickMailboxes by mutableStateOf<List<Mailbox>>(emptyList())
+    var home by mutableStateOf(HomeState())
         private set
 
-    var home by mutableStateOf(HomeState())
+    /** 收件页当前范围内的未读数。 */
+    var scopeUnread by mutableStateOf(0)
         private set
     var filter by mutableStateOf(ALL)
         private set
@@ -159,7 +176,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private set
     var draft by mutableStateOf(Draft())
 
-    private var recentAddresses: List<String> = emptyList()
     private var homeJob: Job? = null
     private var inboxJob: Job? = null
     private var duckJob: Job? = null
@@ -218,7 +234,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         settings = null
         server = ServerState()
         draft = Draft()
-        quickMailboxes = emptyList()
+        hub.clear()
+        levelOf = null
+        duckOpen = false
+        scopeUnread = 0
         home = HomeState()
         inbox = ListState()
         duck = ListState()
@@ -240,19 +259,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loadHome()
         loadInbox(reset = false)
         if (mailboxes.isEmpty()) loadMailboxes()
-        if (tab == Tab.DUCK || duck.loaded) loadDuck(reset = false)
+        if (duck.loaded || (tab == Tab.MAIL && duckOpen)) loadDuck(reset = false)
+        loadConnections()
+        hub.reload()
     }
 
-    /** 下拉刷新：让服务器先从各邮箱收取一次。 */
+    /** 总览要提示断开的 Claw 账号。 */
+    private fun loadConnections() {
+        val api = api() ?: return
+        // 先等结果再复制：直接写在 copy 里会用等待前的旧内容，盖掉这期间读到的其他设置。
+        viewModelScope.launch { attempt { api.connections().let { server = server.copy(connections = it) } } }
+    }
+
+    /** 下拉刷新；看邮件时让服务器先从各邮箱收取一次。 */
     fun pull() {
         val api = api() ?: return
         if (refreshing) return
         refreshing = true
         viewModelScope.launch {
-            attempt { if (tab != Tab.DUCK) api.mails(limit = 1, connectionId = scope?.connectionId, mailbox = scope?.email, sync = true) }
+            attempt { if (tab == Tab.HOME || (tab == Tab.MAIL && !duckOpen)) api.mails(limit = 1, connectionId = scope?.connectionId, mailbox = scope?.email, sync = true) }
             reload()
             loadMailboxes()
             listOf(homeJob, inboxJob, duckJob).forEach { it?.join() }
+            hub.join()
             refreshing = false
         }
     }
@@ -260,7 +289,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun chooseScope(mailbox: Mailbox?) {
         scope = mailbox
         if (mailbox != null && filter.kind == FilterKind.CONNECTION) filter = ALL
-        home = HomeState()
         loadHome()
         loadInbox(reset = true)
     }
@@ -270,8 +298,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         keyword = ""
         filter = ALL
         chooseScope(box)
-        tab = Tab.INBOX
+        openInbox()
         settings = null
+    }
+
+    fun openInbox(next: Filter = filter) {
+        if (next != filter) chooseFilter(next)
+        duckOpen = false
+        tab = Tab.MAIL
     }
 
     private fun loadHome() {
@@ -280,12 +314,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         homeJob = viewModelScope.launch {
             try {
                 coroutineScope {
-                    val recent = async { api.mails(limit = 40, connectionId = scope?.connectionId, mailbox = scope?.email) }
-                    val unread = async { api.mails(limit = 20, unread = true, connectionId = scope?.connectionId, mailbox = scope?.email) }
-                    home = buildHome(recent.await().items, unread.await().items, unread.await().total, Instant.now())
-                    // 只看某个邮箱时保持原来的顺序，避免点一下就重排。
-                    if (scope == null) recentAddresses = recent.await().items.map { it.mailbox }.distinct()
-                    arrangeMailboxes()
+                    // 总览始终看全部邮箱，收件页的未读数按所选邮箱计算。
+                    val recent = async { api.mails(limit = 40) }
+                    val unread = async { api.mails(limit = 1, unread = true).total }
+                    val within = scope?.let { async { api.mails(limit = 1, unread = true, connectionId = it.connectionId, mailbox = it.email).total } } ?: unread
+                    home = buildHome(recent.await().items, unread.await(), Instant.now())
+                    scopeUnread = within.await()
                 }
             } catch (error: IOException) {
                 home = home.copy(error = failure(error))
@@ -347,11 +381,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun arrangeMailboxes() {
-        val order = recentAddresses.withIndex().associate { (index, email) -> email.lowercase() to index }
-        quickMailboxes = mailboxes.sortedBy { order[it.email.lowercase()] ?: Int.MAX_VALUE }.take(QUICK)
-    }
-
     private fun loadMailboxes() {
         val api = api() ?: return
         viewModelScope.launch { attempt { fetchMailboxes(api) } }
@@ -359,7 +388,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun fetchMailboxes(api: Api) {
         mailboxes = api.mailboxes().sortedWith(compareBy({ it.fromMailpit }, { it.email }))
-        arrangeMailboxes()
         // 正在查看的邮箱被删除后，回到全部邮箱。
         val current = scope ?: return
         if (mailboxes.none { it.key == current.key }) chooseScope(null)
@@ -368,7 +396,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---------- 邮件 ----------
 
     fun open(id: Long) {
-        val known = (home.codes + home.unread + home.earlier + inbox.items).firstOrNull { it.id == id }
+        val known = (home.codes + inbox.items).firstOrNull { it.id == id }
         detail = DetailState(id, known)
         Notifier.cancelMail(getApplication(), id)
         loadDetail(id)
@@ -423,7 +451,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** 把当前范围内的邮件全部标为已读。 */
     suspend fun markAllRead(): String? = action { api ->
         val count = api.markRead(keyword, rangeConnection, scope?.email)
-        if (rangeConnection == null && keyword.isBlank()) Notifier.cancelAll(getApplication())
+        if (rangeConnection == null && keyword.isBlank()) Notifier.cancelMails(getApplication())
         loadHome()
         loadInbox(reset = filter.kind == FilterKind.UNREAD)
         show(if (count > 0) "已标记 $count 封为已读" else "没有未读邮件")
@@ -476,7 +504,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---------- Duck ----------
 
     fun openDuck() {
-        tab = Tab.DUCK
+        tab = Tab.MAIL
+        duckOpen = true
         if (!duck.loaded && !duck.loading) loadDuck(reset = true)
     }
 
@@ -581,6 +610,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val api = api() ?: return
         loadMailboxes()
         loadDuckAccounts()
+        hub.loadServices()
+        hub.loadSources()
         serverJob?.cancel()
         server = server.copy(error = null)
         serverJob = viewModelScope.launch {
@@ -602,28 +633,28 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun saveSync(value: SyncSettings): String? = action { api ->
-        server = server.copy(sync = api.save(value))
+        api.save(value).let { server = server.copy(sync = it) }
         show("已保存")
     }
 
     suspend fun saveNetwork(value: NetworkSettings): String? = action { api ->
-        server = server.copy(network = api.save(value))
+        api.save(value).let { server = server.copy(network = it) }
         show("已保存")
     }
 
     suspend fun saveMailpit(url: String, user: String, password: String): String? = action { api ->
-        server = server.copy(mailpit = api.saveMailpit(url, user, password))
+        api.saveMailpit(url, user, password).let { server = server.copy(mailpit = it) }
         show("已保存")
     }
 
     suspend fun saveTelegram(value: TelegramSettings, token: String): String? = action { api ->
-        server = server.copy(telegram = api.saveTelegram(value, token))
+        api.saveTelegram(value, token).let { server = server.copy(telegram = it) }
         show("已保存")
     }
 
     suspend fun setTelegramCommands(on: Boolean): String? = action { api ->
         api.setTelegramCommands(on)
-        server = server.copy(telegram = api.telegram())
+        api.telegram().let { server = server.copy(telegram = it) }
         show(if (on) "已安装邮件命令" else "已卸载邮件命令")
     }
 
@@ -701,7 +732,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun afterConnection(api: Api) {
-        server = server.copy(connections = api.connections())
+        api.connections().let { server = server.copy(connections = it) }
         fetchMailboxes(api)
     }
 
@@ -715,6 +746,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun setFeel(on: Boolean) {
         store.feel = on
         feelOn = on
+    }
+
+    /** 滑动或菜单里直接删除，失败时用提示告知。 */
+    fun deleteNotice(notice: Notice) {
+        viewModelScope.launch { hub.delete(notice)?.let(::show) }
+    }
+
+    fun chooseIcon(next: AppIcon) {
+        store.icon = next.id
+        icon = next
+    }
+
+    /** [middle] 为总览和服务之间的页面。 */
+    fun arrangeDock(middle: List<Tab>) {
+        store.dock = middle.joinToString(",") { it.name }
+        dock = dockOf(store.dock)
     }
 
     /** 选择系统推送或常驻连接。 */
@@ -753,10 +800,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun api(): Api? = session?.let(::Api)
+    internal fun api(): Api? = session?.let(::Api)
 
     /** 密码在别处改过时回到登录页，其余错误返回提示文字。 */
-    private fun failure(error: Throwable): String {
+    internal fun failure(error: Throwable): String {
         if ((error as? ApiException)?.code == 401 && session != null) {
             logout()
             show("服务器密码已更改，请重新登录")
@@ -773,7 +820,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 执行一次操作，返回失败原因。中途关掉页面不会打断它，这时改用提示告知失败。 */
-    private suspend fun action(block: suspend (Api) -> Unit): String? {
+    internal suspend fun action(block: suspend (Api) -> Unit): String? {
         val api = api() ?: return "请先登录"
         val work = viewModelScope.async {
             try {
@@ -805,22 +852,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
         /** 验证码只在最近的这些邮件里找，更早的早已过期。 */
         const val CODE_SCAN = 200
-        private const val QUICK = 12
         private val CODE_LIFE = Duration.ofHours(1)
 
-        /** 首页先放一小时内的验证码，再是其余未读，最后是已读的近期邮件。 */
-        fun buildHome(recent: List<Mail>, unread: List<Mail>, unreadTotal: Int, now: Instant): HomeState {
-            val codes = recent.filter { it.code != null && it.at != null && it.at.isAfter(now - CODE_LIFE) }.take(3)
-            val shown = codes.mapTo(HashSet()) { it.id }
-            // 两次查询之间邮件可能刚被读过，避免同一封出现两次。
-            val waiting = unread.mapTo(HashSet()) { it.id }
-            return HomeState(
-                codes = codes,
-                unread = unread.filter { it.id !in shown }.take(6),
-                earlier = recent.filter { !it.unread && it.id !in shown && it.id !in waiting }.take(12),
-                unreadTotal = unreadTotal,
-                loaded = true,
-            )
+        /** 总览只放一小时内的验证码和未读数。 */
+        fun buildHome(recent: List<Mail>, unreadTotal: Int, now: Instant) = HomeState(
+            codes = recent.filter { it.code != null && it.at != null && it.at.isAfter(now - CODE_LIFE) }.take(3),
+            unreadTotal = unreadTotal,
+            loaded = true,
+        )
+
+        /** 能换上底部栏中间的页面；总览和服务固定在两头。 */
+        val MOVABLE = listOf(Tab.MAIL, Tab.KOMARI, Tab.NOTICES)
+
+        /** 底部栏最多放几个图标。 */
+        const val DOCK_MAX = 5
+
+        fun dockOf(saved: String?): List<Tab> {
+            val middle = saved?.split(',')?.mapNotNull { name -> MOVABLE.firstOrNull { it.name == name } }?.distinct() ?: MOVABLE
+            return listOf(Tab.HOME) + middle.take(DOCK_MAX - 2) + Tab.SERVICES
         }
 
         /** 用最新一页替换列表开头，保留已加载的更早内容；开头范围内已消失的邮件会去掉。 */

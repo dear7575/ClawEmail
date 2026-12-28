@@ -19,7 +19,16 @@ class Store(context: Context) {
     var codeOnLockScreen by flag("codeOnLockScreen", true)
     var autoCopy by flag("autoCopy", false)
     var fingerprint by flag("fingerprint", false)
-    var lightIcon by flag("lightIcon", false)
+
+    /** 选用的图标，如 A-dark；1.x 只存了深浅。 */
+    var icon: String
+        get() = prefs.getString("icon", null) ?: if (prefs.getBoolean("lightIcon", false)) "A-light" else "A-dark"
+        set(value) = prefs.edit { putString("icon", value) }
+
+    /** 底部栏中间的图标，用逗号隔开；为 null 时使用默认的。 */
+    var dock: String?
+        get() = prefs.getString("dock", null)
+        set(value) = prefs.edit { putString("dock", value) }
 
     /** 为真时与服务器保持连接（有常驻通知），为假时使用系统推送。 */
     var keepConnected by flag("keepConnected", false)
@@ -52,6 +61,16 @@ class Store(context: Context) {
     var notified: List<Long>
         get() = prefs.getString("notified", null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
         set(value) = prefs.edit { putString("notified", value.takeLast(100).joinToString(",")) }
+
+    /** 最近已提醒过的通知，作用与 [notified] 相同。 */
+    var notifiedNotices: List<Long>
+        get() = prefs.getString("notifiedNotices", null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+        set(value) = prefs.edit { putString("notifiedNotices", value.takeLast(100).joinToString(",")) }
+
+    /** 已处理过的最大通知编号，-1 表示还没有记录。 */
+    var lastNoticeId: Long
+        get() = prefs.getLong("lastNoticeId", -1)
+        set(value) = prefs.edit { putLong("lastNoticeId", value) }
 
     /** 最近收到的推送，新的在前；用来判断提醒丢在哪一步。 */
     val pushLog: List<PushRecord>
@@ -89,7 +108,9 @@ class Store(context: Context) {
             putString("server", session.baseUrl)
             putString("password", secret)
             putLong("lastMailId", -1)
+            putLong("lastNoticeId", -1)
             remove("notified")
+            remove("notifiedNotices")
             remove("pushLog")
         }
     }
@@ -100,6 +121,7 @@ class Store(context: Context) {
     fun clearSession() = prefs.edit {
         remove("password")
         remove("lastMailId")
+        remove("lastNoticeId")
     }
 
     private fun encrypt(value: String): String {

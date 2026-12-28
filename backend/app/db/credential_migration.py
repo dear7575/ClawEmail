@@ -13,6 +13,8 @@ CREDENTIAL_COLUMNS = [
     ("connections", "dashboard_cookie"),
     ("duck_accounts", "token"),
     ("duck_addresses", "openai_password"),
+    ("hub_services", "secret"),
+    ("notice_sources", "token"),
 ]
 
 
@@ -31,7 +33,10 @@ def prepare_stored_credentials(engine: Engine) -> int:
     with engine.begin() as connection:
         # 覆盖被替换的明文，避免残留在数据库空闲页中。
         connection.execute(text("PRAGMA secure_delete = ON"))
+        tables = set(connection.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'")).scalars())
         for table, column in CREDENTIAL_COLUMNS:
+            if table not in tables:
+                continue
             rows = connection.execute(text(
                 f"SELECT rowid AS row_id, {column} AS value FROM {table} WHERE {column} IS NOT NULL AND {column} != ''"
             )).mappings().all()

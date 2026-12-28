@@ -290,6 +290,69 @@ class Api(private val session: Session) {
         return call("POST", "/api/duck/accounts/${segment(accountId)}/addresses", body = body) { it.toDuckAddress() }
     }
 
+    // ---------- 服务和通知 ----------
+
+    /** 接入的服务和它们的节点。 */
+    suspend fun hubOverview(): List<HubService> = call("GET", "/api/hub/overview") { body -> body.getJSONArray("items").mapObjects { it.toHubService() } }
+
+    /** 验证能否连上，返回读到的节点数。 */
+    suspend fun testService(url: String, secret: String): Int = call("POST", "/api/hub/services/test", body = service(url, secret)) { it.getInt("nodes") }
+
+    /** [id] 为空时新建；[secret] 为 null 时保留原来的密钥。 */
+    suspend fun saveService(id: String?, name: String, url: String, secret: String?): HubService {
+        val body = service(url, secret).put("name", name.trim())
+        return if (id == null) call("POST", "/api/hub/services", body = body) { it.toHubService() }
+        else call("PUT", "/api/hub/services/${segment(id)}", body = body) { it.toHubService() }
+    }
+
+    private fun service(url: String, secret: String?) = JSONObject().put("baseUrl", url.trim()).apply { if (secret != null) put("secret", secret.trim()) }
+
+    suspend fun deleteService(id: String) {
+        call("DELETE", "/api/hub/services/${segment(id)}") {}
+    }
+
+    suspend fun nodeHistory(node: Node, hours: Int): NodeHistory =
+        call("GET", "/api/hub/services/${segment(node.serviceId)}/nodes/${segment(node.id)}/history", mapOf("hours" to "$hours")) { it.toHistory() }
+
+    /** [after] 只取编号更大的通知，用来补上没推送到的。 */
+    suspend fun notices(limit: Int, offset: Int = 0, after: Long? = null, unread: Boolean = false, alert: Boolean = false, sourceId: String? = null, keyword: String = ""): NoticePage =
+        call("GET", "/api/notices", mapOf(
+            "limit" to "$limit",
+            "offset" to "$offset",
+            "after" to after?.toString(),
+            "unread" to if (unread) "true" else null,
+            "alert" to if (alert) "true" else null,
+            "sourceId" to sourceId,
+            "keyword" to keyword.trim().ifEmpty { null },
+        )) { body -> NoticePage(body.getJSONArray("items").mapObjects { it.toNotice() }, body.optInt("total"), body.optInt("unread")) }
+
+    /** 标记已读；两项都为空时表示全部，返回标记的条数。 */
+    suspend fun readNotices(id: Long? = null, sourceId: String? = null): Int =
+        call("POST", "/api/notices/read", body = JSONObject().put("id", id ?: JSONObject.NULL).put("sourceId", sourceId ?: JSONObject.NULL)) { it.optInt("updated") }
+
+    suspend fun deleteNotice(id: Long) {
+        call("DELETE", "/api/notices/$id") {}
+    }
+
+    suspend fun noticeSources(): List<NoticeSource> = call("GET", "/api/notice-sources") { body -> body.getJSONArray("items").mapObjects { it.toNoticeSource() } }
+
+    suspend fun addSource(name: String): NoticeSource = call("POST", "/api/notice-sources", body = JSONObject().put("name", name.trim())) { it.toNoticeSource() }
+
+    suspend fun saveSource(value: NoticeSource): NoticeSource = call(
+        "PATCH", "/api/notice-sources/${segment(value.id)}",
+        body = JSONObject().put("name", value.name).put("level", value.level.value).put("forwardTelegram", value.telegram).put("nightMute", value.nightMute),
+    ) { it.toNoticeSource() }
+
+    suspend fun renewToken(id: String): NoticeSource = call("POST", "/api/notice-sources/${segment(id)}/token") { it.toNoticeSource() }
+
+    suspend fun testSource(id: String) {
+        call("POST", "/api/notice-sources/${segment(id)}/test") {}
+    }
+
+    suspend fun deleteSource(id: String) {
+        call("DELETE", "/api/notice-sources/${segment(id)}") {}
+    }
+
     /** 服务器推送用的公钥，申请推送地址时需要。 */
     suspend fun pushKey(): String = call("GET", "/api/push") { it.getString("publicKey") }
 
@@ -324,9 +387,10 @@ class Api(private val session: Session) {
     /**
      * 与服务器保持连接，直到断开。会阻塞当前线程，调用 [Call.cancel] 可提前结束。
      *
-     * [onMail] 收到新邮件或状态变化；参数为在别处被读过的邮件编号，没有则为 null。
+     * [onMail] 收到新邮件、新通知或状态变化；参数为在别处被读过的邮件编号，没有则为 null。
+     * [onNoticeRead] 通知在别处被读过；参数为 null 表示不止一条。
      */
-    fun listen(onCall: (Call) -> Unit, onOpen: () -> Unit, onMail: (readId: Long?) -> Unit) {
+    fun listen(onCall: (Call) -> Unit, onOpen: () -> Unit, onNoticeRead: (id: Long?) -> Unit = {}, onMail: (readId: Long?) -> Unit) {
         val call = stream.newCall(request("GET", url("/api/events")))
         onCall(call)
         execute(call).use { response ->
@@ -336,8 +400,9 @@ class Api(private val session: Session) {
                 val line = source.readUtf8Line() ?: return
                 if (!line.startsWith("data:")) continue
                 val data = runCatching { JSONObject(line.removePrefix("data:").trim()) }.getOrNull() ?: continue
-                val read = data.optString("type") == "mark_read"
-                onMail(if (read) data.optJSONObject("data")?.optLong("id")?.takeIf { it > 0 } else null)
+                val type = data.optString("type")
+                if (type == "notice_read") onNoticeRead(data.optJSONObject("data")?.optLong("noticeId")?.takeIf { it > 0 })
+                onMail(if (type == "mark_read") data.optJSONObject("data")?.optLong("id")?.takeIf { it > 0 } else null)
             }
         }
     }
@@ -357,7 +422,7 @@ class Api(private val session: Session) {
         try {
             parse(JSONObject(response.body.string()))
         } catch (_: JSONException) {
-            throw ApiException(response.code, "这个地址返回的不是 ClawEmail 的内容，请检查服务器地址")
+            throw ApiException(response.code, "这个地址返回的不是邮件服务器的内容，请检查服务器地址")
         }
     }
 

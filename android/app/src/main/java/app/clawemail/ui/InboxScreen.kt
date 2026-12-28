@@ -67,7 +67,7 @@ fun FilterChips(model: AppModel) = Row(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     model.filters.forEach { filter ->
-        Chip(filter.label, filter == model.filter, if (filter.kind == FilterKind.UNREAD) model.home.unreadTotal.takeIf { it > 0 } else null) { model.chooseFilter(filter) }
+        Chip(filter.label, filter == model.filter, if (filter.kind == FilterKind.UNREAD) model.scopeUnread.takeIf { it > 0 } else null) { model.chooseFilter(filter) }
     }
 }
 

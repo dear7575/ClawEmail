@@ -133,7 +133,7 @@ fun Label(
 
 /** 圆形图标按钮：看到的是 38dp，可点范围 48dp。 */
 @Composable
-fun RoundButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, badge: Int = 0, enabled: Boolean = true, onClick: () -> Unit) {
+fun RoundButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val press = rememberPress(0.92f)
     Box(
         modifier.size(48.dp).tap(press, enabled = enabled, shade = false, onClick = onClick).semantics { contentDescription = description },
@@ -141,15 +141,18 @@ fun RoundButton(icon: ImageVector, description: String, modifier: Modifier = Mod
     ) {
         Box(press.shrink.size(38.dp).alpha(if (enabled) 1f else 0.45f)) {
             Box(Modifier.fillMaxSize().glass(CircleShape).indication(press.source, LocalIndication.current), Alignment.Center) { Glyph(icon, 18.dp, tint = palette.text) }
-            if (badge > 0) {
-                val text = if (badge > 99) "99+" else "$badge"
-                Box(
-                    Modifier.align(Alignment.TopEnd).offset(x = (text.length * 3).dp, y = (-3).dp).clearAndSetSemantics {}
-                        .clip(CircleShape).background(palette.page).padding(1.5.dp).clip(CircleShape).background(palette.accentDot).padding(horizontal = 4.dp, vertical = 1.dp),
-                ) { Label(text, Type.tag.copy(fontSize = 9.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold).digits, color = Color.White) }
-            }
         }
     }
+}
+
+/** 图标右上角的未读数。 */
+@Composable
+fun Badge(count: Int, modifier: Modifier) {
+    val text = if (count > 99) "99+" else "$count"
+    Box(
+        modifier.offset(x = (5 + text.length * 3).dp, y = (-6).dp).clearAndSetSemantics {}
+            .clip(CircleShape).background(palette.page).padding(1.5.dp).clip(CircleShape).background(palette.accentDot).padding(horizontal = 4.dp, vertical = 1.dp),
+    ) { Label(text, Type.tag.copy(fontSize = 9.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold).digits, color = Color.White) }
 }
 
 enum class ButtonKind { PRIMARY, SOLID, DANGER, SUBTLE }
@@ -209,13 +212,20 @@ private val DarkTints = listOf(0xFF2F4A43, 0xFF2C3A55, 0xFF4A3357, 0xFF50402A, 0
 
 @Composable
 fun Avatar(name: String, size: Dp = 38.dp) {
-    val index = Math.floorMod(name.hashCode(), LightTints.size)
-    val (back, front) = if (palette.dark) Color(DarkTints[index]) to Color.White else LightTints[index].let { Color(it.first) to Color(it.second) }
     val letter = name.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "@"
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(back), Alignment.Center) {
-        Label(letter, Type.row.copy(fontSize = (size.value * 0.42f).sp, lineHeight = (size.value * 0.5f).sp), Modifier.clearAndSetSemantics {}, front)
-    }
+    LetterTile(letter, name, size)
 }
+
+/** 写着字母的色块，颜色由 [seed] 决定。 */
+@Composable
+fun LetterTile(text: String, seed: String, size: Dp = 38.dp, dot: Color? = null) = Tile(Hue.entries[Math.floorMod(seed.hashCode(), Hue.entries.size)], size, dot) {
+    val scale = if (text.length > 1) 0.37f else 0.42f
+    Label(text, Type.row.copy(fontSize = (size.value * scale).sp, lineHeight = (size.value * 0.5f).sp), Modifier.clearAndSetSemantics {}, it)
+}
+
+/** 第 [index] 种配色的底色和字色。 */
+@Composable
+internal fun tintOf(index: Int): Pair<Color, Color> = if (palette.dark) Color(DarkTints[index]) to Color.White else LightTints[index].let { Color(it.first) to Color(it.second) }
 
 /** 列表行：左右滑动露出 [right] 和 [left]，长按弹出 [menu]。 */
 @OptIn(ExperimentalFoundationApi::class)

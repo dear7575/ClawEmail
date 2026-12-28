@@ -12,6 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** 按真实接口格式返回示例数据的服务器。 */
 class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
+    val hub = FakeHub(now)
     val requests = CopyOnWriteArrayList<String>()
     val mails = CopyOnWriteArrayList<JSONObject>()
     val duck = CopyOnWriteArrayList<JSONObject>()
@@ -193,6 +194,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         val body = request.body?.utf8()?.takeIf { it.isNotEmpty() }?.let(::JSONObject)
         if (body != null) bodies[route] = body
         failures[route]?.let { return json(it, if (it.has("detail")) 422 else 400) }
+        hub.answer(route, body ?: JSONObject(), ::query)?.let { return json(it, it.optInt("status", 200)) }
         (manage(route, body ?: JSONObject(), ::query) ?: manageDuck(request.method, path, body ?: JSONObject()))?.let { return it }
         return when {
             path == "/api/events" -> MockResponse.Builder().addHeader("content-type", "text/event-stream").body(events).build()
