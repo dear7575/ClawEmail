@@ -216,12 +216,13 @@ class MailAlertService:
             if not due:
                 return
             if not self._is_configured():
-                # 刚入库的邮件可能先被本轮询发现，清理前仍需推送到手机。
+                # 刚入库的邮件可能先被本轮询发现，清理前仍需推送到手机；
+                # 逐封清理，期间新入库的邮件留给下一轮，避免未推送就被清掉。
                 for mail in due:
                     if not mail.get("attempts"):
                         self._push_to_devices(mail)
-                cleared = self.mail_repository.clear_telegram_notifications()
-                logger.info("Telegram 通知未启用，已清理积压任务：count=%s", cleared)
+                    self.mail_repository.complete_telegram_notification(int(mail["id"]))
+                logger.info("Telegram 通知未启用，已清理积压任务：count=%s", len(due))
                 return
             for mail in due:
                 if self.stop_event.is_set():

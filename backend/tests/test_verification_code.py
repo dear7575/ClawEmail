@@ -32,6 +32,9 @@ from app.services.verification_code import find_verification_code, mail_verifica
     ("click to verify your email address", None),
     ("Hi, order #123456: your verification code is 998877.", "998877"),
     ("The code is 1234 5678", "12345678"),
+    ("Your verification code\nG-518010", "G-518010"),
+    ("您的订单已发货\n订单号 202612270088，运单号 SF1234567890，金额 128.50 元，日期 2026-12-27", None),
+    ("Verify your email address\nVerification code 349222 Reference 88412093 Call 400-820-8820 © 2026", "349222"),
 ])
 def test_find_verification_code(content: str, expected: str | None) -> None:
     assert find_verification_code(content) == expected

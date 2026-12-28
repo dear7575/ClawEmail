@@ -237,6 +237,27 @@ def test_mail_first_seen_by_retry_loop_is_pushed_once(tmp_path, enabled) -> None
     assert push.mail_ids == [mail["id"]]
 
 
+def test_mail_arriving_while_backlog_is_cleared_is_still_pushed(tmp_path) -> None:
+    """Telegram 未启用时清理积压，不能把刚入库、还没推送的邮件一起清掉。"""
+
+    arrived: list[dict] = []
+
+    class ArrivingPush(RecordingPush):
+        def notify_mail(self, mail) -> None:
+            super().notify_mail(mail)
+            if not arrived:
+                arrived.append(save_mail(repository, "p-2"))
+
+    push = ArrivingPush()
+    repository, alerts = make_alerts(tmp_path, Telegram(False), push)
+    first = save_mail(repository)
+
+    alerts.retry_pending_once()
+    alerts.notify_new_mail(arrived[0])
+
+    assert push.mail_ids == [first["id"], arrived[0]["id"]]
+
+
 def test_push_failure_does_not_stop_telegram(tmp_path) -> None:
     telegram = Telegram(True)
     repository, alerts = make_alerts(tmp_path, telegram, RecordingPush(RuntimeError("push down")))
