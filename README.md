@@ -6,7 +6,7 @@
 - **服务器**：接入 Komari，在 App 里查看节点状态和历史曲线，掉线时提醒。
 - **通知**：接收脚本和其他软件的通知，兼容 Telegram Bot 接口，可以按来源设置提醒方式。
 
-项目原名 ClawEmail。仓库地址、镜像名 `clawemail` 和 App 包名 `app.clawemail` 沿用旧名，升级时不用改配置。
+项目原名 ClawEmail。镜像名 `clawemail` 和 App 包名 `app.clawemail` 沿用旧名，升级时不用改配置。
 
 Claw 邮箱通过 Web UI 验证码登录 Claw，自动派生 Dashboard Cookie 与 API Key，为每个子邮箱维持长连接监听，新邮件实时入库并经 SSE 推送给前端，可在线发件、回复、删除（远端 + 本地双删）、下载附件。
 
@@ -359,8 +359,8 @@ ghcr.io/dear7575/clawemail:latest
 ### 服务器部署
 
 ```bash
-git clone https://github.com/dear7575/ClawEmail.git
-cd ClawEmail
+git clone https://github.com/dear7575/Norhaven.git
+cd Norhaven
 cp .env.example .env
 # 修改 .env 中的 ADMIN_PASSWORD
 docker compose pull
