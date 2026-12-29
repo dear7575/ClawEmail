@@ -9,7 +9,7 @@
 - **续费提醒**：登录 Renewlet，在 App 里管理各种订阅和续费日期，查看日历和花费统计，快到期时提醒。
 - **通知**：接收脚本和其他软件的通知，兼容 Telegram Bot 接口，可以按来源设置提醒方式。
 
-项目原名 ClawEmail。旧镜像 `ghcr.io/dear7575/clawemail` 仍会同步发布，App 包名沿用 `app.clawemail`，可以直接升级。
+项目原名 ClawEmail。旧镜像 `ghcr.io/dear7575/clawemail` 已停止发布，还在使用的服务器要把镜像换成 `ghcr.io/dear7575/norhaven:latest`。App 包名沿用 `app.clawemail`，可以直接升级。
 
 Claw 邮箱通过 Web UI 验证码登录 Claw，自动派生 Dashboard Cookie 与 API Key，为每个子邮箱维持长连接监听，新邮件实时入库并经 SSE 推送给前端，可在线发件、回复、删除（远端 + 本地双删）、下载附件。
 

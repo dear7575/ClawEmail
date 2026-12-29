@@ -12,8 +12,6 @@ permissions:
 
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/norhaven
-  # 旧名称同时发布，还没换配置的服务器也能继续更新。
-  OLD_IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/clawemail
 
 jobs:
   ci:
@@ -40,9 +38,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: |
-            ${{ env.IMAGE_NAME }}
-            ${{ env.OLD_IMAGE_NAME }}
+          images: ${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-
