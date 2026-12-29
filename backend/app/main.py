@@ -202,7 +202,7 @@ def run_server() -> None:
 
     import uvicorn
 
-    logger.info("启动 Norhaven API：host=%s port=%s", settings.host, settings.port)
+    logger.info("启动 ClawEmail API：host=%s port=%s", settings.host, settings.port)
     uvicorn.run(
         app,
         host=settings.host,

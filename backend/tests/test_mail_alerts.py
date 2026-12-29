@@ -243,7 +243,7 @@ def test_notification_formats_escape_mail_fields_and_add_https_button() -> None:
     assert parse_mode == "HTML"
     assert "&lt;img src=x&gt;" in text
     assert keyboard == {
-        "inline_keyboard": [[{"text": "打开 Norhaven", "url": "https://mail.example.com"}]],
+        "inline_keyboard": [[{"text": "打开 ClawEmail", "url": "https://mail.example.com"}]],
     }
 
 

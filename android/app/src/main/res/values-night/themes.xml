@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme.Norhaven" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/window</item>
-    </style>
-    <color name="window">#0C0D0F</color>
-</resources>

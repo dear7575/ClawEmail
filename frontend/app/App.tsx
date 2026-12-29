@@ -118,11 +118,10 @@ function isNewInbucketMailbox(data: string, known: Mailbox[]): boolean {
 }
 
 function Brand() {
-    const {t} = usePrefs();
     return (
         <div className="topbar-brand">
             <BrandMark/>
-            <span>{t("brand.name")}</span>
+            <span>ClawEmail</span>
         </div>
     );
 }

@@ -1,9 +1,0 @@
-.gradle/
-.kotlin/
-build/
-local.properties
-*.jks
-*.keystore
-
-# 仓库根目录忽略了 data/，这里是源代码。
-!/app/src/main/java/com/norhaven/app/data/

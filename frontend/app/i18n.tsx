@@ -12,9 +12,8 @@ type Dict = Record<string, string>;
 
 const EN: Dict = {
   // brand / login
-  "brand.name": "Norhaven",
   "brand.tagline": "operations terminal",
-  "login.headline.1": "Norhaven",
+  "login.headline.1": "ClawEmail",
   "login.headline.2": "admin console",
   "login.headline.3": "",
   "login.pitch":
@@ -222,9 +221,8 @@ const EN: Dict = {
 };
 
 const ZH: Dict = {
-  "brand.name": "Norhaven",
   "brand.tagline": "操作终端",
-  "login.headline.1": "Norhaven",
+  "login.headline.1": "ClawEmail",
   "login.headline.2": "管理后台",
   "login.headline.3": "",
   "login.pitch":

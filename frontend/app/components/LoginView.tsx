@@ -26,7 +26,7 @@ export function LoginView({value, error, busy, onChange, onSubmit}: LoginViewPro
             >
                 <BrandMark size={52}/>
                 <h1>欢迎回来</h1>
-                <p>{t("brand.name")} · 北港不夏</p>
+                <p>登录 ClawEmail 管理后台</p>
                 <label className="sr-only" htmlFor="admin-password">{t("login.field.password")}</label>
                 <input
                     id="admin-password"

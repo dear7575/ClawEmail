@@ -1,16 +1,8 @@
-# Norhaven · 北港不夏
+# ClawEmail
 
-自己的 **邮箱、服务器和通知中心**，包含服务器端、网页版和安卓 App。
+自己的 **邮箱管理后台**：批量管理 `claw.163.com` 子邮箱、Mailpit 临时邮箱和 Duck 地址，实时收发，一键复制验证码，新邮件通过 Telegram 或浏览器通知提醒。
 
-- **邮箱**：批量管理 `claw.163.com` 子邮箱、Mailpit 临时邮箱和 Duck 地址，实时收发，一键复制验证码。
-- **服务器**：接入 Komari，在 App 里查看节点状态和历史曲线，掉线时提醒；登录后还能管理节点、流量和延迟监测。
-- **反向代理**：登录 Nginx Proxy Manager，在 App 里管理站点、证书和访问控制，证书快到期或站点出错时提醒。
-- **订阅管理**：接入 Sub-Store，在 App 里管理订阅、组合订阅和文件，预览节点、复制链接，流量快用完或快到期时提醒。
-- **续费提醒**：登录 Renewlet，在 App 里管理各种订阅和续费日期，查看日历和花费统计，快到期时提醒。
-- **Mailpit**：直接连接自建的 Mailpit，在 App 里按地址查看邮件、复制验证码，新邮件即时提醒。
-- **通知**：接收脚本和其他软件的通知，兼容 Telegram Bot 接口，可以按来源设置提醒方式。
-
-项目原名 ClawEmail。旧镜像 `ghcr.io/dear7575/clawemail` 已停止发布，还在使用的服务器要把镜像换成 `ghcr.io/dear7575/norhaven:latest`。App 从 2.7.1 起包名由 `app.clawemail` 改为 `com.norhaven.app`，手机会当作另一个 App：装好新版后重新登录，再卸载旧版，否则同一封邮件会提醒两次。各项服务和脚本保存在服务器上，不用重新添加；总览排列、图标等手机上的设置要重新选。
+手机 App 和服务器、反向代理、订阅等模块在 [Norhaven](https://github.com/dear7575/Norhaven)。两个项目原来在同一个仓库，现在分开维护。镜像由 `ghcr.io/dear7575/norhaven` 改为 `ghcr.io/dear7575/clawemail`，数据和配置通用，切换方法见[从 Norhaven 镜像切换](#从-norhaven-镜像切换)。
 
 Claw 邮箱通过 Web UI 验证码登录 Claw，自动派生 Dashboard Cookie 与 API Key，为每个子邮箱维持长连接监听，新邮件实时入库并经 SSE 推送给前端，可在线发件、回复、删除（远端 + 本地双删）、下载附件。
 
@@ -58,7 +50,7 @@ scripts/
 | Duck 邮箱 | 保存 DuckDuckGo Email Protection Bearer Token；调用非官方邮箱生成接口；记录已生成 `@duck.com` 邮箱、备注和预期转发目标 | `backend/app/api/duck.py`、`backend/app/services/duck.py`、`frontend/app/App.tsx` |
 | 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
 | 桌面应用与系统通知 | 可从浏览器安装到手机或电脑桌面；收到新邮件时弹出系统通知，标题直接显示验证码，点击打开对应邮件 | `frontend/app/manifest.ts`、`frontend/public/sw.js`、`backend/app/services/web_push.py` |
-| 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线，登录后管理节点、流量、延迟监测和站点设置；登录 Nginx Proxy Manager 管理站点、证书、访问控制和用户；接入 Sub-Store 管理订阅、组合订阅、文件、分享链接和同步任务；登录 Renewlet 管理续费项目、日历、花费统计和提醒；连接 Mailpit 查看、搜索和清空邮件；接收脚本和软件的通知，兼容 Telegram Bot 接口和普通 Webhook，可按来源设置响铃、静音或只进列表；打开脚本自带的机器人菜单并操作按钮 | `backend/app/api/hub.py`、`backend/app/services/npm.py`、`backend/app/services/substore.py`、`backend/app/services/mailpit.py`、`backend/app/api/notices.py`、`backend/app/services/bot_menu.py` |
+| 管理中心和通知接口 | 供 Norhaven App 2.7.1 及以下版本使用；App 3.0 改用独立的 Norhaven 服务器后，会从本项目移除 | `backend/app/api/hub.py`、`backend/app/api/notices.py` |
 | 前端体验 | 暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
 
 ## 2. Claw 验证码登录链
@@ -178,32 +170,11 @@ DELETE /api/telegram/commands
 POST   /api/telegram/send
 POST   /api/telegram/webhook
 
-GET    /api/hub/overview             # 已接入的服务和节点状态
-POST   /api/hub/services/login       # 用账号或 Token 登录服务，需要验证码时返回编号
-POST   /api/hub/services/login/{编号} # 提交两步验证的验证码
-*      /api/hub/services/{id}/api/*  # 转给对应服务，只放行写明的接口
-GET    /api/hub/services/{id}/actions # 在 App 里做过的修改，保留 90 天
-GET    /api/hub/services
-POST   /api/hub/services
-PUT    /api/hub/services/:id
-PATCH  /api/hub/services/:id        # 启用或停用，停用后不读取也不提醒
-DELETE /api/hub/services/:id
-POST   /api/hub/services/test
-GET    /api/hub/services/:id/nodes/:nodeId/history?hours=1|24|168
-GET    /api/notices?limit=&offset=&after=&unread=&alert=&sourceId=&keyword=
-POST   /api/notices/read
-DELETE /api/notices/:id
-GET    /api/notice-sources
-POST   /api/notice-sources
-PATCH  /api/notice-sources/:id
-DELETE /api/notice-sources/:id
-POST   /api/notice-sources/:id/token
-POST   /api/notice-sources/:id/test
-POST   /api/notice-sources/:id/menu             # 打开脚本菜单或按下按钮，等脚本返回页面
-GET    /api/notice-sources/:id/menu/:messageId  # 页面的最新内容
-
-POST   /api/tg/bot<Token>/<方法>        # 兼容 Telegram，用来源自己的 Token
-POST   /api/notify/<Token>              # Webhook，用来源自己的 Token
+# 供 Norhaven App 2.7.1 及以下版本使用，以后会移除
+*      /api/hub/*
+*      /api/notices*、/api/notice-sources*
+POST   /api/tg/bot<Token>/<方法>
+POST   /api/notify/<Token>
 ```
 
 请求样例：
@@ -303,7 +274,7 @@ DATABASE_PATH=./data/app.db
 
 ### 安装到手机并开启系统通知
 
-1. 用 HTTPS 域名在手机 Chrome 中打开 Norhaven 并登录（iPhone 使用 Safari，需 iOS 16.4 以上）。
+1. 用 HTTPS 域名在手机 Chrome 中打开 ClawEmail 并登录（iPhone 使用 Safari，需 iOS 16.4 以上）。
 2. 在“消息通知”页点击“安装到桌面”；没有该按钮时，从浏览器菜单选择“添加到主屏幕”。
 3. 从桌面图标打开，在同一页面点击“开启通知”，再发送一条测试通知。
 
@@ -311,70 +282,9 @@ DATABASE_PATH=./data/app.db
 
 ### 安卓 App
 
-`android/` 是原生安卓客户端（Kotlin + Jetpack Compose，支持安卓 10 及以上），用网页版的地址和密码登录。App 名称是 Norhaven。网页版的功能都有：收发和清理邮件，一键复制验证码，管理 Claw 邮箱、Duck 地址和各项服务器设置；另外可以查看 Komari 的服务器状态，接收其他脚本和软件的通知。
+安卓 App 在 [Norhaven](https://github.com/dear7575/Norhaven/releases) 下载。2.7.1 及以下版本直接用本项目的地址和密码登录。
 
-- 服务器地址必须是 `https`；密码用系统密钥库加密后保存在手机上。
-- 功能按模块分开：邮件、Komari、Nginx Proxy Manager、Sub-Store、Renewlet 和脚本，用哪个就加哪个，同一种可以加多个。从旧版升级后，原来用着的都还在。
-  - 在总览底部点“添加模块”，或在“设置 → 模块”里点右上角的加号。
-  - 停用：不显示、不读取，也不提醒，登录信息保留。移除：连登录信息一起删掉。两种都不影响服务本身，邮件和网页版也不受影响。停用服务和脚本需要 2.7 以上的服务器。
-  - 邮件的停用和移除只对这部手机有效；其他模块保存在服务器上，所有手机一致。
-- 总览是一张看板，每个模块一张卡片，显示最近的邮件和验证码、通知、要处理的问题、服务器状态、流量和快到期的续费。底部的“编辑看板”可以换顺序、关掉卡片、选择显示几条。
-- 点左上角的名称切换模块。底部栏是当前模块的页面，只有图标，长按显示名称；最后一个齿轮是这个模块自己的设置，右边的加号新建当前页面的内容。
-- 点左上角的图标进入 App 的设置：模块、通知、外观、桌面图标、指纹解锁和退出登录。“设置 → 模块”还可以调整顺序，选择打开 App 时先显示哪一个。
-- 接入 Komari：在“添加模块”里添加，有两种方式，之后可以随时换。节点离线和恢复时都会发通知。
-  - 只查看：填写域名，站点不公开时再填 API Key。密钥只保存在服务器上，由服务器去读取。
-  - 登录管理：填写管理员的用户名和密码，开了两步验证时再输入验证码。可以新增、修改、排序和删除节点，获取接入命令，设置和校准流量，管理延迟监测，修改站点设置和 Komari 自己的通知，查看登录设备和日志。密码加密保存在服务器上，用来到期后自动重新登录，所以要先设置 `CREDENTIAL_ENCRYPTION_KEY`；开了两步验证时，大约每 30 天要再输一次验证码。终端、远程执行命令、文件管理、插件和主题仍然在网页上操作。
-- 接入 Nginx Proxy Manager（需要 2.2 以上的服务器）：先在 `.env` 里设置 `CREDENTIAL_ENCRYPTION_KEY` 并重启，再到“添加模块”，填写后台地址、邮箱和密码；开了两步验证时接着输验证码，也可以直接粘贴 Token。
-  - 可以新增、修改、启用停用和删除代理站点、重定向、端口转发和 404 站点，申请、续期和上传证书，管理访问控制、用户和默认站点，查看日志。
-  - 密码只用来登录一次，不保存；服务器加密保存 30 天有效的 Token，并每天自动续期。App 不保存任何一项。
-  - 所有请求都由服务器转发，只放行 App 用到的接口。请把地址填成服务器能访问的内网地址，不需要把 Nginx Proxy Manager 的后台开放到公网。
-  - App 自己正在使用的站点不能停用、删除或改动转发，由服务器判断并拒绝。
-  - 证书快到期、站点配置出错、登录失效或连不上时会发通知，同一件事只提醒一次。
-- 接入 Sub-Store（需要 2.3 以上的服务器）：同样要先设置 `CREDENTIAL_ENCRYPTION_KEY`。后台地址要带上部署时设置的 `SUB_STORE_FRONTEND_BACKEND_PATH`，例如 `https://sub.example.com/后台路径`，也可以粘贴网页的一键配置链接。
-  - 后台路径相当于密码，只加密保存在服务器上，不会传给手机；GitHub Token 同样只显示有没有设置。
-  - 后台填的是内网地址时，再填一个客户端能打开的域名，用来生成分享链接。只需要把 `/share/` 开放到公网。
-  - 整库备份和恢复、从文件导入要到网页上操作。
-- 接入 Renewlet（需要 2.4 以上的服务器）：同样要先设置 `CREDENTIAL_ENCRYPTION_KEY`，再填写地址、邮箱和密码。
-  - 可以新增、修改、续费、暂停和删除项目，查看日历和花费统计，修改分类、付款方式、货币、提醒设置和各个提醒渠道，管理只读 Token、日历订阅和公开状态页，把项目导出成 JSON 文件。
-  - Renewlet 的登录 30 天后到期，服务器用加密保存的密码自动重新登录。开了两步验证时不能自动登录，到期后会通知你再输一次验证码，这期间仍然可以查看和收到续费提醒。
-  - 登录后会在 Renewlet 里创建一个名为 Norhaven 的只读 Token，用来在登录到期或接口变化时继续查看；移除模块时会一起删除。
-  - 也可以只填只读 Token，这时只能查看。Renewlet 开启了人机验证（Turnstile）时只能用这种方式。
-  - 多种货币按当天汇率换算，由服务器从 Frankfurter、FloatRates 或 Exchange API 读取，请求里不带你的任何内容。
-  - 快到期的提醒按 Renewlet 里设置的提前天数发送，不需要在 Renewlet 里另外配置渠道。
-  - 通行密钥、单点登录、AI 识别、导入和云备份、账号和用户管理、程序更新要到网页上操作。
-- 接入 Mailpit（需要 2.7.1 以上的服务器）：同样要先设置 `CREDENTIAL_ENCRYPTION_KEY`，再填写 Norhaven 服务器能访问的内网地址，例如 `http://mailpit:8025`；设置了访问验证时再填用户名和密码。不需要把 Mailpit 开放到公网。
-  - 不用先建邮箱，发到哪个地址，“地址”页里就会出现哪个地址。可以按地址、未读和验证码筛选，搜索，下载附件，删除一封或清空。删除和清空的是 Mailpit 里的原邮件，无法恢复。
-  - 新邮件由服务器即时发现并推送，提醒方式在模块设置里改。
-  - 网页版同步的是同一个 Mailpit 时，这些邮件在 App 里只由 Mailpit 模块显示和提醒，不会在“邮件”里再出现一次；网页版和 Telegram 通知不变。没有添加这个模块时，仍然显示在“邮件”里。
-  - 地址列表和验证码筛选只统计最近 500 封邮件。
-- 接收其他通知：在“添加模块”里添加脚本。原来用 Telegram Bot 的脚本，把 `https://api.telegram.org` 换成 `https://<你的域名>/api/tg`，再换掉 Token 即可，Chat ID 不用改。其他软件可以把 JSON 发到 `https://<你的域名>/api/notify/<Token>`，例如 `{"title":"备份完成","message":"1.2 GB"}`，加上 `"alert": true` 按告警处理。
-- 使用脚本的菜单：脚本如果带 Telegram 机器人菜单，并用长轮询（`getUpdates`）收指令，改好上面的接口地址和 Token 后，菜单会作为一个模块出现在 App 左上角的切换列表里，脚本不用另外开端口。打开时 App 发送 `/start`，再把脚本返回的标题、表格和按钮排成原生页面；内容和按钮都由脚本决定，改了脚本不用更新 App。支持 `sendMessage`、`sendRichMessage`、`editMessageText`、`editMessageReplyMarkup` 和 `answerCallbackQuery`，不支持 Webhook 方式的机器人。脚本没有连上时操作不会排队，恢复后也不会补执行。
-- 新邮件通知默认走系统推送（谷歌服务），没有常驻通知。手机需要有谷歌服务，手机和服务器都要能连接 `fcm.googleapis.com`；服务器会使用“系统设置”里的代理地址。内容端到端加密。推送不可用时，设置里会显示原因，并改为每 15 分钟检查一次。“设置 → 推送记录”列出最近收到的推送，可与服务器日志里的 `mailId` 对照。
-- 没有谷歌服务的手机可在“设置 → 接收方式”改为“常驻连接”：通过与服务器的长连接（`/api/events`）送达，但通知栏会一直有一条常驻通知，并需要允许后台运行和自启动。
-- “验证码上岛”使用安卓 16 的实时通知，显示在哪里、是否显示由手机系统决定；可在邮件模块的“设置 → 提醒和验证码”发送示例通知试一下。
-- 同一台手机如果还开着网页版的通知，会收到两次提醒，关掉其中一个即可。
-- 服务器需要更新到包含 `/api/mails?codes=true` 的版本，否则列表和通知里不显示验证码；Komari 和通知中心需要 2.0 以上的服务器，登录 Komari 需要 2.6 以上，停用模块需要 2.7 以上，Mailpit 模块需要 2.7.1 以上。
-
-构建需要 JDK 17 和 Android SDK：
-
-```bash
-cd android
-./gradlew testDebugUnitTest assembleRelease
-```
-
-合并到 main 后，GitHub 会自动构建并把新版本的安装包放到 [Releases](https://github.com/dear7575/Norhaven/releases)。
-
-自己构建时，安装包在 `android/app/build/outputs/apk/release/`。默认使用本机调试签名；正式签名通过环境变量 `NORHAVEN_KEYSTORE`、`NORHAVEN_KEYSTORE_PASSWORD`、`NORHAVEN_KEY_ALIAS`、`NORHAVEN_KEY_PASSWORD` 提供。换签名后需要先卸载旧版才能安装。
-
-也可以让 GitHub 打包：合并到 `main` 且改动了 `android/` 时自动构建，或在 Actions 的 Android 里手动运行，完成后在运行页面底部下载 `norhaven-android`。需要先在仓库的 Settings → Secrets and variables → Actions 填写：
-
-| 名称 | 内容 |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | 签名文件转成的 Base64 文字 |
-| `ANDROID_KEYSTORE_PASSWORD` | 签名文件的密码 |
-| `ANDROID_KEY_ALIAS` | 签名的别名 |
-
-没有填写时，下载到的是 `norhaven-android-test`，只能用来检查能否构建。构建时会核对签名，与已发布的版本不一致就会失败；自己 fork 后使用别的签名时，需要改掉 `android.yml` 里的 `EXPECTED`。
+同一台手机同时开启网页版通知和 App 通知时，会收到两次提醒，关掉其中一个即可。
 
 ## 8. 本地运行
 
@@ -406,7 +316,7 @@ npm run dev:frontend
 服务器默认不构建源码，只拉取 GitHub Actions 发布到 GHCR 的镜像：
 
 ```text
-ghcr.io/dear7575/norhaven:latest
+ghcr.io/dear7575/clawemail:latest
 ```
 
 镜像内同时运行 FastAPI 后端和 Next.js 前端：后端只监听容器内 `127.0.0.1:8000`，前端监听 `0.0.0.0:3000` 并转发 `/api/*` 到后端。宿主端口由 `HOST_PORT` 控制，SQLite 数据挂载到 `/app/data`。
@@ -414,8 +324,8 @@ ghcr.io/dear7575/norhaven:latest
 ### 服务器部署
 
 ```bash
-git clone https://github.com/dear7575/Norhaven.git
-cd Norhaven
+git clone https://github.com/dear7575/ClawEmail.git
+cd ClawEmail
 cp .env.example .env
 # 修改 .env 中的 ADMIN_PASSWORD
 docker compose pull
@@ -448,6 +358,16 @@ docker compose pull
 docker compose up -d
 ```
 
+### 从 Norhaven 镜像切换
+
+在原来的部署目录操作，不要换目录，也不要改 `.env`，这样数据、密码和 `CREDENTIAL_ENCRYPTION_KEY` 都保持不变。
+
+1. 备份 `.env` 和数据目录（默认是 `./data`）。
+2. 把 `docker-compose.yml` 里的镜像改成 `ghcr.io/dear7575/clawemail:latest`。`container_name` 可以不改；反向代理如果按容器名转发，就不要改。
+3. 运行 `docker compose pull`，再运行 `docker compose up -d`。
+
+要退回时，把镜像改回 `ghcr.io/dear7575/norhaven:latest`，再执行一次第 3 步。
+
 ### 本地构建镜像
 
 只有需要在当前机器构建镜像时才使用覆盖文件：
@@ -459,12 +379,12 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ### 手动运行镜像
 
 ```bash
-docker run -d --name norhaven \
+docker run -d --name clawemail \
   -p 3000:3000 \
   -e ADMIN_PASSWORD='<your-strong-password>' \
   -e DATABASE_PATH=/app/data/app.db \
   -v $PWD/data:/app/data \
-  ghcr.io/dear7575/norhaven:latest
+  ghcr.io/dear7575/clawemail:latest
 ```
 
 `./data` 挂到 `/app/data` 持久化 SQLite。GitHub Actions 会在推送 `main` 后自动构建并推送 `latest` 镜像。
