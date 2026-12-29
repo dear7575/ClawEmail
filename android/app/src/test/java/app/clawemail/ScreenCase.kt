@@ -75,13 +75,31 @@ abstract class ScreenCase(private val theme: String) {
         condition()
     }
 
+    /**
+     * 等请求都有了回应、界面也更新完。构建机器比较慢时，提示会比关闭页面和重新读取早出现，
+     * 不等就继续操作会点到还没换掉的内容。故意让服务器变慢的测试要看中间状态，不等。
+     */
+    protected fun settle() {
+        if (fake.delayMs > 0) return
+        val end = System.currentTimeMillis() + 10_000
+        var quiet = 0
+        while (quiet < 3 && System.currentTimeMillis() < end) {
+            val before = fake.received.get()
+            rule.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+            quiet = if (fake.pending.get() == 0 && fake.received.get() == before) quiet + 1 else 0
+        }
+        rule.waitForIdle()
+    }
+
     protected fun waitFor(text: String) = waitUntil {
         rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
 
     protected fun tap(text: String) {
         rule.onAllNodesWithText(text).onFirst().performClick()
-        rule.waitForIdle()
+        settle()
     }
 
     /** 从左上角切换到某个模块。 */
@@ -97,7 +115,7 @@ abstract class ScreenCase(private val theme: String) {
     protected fun dock(tab: Tab) {
         rule.onAllNodes(hasText(tab.label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).onLast().performClick()
         waitUntil { model.tab == tab }
-        rule.waitForIdle()
+        settle()
     }
 
     protected fun openMail() {
@@ -133,7 +151,7 @@ abstract class ScreenCase(private val theme: String) {
         waitUntil { rule.onAllNodesWithText(message, substring = true).fetchSemanticsNodes().isEmpty() }
         rule.onAllNodesWithText(button).onLast().performScrollToIfNeeded().performClick()
         waitFor(message)
-        rule.waitForIdle()
+        settle()
     }
 
     // ---------- 服务的页面 ----------
@@ -147,14 +165,17 @@ abstract class ScreenCase(private val theme: String) {
         waitFor(home)
         spots.forEach { spot ->
             rule.runOnIdle { model.panel.go(spot.page, spot.id) }
-            rule.waitForIdle()
+            settle()
         }
     }
 
-    /** 列表里没有滚到的行还没有生成，先滚过去。 */
+    /** 列表里没有滚到的行还没有生成，先滚过去；内容还没读到时等它出现。 */
     protected fun find(text: String) {
-        rule.waitForIdle()
-        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true)) }
+        settle()
+        waitUntil {
+            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true)) }
+            rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.waitForIdle()
     }
 
@@ -162,18 +183,25 @@ abstract class ScreenCase(private val theme: String) {
         find(text)
         waitFor(text)
         rule.onAllNodesWithText(text).onLast().performClick()
-        rule.waitForIdle()
+        settle()
     }
 
     /** 先滚到按钮，再提交并等结果。 */
     protected fun confirm(button: String, message: String) {
-        rule.waitForIdle()
+        settle()
         runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(button)) }
         submit(button, message)
     }
 
-    protected fun gone(text: String) = waitUntil { rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
-    protected fun back() = rule.onAllNodesWithContentDescription("返回").onLast().performClick()
+    protected fun gone(text: String) {
+        waitUntil { rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+        settle()
+    }
+
+    protected fun back() {
+        rule.onAllNodesWithContentDescription("返回").onLast().performClick()
+        settle()
+    }
 
     /** 用辅助功能的“前移”“后移”换位置，负数是前移。 */
     protected fun shift(row: String, by: Int) = repeat(kotlin.math.abs(by)) {

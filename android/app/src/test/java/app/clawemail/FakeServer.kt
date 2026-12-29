@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /** 按真实接口格式返回示例数据的服务器。 */
 class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
@@ -182,8 +183,22 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         }
     }
 
+    /** 收到过多少请求，还有几个没有回应；界面测试用来等内容读完。 */
+    val received = AtomicInteger()
+    val pending = AtomicInteger()
+
     override fun dispatch(request: RecordedRequest): MockResponse {
-        if (delayMs > 0) Thread.sleep(delayMs)
+        received.incrementAndGet()
+        pending.incrementAndGet()
+        return try {
+            answer(request)
+        } finally {
+            pending.decrementAndGet()
+        }
+    }
+
+    private fun answer(request: RecordedRequest): MockResponse {
+        if (delayMs + LAG > 0) Thread.sleep(delayMs + LAG)
         garbage?.let { return MockResponse.Builder().body(it).build() }
         val path = request.url.encodedPath
         requests += "${request.method} $path${request.url.query?.let { "?$it" }.orEmpty()}"
@@ -249,6 +264,8 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         MockResponse.Builder().code(code).addHeader("content-type", "application/json").body(body.toString()).build()
 
     companion object {
+        /** 每次回应先等多久，用来在快的电脑上模拟慢的构建机器。 */
+        private val LAG = System.getenv("TEST_LAG_MS")?.toLongOrNull() ?: 0L
         const val PASSWORD = "unit-test-only"
     }
 }

@@ -224,7 +224,7 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("旧域名")
         tap("失败")
         gone("香港 VPS")
-        rule.onAllNodesWithText("旧域名").onLast().performClick()
+        press("旧域名")
         waitFor("Telegram：Unauthorized")
         shot("rl-history")
     }

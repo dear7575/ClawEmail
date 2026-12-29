@@ -303,8 +303,7 @@ class KomariScreenTest(theme: String) : ScreenCase(theme) {
         waitUntil { komari.sessions.size == 2 }
         press("全部日志")
         waitFor("操作日志")
-        find("显示更早的")
-        tap("显示更早的")
+        press("显示更早的")
         waitUntil { rule.onAllNodesWithText("显示更早的").fetchSemanticsNodes().isEmpty() }
         runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasContentDescription("搜索内容或 IP")) }
         type("搜索内容或 IP", "sessions")
