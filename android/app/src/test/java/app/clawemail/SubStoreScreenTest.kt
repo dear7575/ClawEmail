@@ -192,7 +192,8 @@ class SubStoreScreenTest(theme: String) : ScreenCase(theme) {
         assertTrue(process[2].getBoolean("disabled"))
         assertEquals("不认识的操作原样保留", 3, process[3].getJSONObject("args").getInt("level"))
         assertEquals("""["HK","JP"]""", process[4].getJSONObject("args").getJSONArray("value").toString())
-        assertEquals("改名后详情页跟着换", listOf(Spot("sub", "first")), model.panel.pages)
+        // 改名后详情页跟着换。
+        waitUntil { model.panel.pages == listOf(Spot("sub", "first")) }
         waitFor("主力")
     }
 

@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import app.clawemail.data.Api
 import app.clawemail.data.Session
 import app.clawemail.data.Store
 import app.clawemail.notify.Notifier
@@ -36,6 +37,7 @@ import app.clawemail.ui.AppScreen
 import app.clawemail.ui.ClawTheme
 import app.clawemail.ui.SystemState
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import okhttp3.OkHttpClient
 import org.junit.Before
 import org.junit.Rule
 import org.robolectric.RuntimeEnvironment
@@ -75,9 +77,13 @@ abstract class ScreenCase(private val theme: String) {
         condition()
     }
 
+    /** App 的网络连接；内容全部读完以后才会空闲。 */
+    private val connections by lazy { (Api::class.java.getDeclaredField("base").apply { isAccessible = true }.get(null) as OkHttpClient).connectionPool }
+    private val reading get() = fake.pending.get() > 0 || connections.connectionCount() > connections.idleConnectionCount()
+
     /**
-     * 等请求都有了回应、界面也更新完。构建机器比较慢时，提示会比关闭页面和重新读取早出现，
-     * 不等就继续操作会点到还没换掉的内容。故意让服务器变慢的测试要看中间状态，不等。
+     * 等 App 读完全部内容、界面也更新完。提示会比关闭页面和重新读取早出现，不等就继续操作会点到还没换掉的内容。
+     * 只看服务器有没有回应还不够，内容可能还在路上。故意让服务器变慢的测试要看中间状态，不等。
      */
     protected fun settle() {
         if (fake.delayMs > 0) return
@@ -88,7 +94,7 @@ abstract class ScreenCase(private val theme: String) {
             rule.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(10)
-            quiet = if (fake.pending.get() == 0 && fake.received.get() == before) quiet + 1 else 0
+            quiet = if (!reading && fake.received.get() == before) quiet + 1 else 0
         }
         rule.waitForIdle()
     }
