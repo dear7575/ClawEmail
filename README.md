@@ -135,6 +135,7 @@ POST   /api/mailboxes/:id/comm-settings
 DELETE /api/mailboxes/:id
 
 GET    /api/mails                    # 支持 mailbox、limit、offset、keyword、unread、codes（附带验证码）、sync
+GET    /api/mails/new                # after 之后的新邮件，供 Norhaven 提醒
 GET    /api/mails/:id                # 标记该邮件已读并返回详情
 GET    /api/mails/:id/attachments/:partId
 POST   /api/mails/mark-read

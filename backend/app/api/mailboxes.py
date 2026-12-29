@@ -19,12 +19,13 @@ def list_mailboxes(
     connectionId: str | None = Query(default=None),
     sync: str | None = Query(default=None),
     apart: bool = Query(default=False),
+    mailpit: bool = Query(default=True),
 ) -> dict[str, list[dict]]:
-    """列出本地邮箱，可按参数触发 Claw Dashboard 同步；apart 为真且 Mailpit 已单独接入时，不包括它的邮箱。"""
+    """列出本地邮箱，可按参数触发 Claw Dashboard 同步；apart 为真且 Mailpit 已单独接入，或 mailpit 为假时，不包括它的邮箱。"""
 
     logger.info("API 查询邮箱列表：connection=%s sync=%s", connectionId or "all", sync == "true")
     items = mailbox_service.list(connection_id=connectionId, sync=sync == "true")
-    if apart and covers_sync():
+    if not mailpit or (apart and covers_sync()):
         items = [item for item in items if item.get("connection_id") != CONNECTION_ID]
     return {"items": items}
 
