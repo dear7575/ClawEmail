@@ -18,6 +18,77 @@ class FakeHub(private val now: Instant) {
     val nodes = CopyOnWriteArrayList<JSONObject>()
     val notices = CopyOnWriteArrayList<JSONObject>()
     val sources = CopyOnWriteArrayList<JSONObject>()
+    val npm = FakeNpm(now)
+    val store = FakeSubStore(now)
+    val renewlet = FakeRenewlet()
+    val komari = FakeKomari(now, nodes)
+    val actions = CopyOnWriteArrayList<JSONObject>()
+
+    /** 服务器能否保存账号登录信息；为空时模拟旧版。 */
+    var encryption: Boolean? = true
+
+    /** 正在等验证码的服务。 */
+    private var waiting = "npm"
+
+    /** 已接入的服务登录失效。 */
+    var loginLost = false
+
+    /** 用管理员账号登录 Komari。 */
+    fun signKomari() {
+        services.first { it.getString("kind") == "komari" }.put("method", "account").put("account", "admin")
+    }
+
+    private fun addKomari() {
+        services += JSONObject("""{"id":"k1","kind":"komari","name":"Komari","baseUrl":"https://status.example.com","hasSecret":true,"account":"","method":"key"}""")
+    }
+
+    fun addNpm() {
+        services += JSONObject("""{"id":"n1","kind":"npm","name":"反向代理","baseUrl":"https://npm.example.com","hasSecret":true,"account":"admin@example.com","method":"account"}""")
+    }
+
+    fun addSubStore() {
+        services += JSONObject("""{"id":"s1","kind":"substore","name":"我的订阅","baseUrl":"https://sub.example.com","hasSecret":true,"account":"","method":"address","shareUrl":"https://sub.example.com"}""")
+    }
+
+    fun addRenewlet() {
+        services += JSONObject("""{"id":"r1","kind":"renewlet","name":"Renewlet","baseUrl":"https://renew.example.com","hasSecret":true,"account":"me@example.com","method":"account","shareUrl":"https://renew.example.com"}""")
+    }
+
+    /** 登录服务：密码错误、需要验证码和成功三种情况。 */
+    private fun login(body: JSONObject): JSONObject {
+        if (body.getString("kind") == "substore") {
+            if (body.getString("baseUrl").endsWith("/wrong")) return error("没有找到 Sub-Store 后台，请填写带后台路径的完整地址")
+            if (services.none { it.getString("kind") == "substore" }) addSubStore()
+            return JSONObject().put("service", overview(services.first { it.getString("kind") == "substore" }.put("name", body.getString("name"))))
+        }
+        if (body.getString("password") == "wrong") return error(if (body.getString("kind") == "komari") "用户名或密码不正确" else "邮箱或密码不正确")
+        waiting = body.getString("kind")
+        if (body.getString("password") == "need-code") return JSONObject().put("ticket", "t1").put("seconds", 300).put("recovery", false)
+        return entered(body)
+    }
+
+    private fun entered(body: JSONObject): JSONObject {
+        loginLost = false
+        renewlet.readonly("", "")
+        val kind = body.optString("kind", waiting)
+        if (services.none { it.getString("kind") == kind }) if (kind == "npm") addNpm() else if (kind == "komari") addKomari() else addRenewlet()
+        if (kind == "komari") signKomari()
+        val target = services.first { it.getString("kind") == kind }
+        if (body.has("name")) target.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
+        return JSONObject().put("service", overview(target))
+    }
+
+    private fun overview(service: JSONObject): JSONObject {
+        val item = JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
+        if (service.getString("kind") == "substore") return item.put("state", "ok").put("summary", "${store.rows("subs").size} 条订阅 · ${store.rows("collections").size} 个组合").put("issues", store.issues())
+        if (service.getString("kind") == "renewlet") {
+            item.put("state", "ok").put("summary", "6 项使用中 · 30 天内 5 项要付").put("issues", renewlet.issues())
+            return if (loginLost) item.put("state", "login").put("error", "登录已到期，需要输入验证码") else item
+        }
+        if (service.getString("kind") == "komari") return if (loginLost && service.optString("method") == "account") item.put("state", "login").put("error", "登录已到期，需要输入验证码") else item
+        return if (loginLost) item.put("state", "login").put("error", "登录已失效，请重新登录").put("issues", JSONArray())
+        else item.put("state", "ok").put("summary", "${npm.rows("proxy-hosts").size + 2} 个站点 · ${npm.rows("certificates").size} 张证书").put("issues", npm.issues())
+    }
 
     /** 模拟脚本返回的页面，由后端测试里的机器人生成。 */
     private val menu = JSONObject(FakeHub::class.java.getResource("/menu.json")!!.readText())
@@ -54,7 +125,7 @@ class FakeHub(private val now: Instant) {
     }
 
     init {
-        services += JSONObject("""{"id":"k1","kind":"komari","name":"Komari","baseUrl":"https://status.example.com","hasSecret":true}""")
+        addKomari()
         node("东京 02", "JP", "日常", 0, 0.0, 0.0, 0.0, null, online = false)
         node("香港 01", "HK", "日常", 42, 18.0, 0.61, 0.88, 36.0, 8_600_000, 1_990_000)
         node("洛杉矶 01", "US", "落地", 118, 6.0, 0.34, 0.47, 158.0, 2_700_000, 840_000)
@@ -63,6 +134,7 @@ class FakeHub(private val now: Instant) {
         node("首尔 01", "KR", "日常", 31, 14.0, 0.57, 0.42, 48.0, 100_000, 90_000)
         node("伦敦 01", "GB", "落地", 0, 97.0, 0.96, 0.33, null, 0, 0)
         node("圣何塞 01", "US", "落地", 220, 3.0, 0.21, 0.12, 149.0, 30_000, 12_000)
+        komari.start()
         source("ssh", "script", "SSH 登录提醒", "ring", "1234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", 14)
         source("backup", "script", "备份脚本", "list", "2234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", 700)
         source("svc-k1", "komari", "Komari", "ring", null, 3)
@@ -99,22 +171,38 @@ class FakeHub(private val now: Instant) {
         return item
     }
 
+    private fun outside(method: String, service: String, path: String, body: JSONObject, raw: String, query: (String) -> String?): Any =
+        when (services.first { it.getString("id") == service }.getString("kind")) {
+            "komari" -> komari.answer(method, path, body, query)
+            "npm" -> npm.answer(method, path, body, query)
+            "renewlet" -> renewlet.answer(method, path, body, query)
+            else -> store.answer(method, path, if (raw.startsWith("[")) JSONArray(raw) else body, query)
+        }
+
     /** 不属于这些接口时返回 null；内容带 error 时表示失败。 */
-    fun answer(route: String, body: JSONObject, query: (String) -> String?): JSONObject? {
+    fun answer(route: String, body: JSONObject, raw: String, query: (String) -> String?): JSONObject? {
         val (method, path) = route.split(' ')
         if (!Regex("/api/(hub|notices|notice-sources)(/.*)?").matches(path)) return null
         if (missing) return error("Not Found")
         val part = path.split('/')
         val ok = JSONObject().put("success", true)
         return when {
-            route == "GET /api/hub/overview" -> items(services.map { service ->
-                JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
-            })
+            route == "GET /api/hub/overview" -> items(services.map(::overview)).also { if (encryption != null) it.put("encryption", encryption) }
+            route == "POST /api/hub/services/login" -> login(body)
+            path.startsWith("/api/hub/services/login/") -> if (body.getString("code") == "123456") entered(JSONObject()) else error("验证码不正确")
+            path.startsWith("/api/hub/jobs/") -> JSONObject().put("data", npm.jobs.getValue(part[4]))
+            path.endsWith("/actions") -> items(actions)
+            "/api/" in path.substringAfter("/services/", "") -> when (val reply = outside(method, part[4], path.substringAfter("/services/").substringAfter("/api/"), body, raw, query)) {
+                is String -> error(reply)
+                is JSONObject -> if (reply.has("job")) reply else JSONObject().put("data", reply)
+                else -> JSONObject().put("data", reply)
+            }
             route == "POST /api/hub/services/test" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else JSONObject().put("nodes", 8)
             route == "POST /api/hub/services" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else
                 JSONObject().put("id", "k${services.size + 1}").put("kind", "komari").put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl")).put("hasSecret", body.getString("secret").isNotEmpty()).also { services += it }
             path.endsWith("/history") -> history(query("hours")!!.toInt())
             path.startsWith("/api/hub/services/") && method == "PUT" -> services.first { it.getString("id") == part[4] }.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
+                .also { if (body.has("secret") && it.getString("kind") == "komari") it.put("method", if (body.getString("secret").isEmpty()) "guest" else "key").put("account", "") }
             path.startsWith("/api/hub/services/") && method == "DELETE" -> ok.also { services.removeIf { it.getString("id") == part[4] } }
             route == "GET /api/notices" -> {
                 val all = notices.filter {

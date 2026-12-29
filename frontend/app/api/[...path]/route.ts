@@ -38,6 +38,9 @@ function forwardRequestHeaders(request: Request): Headers {
   for (const name of HOP_BY_HOP_HEADERS) {
     headers.delete(name);
   }
+  // 后端要知道手机是通过哪个域名连接的，避免把它自己用的站点停用。
+  const host = headers.get("host");
+  if (host && !headers.has("x-forwarded-host")) headers.set("x-forwarded-host", host);
   headers.delete("host");
   return headers;
 }

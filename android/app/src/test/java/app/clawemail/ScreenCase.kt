@@ -1,6 +1,16 @@
 package app.clawemail
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.performScrollToNode
 import android.app.Application
 import android.content.ClipboardManager
 import android.os.Looper
@@ -17,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import app.clawemail.data.Api
 import app.clawemail.data.Session
 import app.clawemail.data.Store
 import app.clawemail.notify.Notifier
@@ -26,6 +37,7 @@ import app.clawemail.ui.AppScreen
 import app.clawemail.ui.ClawTheme
 import app.clawemail.ui.SystemState
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import okhttp3.OkHttpClient
 import org.junit.Before
 import org.junit.Rule
 import org.robolectric.RuntimeEnvironment
@@ -65,19 +77,61 @@ abstract class ScreenCase(private val theme: String) {
         condition()
     }
 
+    /** App 的网络连接；内容全部读完以后才会空闲。 */
+    private val connections by lazy { (Api::class.java.getDeclaredField("base").apply { isAccessible = true }.get(null) as OkHttpClient).connectionPool }
+    private val reading get() = fake.pending.get() > 0 || connections.connectionCount() > connections.idleConnectionCount()
+
+    /**
+     * 等 App 读完全部内容、界面也更新完。提示会比关闭页面和重新读取早出现，不等就继续操作会点到还没换掉的内容。
+     * 只看服务器有没有回应还不够，内容可能还在路上。故意让服务器变慢的测试要看中间状态，不等。
+     */
+    protected fun settle() {
+        if (fake.delayMs > 0) return
+        val end = System.currentTimeMillis() + 10_000
+        var quiet = 0
+        while (quiet < 3 && System.currentTimeMillis() < end) {
+            val before = fake.received.get()
+            rule.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+            quiet = if (!reading && fake.received.get() == before) quiet + 1 else 0
+        }
+        rule.waitForIdle()
+    }
+
     protected fun waitFor(text: String) = waitUntil {
         rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
 
     protected fun tap(text: String) {
         rule.onAllNodesWithText(text).onFirst().performClick()
-        rule.waitForIdle()
+        settle()
+    }
+
+    /** 从左上角切换到某个模块。 */
+    protected fun switchTo(name: String) {
+        waitUntil { model.shownModules.any { it.name == name } }
+        rule.onNodeWithContentDescription("切换模块", substring = true).performClick()
+        waitFor("调整顺序和隐藏")
+        rule.onAllNodesWithText(name).onLast().performClick()
+        gone("调整顺序和隐藏")
+    }
+
+    /** 点底栏上的页面。 */
+    protected fun dock(tab: Tab) {
+        rule.onAllNodes(hasText(tab.label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).onLast().performClick()
+        waitUntil { model.tab == tab }
+        settle()
+    }
+
+    protected fun openMail() {
+        switchTo("邮件")
+        waitUntil { model.tab == Tab.INBOX }
     }
 
     protected fun openDuck() {
-        rule.onNodeWithContentDescription("邮件").performClick()
-        rule.waitForIdle()
-        tap("Duck 地址")
+        openMail()
+        dock(Tab.DUCK)
     }
 
     protected fun shot(name: String) {
@@ -103,7 +157,63 @@ abstract class ScreenCase(private val theme: String) {
         waitUntil { rule.onAllNodesWithText(message, substring = true).fetchSemanticsNodes().isEmpty() }
         rule.onAllNodesWithText(button).onLast().performScrollToIfNeeded().performClick()
         waitFor(message)
+        settle()
+    }
+
+    // ---------- 服务的页面 ----------
+
+    /** 打开服务，等第一页出现 [home]，再依次进入 [spots] 这些页面。 */
+    protected fun openPanel(kind: String, home: String, vararg spots: Spot) {
+        start()
+        waitFor("个新验证码")
+        waitUntil { model.hub.services?.any { it.kind == kind && it.nodes != null } == true }
+        rule.runOnIdle { model.enter(model.hub.services!!.first { it.kind == kind }) }
+        waitFor(home)
+        spots.forEach { spot ->
+            rule.runOnIdle { model.panel.go(spot.page, spot.id) }
+            settle()
+        }
+    }
+
+    /** 列表里没有滚到的行还没有生成，先滚过去；内容还没读到时等它出现。 */
+    protected fun find(text: String) {
+        settle()
+        waitUntil {
+            runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true)) }
+            rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.waitForIdle()
+    }
+
+    protected fun press(text: String) {
+        find(text)
+        waitFor(text)
+        rule.onAllNodesWithText(text).onLast().performClick()
+        settle()
+    }
+
+    /** 先滚到按钮，再提交并等结果。 */
+    protected fun confirm(button: String, message: String) {
+        settle()
+        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(button)) }
+        submit(button, message)
+    }
+
+    protected fun gone(text: String) {
+        waitUntil { rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+        settle()
+    }
+
+    protected fun back() {
+        rule.onAllNodesWithContentDescription("返回").onLast().performClick()
+        settle()
+    }
+
+    /** 用辅助功能的“前移”“后移”换位置，负数是前移。 */
+    protected fun shift(row: String, by: Int) = repeat(kotlin.math.abs(by)) {
+        rule.runOnIdle {}
+        val node = rule.onNode(hasAnyDescendant(hasContentDescription(row)) and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNode()
+        rule.runOnIdle { node.config[SemanticsActions.CustomActions].first { it.label == if (by < 0) "前移" else "后移" }.action() }
     }
 
     protected fun SemanticsNodeInteraction.performScrollToIfNeeded() = apply { runCatching { performScrollTo() } }

@@ -9,6 +9,9 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 
 /** 按真实接口格式返回示例数据的服务器。 */
 class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
@@ -182,8 +185,22 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         }
     }
 
+    /** 收到过多少请求，还有几个没有回应；界面测试用来等内容读完。 */
+    val received = AtomicInteger()
+    val pending = AtomicInteger()
+
     override fun dispatch(request: RecordedRequest): MockResponse {
-        if (delayMs > 0) Thread.sleep(delayMs)
+        received.incrementAndGet()
+        pending.incrementAndGet()
+        return try {
+            answer(request).run { if (LAG > 0) newBuilder().bodyDelay(LAG, TimeUnit.MILLISECONDS).build() else this }
+        } finally {
+            pending.decrementAndGet()
+        }
+    }
+
+    private fun answer(request: RecordedRequest): MockResponse {
+        if (delayMs + LAG > 0) Thread.sleep(delayMs + Random.nextLong(LAG + 1))
         garbage?.let { return MockResponse.Builder().body(it).build() }
         val path = request.url.encodedPath
         requests += "${request.method} $path${request.url.query?.let { "?$it" }.orEmpty()}"
@@ -191,10 +208,11 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         fun query(name: String) = request.url.queryParameter(name)
         val id = path.substringAfterLast('/').toLongOrNull()
         val route = "${request.method} $path"
-        val body = request.body?.utf8()?.takeIf { it.isNotEmpty() }?.let(::JSONObject)
+        val raw = request.body?.utf8().orEmpty()
+        val body = raw.takeIf { it.startsWith("{") }?.let(::JSONObject)
         if (body != null) bodies[route] = body
         failures[route]?.let { return json(it, if (it.has("detail")) 422 else 400) }
-        hub.answer(route, body ?: JSONObject(), ::query)?.let { return json(it, it.optInt("status", 200)) }
+        hub.answer(route, body ?: JSONObject(), raw, ::query)?.let { return json(it, it.optInt("status", 200)) }
         (manage(route, body ?: JSONObject(), ::query) ?: manageDuck(request.method, path, body ?: JSONObject()))?.let { return it }
         return when {
             path == "/api/events" -> MockResponse.Builder().addHeader("content-type", "text/event-stream").body(events).build()
@@ -248,6 +266,8 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
         MockResponse.Builder().code(code).addHeader("content-type", "application/json").body(body.toString()).build()
 
     companion object {
+        /** 每次回应随机等一会儿，内容再等这么久才发出；用来在本机模拟构建机器，回应的先后也会打乱。 */
+        private val LAG = System.getenv("TEST_LAG_MS")?.toLongOrNull() ?: 0L
         const val PASSWORD = "unit-test-only"
     }
 }

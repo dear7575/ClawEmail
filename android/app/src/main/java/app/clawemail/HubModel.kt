@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.clawemail.data.ApiException
 import app.clawemail.data.HubService
+import app.clawemail.data.LoginForm
+import app.clawemail.data.LoginReply
 import app.clawemail.data.Node
 import app.clawemail.data.NodeHistory
 import app.clawemail.data.Notice
@@ -13,6 +15,7 @@ import app.clawemail.data.NoticeLevel
 import app.clawemail.data.NoticePage
 import app.clawemail.data.NoticeSource
 import app.clawemail.data.OTHER_AREA
+import app.clawemail.data.ServiceAction
 import app.clawemail.notify.Notifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -34,6 +37,14 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     var servicesError by mutableStateOf<String?>(null)
         private set
 
+    /** 服务器能否保存账号登录信息；旧版服务器不支持时为 null。 */
+    var encryption by mutableStateOf<Boolean?>(null)
+        private set
+
+    val komari by derivedStateOf { services?.filter { it.isKomari } }
+
+    /** 用管理员账号登录了的 Komari，可以管理节点；登录失效时只能查看。 */
+    val admins by derivedStateOf { komari.orEmpty().filter { it.signed && !it.needsLogin } }
     val nodes by derivedStateOf { services.orEmpty().flatMap { it.nodes.orEmpty() } }
 
     // 节点列表的筛选。
@@ -79,6 +90,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         listOf(servicesJob, recentJob, noticesJob).forEach { it?.cancel() }
         services = null
         servicesError = null
+        encryption = null
         showArea(null)
         group = null
         sort = null
@@ -118,8 +130,11 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         if (servicesJob?.isActive == true) return
         servicesJob = scope.launch {
             try {
-                services = api.hubOverview()
+                val overview = api.hubOverview()
+                services = overview.services
+                encryption = overview.encryption
                 servicesError = null
+                model.followService(overview.services)
                 if (!recentLoaded) loadRecent()
                 openNode = openNode?.let { old -> nodes.firstOrNull { it.key == old.key } ?: old }
                 if (group != null && nodes.none { it.group == group }) group = null
@@ -178,13 +193,47 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         return count to error
     }
 
-    /** [secret] 为空时，修改保留原来的密钥，新建按公开站点处理。 */
+    /** [secret] 为空时，修改保留原来的密钥，新建按公开站点处理；从登录改成只查看时也当作公开站点。 */
     suspend fun saveService(old: HubService?, name: String, url: String, secret: String): String? = model.action { api ->
-        val saved = api.saveService(old?.id, name, url, secret.ifBlank { null } ?: if (old == null) "" else null)
+        val saved = api.saveService(old?.id, name, url, secret.ifBlank { null } ?: if (old == null || old.signed) "" else null)
         val others = services.orEmpty()
         services = if (old == null) others + saved else others.map { if (it.id == saved.id) saved else it }
         refresh()
         model.show(if (old == null) "已添加 ${saved.name}" else "已保存")
+    }
+
+    /** 登录并保存服务；[onCode] 在还需要验证码时调用。 */
+    suspend fun login(old: HubService?, form: LoginForm, onCode: (LoginReply) -> Unit): String? = model.action { api ->
+        val reply = api.loginService(old?.id, form)
+        if (reply.service != null) loggedIn(old, reply.service) else onCode(reply)
+    }
+
+    suspend fun enterCode(old: HubService?, ticket: String, code: String): String? = model.action { api ->
+        api.enterServiceCode(ticket, code).service?.let { loggedIn(old, it) }
+    }
+
+    private fun loggedIn(old: HubService?, saved: HubService) {
+        // 概况要等下一次读取，先显示为正在读取。
+        services = services.orEmpty().filter { it.id != saved.id } + saved
+        refresh()
+        model.show(if (old == null) "已接入 ${saved.name}" else if (old.isKomari && !old.signed) "已登录 ${saved.name}" else "已重新登录 ${saved.name}")
+    }
+
+    /** 在服务里做了修改后，重新读取它的概况。 */
+    fun refreshServices() {
+        servicesJob?.cancel()
+        loadServices()
+    }
+
+    /** 读取失败时抛出异常。 */
+    suspend fun actions(service: HubService): List<ServiceAction> = model.api()?.serviceActions(service.id) ?: throw ApiException(0, "请先登录")
+
+    /** 用账号接入的服务只改名称，不用重新登录。 */
+    suspend fun rename(old: HubService, name: String): String? = model.action { api ->
+        val saved = api.saveService(old.id, name, old.baseUrl, null)
+        services = services?.map { if (it.id == saved.id) it.copy(name = saved.name) else it }
+        refresh()
+        model.show("已保存")
     }
 
     suspend fun deleteService(service: HubService): String? = model.action { api ->

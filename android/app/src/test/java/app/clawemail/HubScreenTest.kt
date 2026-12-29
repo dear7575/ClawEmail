@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.content.pm.ShortcutManagerCompat
 import app.clawemail.data.NoticeLevel
@@ -38,20 +40,25 @@ import org.robolectric.annotation.Config
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w390dp-h844dp-xhdpi")
 class HubScreenTest(theme: String) : ScreenCase(theme) {
-    private fun go(tab: Tab, text: String) {
+    private fun go(module: String, text: String, tab: Tab? = null) {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription(tab.label).performClick()
+        if (module != "总览") switchTo(module)
+        if (tab != null) dock(tab)
         waitFor(text)
     }
 
-    private fun gone(text: String) = waitUntil { rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+    private fun backKey() {
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
 
-    private fun back() = rule.onAllNodesWithContentDescription("返回").onLast().performClick()
+    /** 重新打开 App。 */
+    private fun reopen() = AppModel(app)
 
     @Test
     fun `查看节点、筛选和详情里的曲线`() {
-        go(Tab.KOMARI, "7 / 8 在线")
+        go("Komari", "7 / 8 在线")
         shot("komari")
         tap("离线")
         waitUntil { model.hub.shownNodes.size == 1 }
@@ -64,7 +71,8 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         tap("CPU 占用")
         assertEquals("离线的始终在最前", listOf("东京 02", "伦敦 01", "香港 01"), model.hub.shownNodes.map { it.name }.take(3))
         gone("与 Komari 一致")
-        tap("全部节点")
+        assertTrue("只有一页时没有底栏", rule.onAllNodesWithText("总览").fetchSemanticsNodes().isEmpty())
+        rule.onAllNodesWithText("全部节点").onFirst().performClick()
         tap("落地")
         waitFor("4 / 4 在线")
         gone("分组")
@@ -93,7 +101,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `通知筛选、查看、标记和删除`() {
-        go(Tab.NOTICES, "数据库备份完成")
+        go("总览", "数据库备份完成", Tab.NOTICES)
         shot("notices")
         tap("告警")
         waitUntil { model.hub.notices.loaded && model.hub.notices.items.size == 1 }
@@ -134,10 +142,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `脚本菜单逐级打开、返回和确认操作`() {
         fake.hub.addMenu()
-        go(Tab.SERVICES, "脚本菜单")
-        shot("services-menu")
-        tap("脚本菜单")
-        waitFor("登记概览")
+        go("SSH 登录提醒", "登记概览")
         shot("menu-home")
         rule.onNodeWithText("安全状态").performScrollTo().performClick()
         waitFor("有服务停止或运行失败")
@@ -178,8 +183,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         fake.hub.menuError = "脚本没有连上，请检查它是否在运行"
         back()
         waitUntil { model.menu.source == null }
-        waitFor("脚本菜单")
-        tap("脚本菜单")
+        switchTo("SSH 登录提醒")
         waitFor("没能打开")
         shot("menu-offline")
     }
@@ -187,7 +191,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `在登录提醒里登记设备`() {
         fake.hub.addMenu()
-        go(Tab.NOTICES, "desktop-07")
+        go("总览", "desktop-07", Tab.NOTICES)
         rule.onNodeWithText("desktop-07", substring = true).performClick()
         waitFor("登记设备与密钥")
         shot("notice-menu-page")
@@ -208,13 +212,18 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
-    fun `服务页进入各个服务，没有接入时引导去设置`() {
+    fun `没有接入 Komari 时不列出，从桌面菜单进来会引导去设置`() {
         fake.hub.services.clear()
-        go(Tab.SERVICES, "还没有接入其他服务")
-        shot("services-empty")
+        start()
+        waitFor("个新验证码")
+        waitUntil { model.hub.services != null }
+        assertEquals(listOf("总览", "邮件"), model.modules.map { it.name })
+        rule.runOnUiThread { model.run(Shortcut.SERVERS) }
+        waitFor("还没有接入 Komari")
         tap("去添加")
         waitFor("选择服务")
         shot("service-add")
+        tap("只查看")
         type("https://status.example.com", "https://bad.example.com")
         submit("测试连接", "连不上这个地址")
         shot("service-error")
@@ -230,6 +239,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         openPage(SettingsPage.SERVICES, "添加服务")
         tap("添加服务")
         waitFor("选择服务")
+        tap("只查看")
         type("https://status.example.com", "https://k.example.com")
         type("公开站点可以留空", "key-for-test")
         submit("测试连接", "连接正常，读到 8 个节点")
@@ -287,29 +297,76 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
-    fun `调整底部栏，移除的页面仍能进入`() {
-        openPage(SettingsPage.DOCK, "底栏显示")
-        shot("dock")
+    fun `从左上角切换模块，返回时先回第一页再回总览`() {
+        fake.hub.addMenu()
+        fake.hub.addNpm()
+        fake.hub.addSubStore()
+        fake.hub.addRenewlet()
+        start()
+        waitFor("个新验证码")
+        waitUntil { model.modules.size == 7 }
+        rule.onNodeWithContentDescription("切换模块，现在是总览").performClick()
+        waitFor("1 台离线 · 7 / 8 在线")
+        waitFor("项需要留意")
+        waitFor("脚本菜单 · 已连接")
+        shot("switcher")
+        rule.onAllNodesWithText("反向代理").onLast().performClick()
+        waitFor("blog.example.net")
+        assertEquals(Tab.SITES, model.tab)
+        dock(Tab.CERTS)
+        waitFor("示例主证书")
+        rule.runOnIdle { model.panel.go("certificates", "1") }
+        rule.waitForIdle()
+        backKey()
+        assertEquals(Tab.CERTS, model.tab)
+        assertTrue(model.panel.pages.isEmpty())
+        backKey()
+        assertEquals(Tab.SITES, model.tab)
+        backKey()
+        assertEquals(Tab.HOME, model.tab)
+        val before = fake.hub.npm.requests.size
+        switchTo("反向代理")
+        rule.onNodeWithText("blog.example.net").assertIsDisplayed()
+        waitUntil { fake.hub.npm.requests.size > before }
+        // 服务被移除后，不停留在它的页面上。
+        fake.hub.services.removeIf { it.getString("kind") == "npm" }
+        rule.runOnIdle { model.hub.refreshServices() }
+        waitUntil { model.tab == Tab.HOME && model.panel.service == null }
+    }
+
+    @Test
+    fun `调整模块顺序、隐藏和打开时先显示的`() {
+        fake.hub.addNpm()
+        openPage(SettingsPage.MODULES, "固定在最前")
+        waitFor("反向代理")
+        shot("modules")
         val density = app.resources.displayMetrics.density
-        rule.onNodeWithContentDescription("拖动通知").performTouchInput {
+        rule.onNodeWithContentDescription("拖动Komari").performTouchInput {
             down(center)
             repeat(12) { moveBy(Offset(0f, -10f * density)) }
             up()
         }
         rule.waitForIdle()
-        assertEquals(listOf(Tab.HOME, Tab.NOTICES, Tab.MAIL, Tab.KOMARI, Tab.SERVICES), model.dock)
-        rule.onNodeWithContentDescription("移除Komari").performClick()
-        waitFor("可以换上")
-        shot("dock-changed")
-        assertEquals("NOTICES,MAIL", Store(app).dock)
-        rule.runOnIdle { model.settings = null }
-        waitUntil { rule.onAllNodesWithText("底栏显示").fetchSemanticsNodes().isEmpty() }
-        rule.onNodeWithContentDescription("服务").performClick()
-        waitFor("1 台离线")
-        shot("services")
-        tap("Komari")
-        waitFor("7 / 8 在线")
-        shot("komari-outside")
+        assertEquals(listOf("总览", "Komari", "邮件", "反向代理"), model.modules.map { it.name })
+        rule.onNodeWithText("Komari").performClick()
+        rule.waitForIdle()
+        assertEquals("-komari,mail,svc-n1", Store(app).modules)
+        assertEquals(listOf("总览", "邮件", "反向代理"), model.shownModules.map { it.name })
+        tap("先显示")
+        waitFor("先显示")
+        rule.onAllNodesWithText("反向代理").onLast().performClick()
+        waitUntil { model.start?.key == "svc-n1" }
+        rule.waitForIdle()
+        shot("modules-changed")
+
+        val next = reopen()
+        assertEquals("服务列表还没读到就能进入", Tab.SITES, next.tab)
+        assertEquals("反向代理", next.panel.service?.name)
+        assertEquals("隐藏的不算丢失", ModuleOrder(listOf("komari", "mail", "svc-n1"), setOf("komari")), next.order)
+        rule.onAllNodesWithText("反向代理").onFirst().performClick()
+        waitUntil { model.start == null }
+        assertNull("隐藏后不再先显示它", Store(app).start)
+        assertEquals(Tab.HOME, reopen().tab)
     }
 
     @Test
@@ -349,7 +406,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip
         assertEquals(model.home.codes.first().code, clip?.getItemAt(0)?.text.toString())
         rule.runOnUiThread { model.run(Shortcut.UNREAD) }
-        waitUntil { model.tab == Tab.MAIL && model.filter == AppModel.UNREAD && model.inbox.loaded }
+        waitUntil { model.tab == Tab.INBOX && model.filter == AppModel.UNREAD && model.inbox.loaded }
         rule.runOnUiThread { model.run(Shortcut.NOTICES) }
         waitUntil { model.tab == Tab.NOTICES }
         rule.runOnUiThread { model.run(Shortcut.SERVERS) }
@@ -376,13 +433,13 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         start()
         waitFor("服务器还没有更新到 2.0")
         shot("home-old")
-        rule.onNodeWithContentDescription("Komari").performClick()
+        rule.runOnIdle { model.tab = Tab.KOMARI }
         waitFor("没能读取节点")
         fake.hub.missing = false
         fake.hub.serviceError = "API Key 不正确"
         tap("重试")
         waitFor("Komari：API Key 不正确")
-        rule.onNodeWithContentDescription("总览").performClick()
+        switchTo("总览")
         waitFor("Komari 连不上")
         waitFor("最近通知")
         shot("home-down")

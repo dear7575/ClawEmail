@@ -1,6 +1,14 @@
 package app.clawemail.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,7 +33,6 @@ import app.clawemail.AppModel
 import app.clawemail.SettingsPage
 import app.clawemail.data.DuckAccount
 import app.clawemail.data.DuckAddress
-import app.clawemail.data.MAILPIT
 import app.clawemail.data.Mailbox
 import app.clawemail.data.MailboxSummary
 import app.clawemail.data.readable
@@ -43,6 +50,67 @@ private fun ruleName(box: Mailbox) = when (box.level) {
     1 -> "仅内部"
     2 -> if (box.receiveAll == true) "可收外部" else "外部"
     else -> "未知"
+}
+
+/** “邮件”里的邮箱页：点一个只看它的邮件，长按管理。 */
+@Composable
+fun MailboxScreen(model: AppModel, list: LazyListState, top: Dp) {
+    var opened by remember { mutableStateOf<Mailbox?>(null) }
+    val work = rememberCoroutineScope()
+    val summaries = remember { Summaries(model, work) }
+    val word = model.boxKeyword.trim()
+    val all = model.mailboxes
+    // 收到新邮件后重新读取数量。
+    LaunchedEffect(model.home) { summaries.refresh() }
+    PullList(model, list, top) {
+        if (all.isEmpty()) {
+            item { if (model.home.loaded) EmptyState("还没有邮箱", "绑定 Claw 账号后会自动同步。", "添加账号") { model.settings = SettingsPage.CLAW_LINK } else Loading() }
+            return@PullList
+        }
+        if (word.isEmpty()) item(key = "all") {
+            BoxRow("全部邮箱", "${all.size} 个邮箱", model.home.unreadTotal, model.scope == null, { IconTile(Glyph.Layers, Hue.BLUE) }, {}) { model.showMailbox(null) }
+        }
+        val connections = model.server.connections.orEmpty()
+        val shown = all.filter { word.isEmpty() || it.email.contains(word, ignoreCase = true) }
+        listOf("Claw 邮箱" to shown.filter { !it.fromMailpit }.sortedByDescending { box -> connections.any { it.isRoot(box) } }, "Mailpit 邮箱" to shown.filter { it.fromMailpit }).forEach { (title, boxes) ->
+            if (boxes.isEmpty()) return@forEach
+            item(key = title) { SectionBar(title, boxes.size, 14.dp) }
+            items(boxes, key = { it.key }) { box ->
+                LaunchedEffect(box.key) { summaries.want(box) }
+                val summary = summaries.of(box)
+                val note = if (box.status != "active") "已停用" else summary?.let { it.subject ?: "还没有邮件" }
+                BoxRow(box.email, note.orEmpty(), summary?.unread ?: 0, model.scope?.key == box.key, { Avatar(box.email) }, { opened = box }) { model.showMailbox(box) }
+            }
+        }
+        if (shown.isEmpty()) item { EmptyState("没有找到相关邮箱", "换个关键词试试。") }
+    }
+    opened?.let { MailboxActions(model, it) { opened = null } }
+}
+
+@Composable
+private fun BoxRow(name: String, note: String, unread: Int, current: Boolean, lead: @Composable () -> Unit, onHold: () -> Unit, onClick: () -> Unit) {
+    val vibrate = rememberFeel()
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(
+            onClickLabel = "只看它的邮件", onLongClickLabel = "管理邮箱",
+            onLongClick = {
+                vibrate(Feel.HEAVY)
+                onHold()
+            },
+        ) {
+            vibrate(Feel.TAP)
+            onClick()
+        }.padding(horizontal = 16.dp, vertical = 10.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        lead()
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Label(name, Type.row)
+            if (note.isNotEmpty()) Label(note, Type.facts, color = palette.text3)
+        }
+        if (unread > 0) Label("$unread 未读", Type.facts.digits, color = palette.control)
+        if (current) Glyph(Glyph.Check, 16.dp, "正在看", palette.control) else Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
+    }
 }
 
 /** 列出 Claw 或 Mailpit 的全部邮箱；邮箱可能很多，逐行加载。 */
@@ -87,8 +155,8 @@ fun MailboxPage(model: AppModel, mailpit: Boolean, onBack: () -> Unit) {
             val last = if (index == shown.lastIndex) 15.dp else 0.dp
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (index == 0) 14.dp else 0.dp).clip(RoundedCornerShape(first, first, last, last)).background(palette.card)) {
                 if (index > 0) Divider()
-                val summary = summaries.known[box.email.lowercase()]
-                if (mailpit) LaunchedEffect(box.email) { summaries.want(box.email) }
+                val summary = summaries.of(box)
+                if (mailpit) LaunchedEffect(box.email) { summaries.want(box) }
                 SettingRow(
                     box.email, leading = { Avatar(box.email, 24.dp) }, go = Go.NEXT,
                     note = when {
@@ -111,23 +179,34 @@ fun MailboxPage(model: AppModel, mailpit: Boolean, onBack: () -> Unit) {
 
 /** 按需读取各邮箱的邮件数，滚动到哪里读到哪里，同一批合并成一次请求。 */
 private class Summaries(private val model: AppModel, private val work: CoroutineScope) {
-    val known = mutableStateMapOf<String, MailboxSummary>()
-    private val asked = HashSet<String>()
-    private val waiting = ArrayDeque<String>()
+    private val known = mutableStateMapOf<String, MailboxSummary>()
+    private val asked = LinkedHashMap<String, Mailbox>()
+    private val waiting = ArrayDeque<Mailbox>()
     private var job: Job? = null
 
-    fun want(email: String) {
-        if (!asked.add(email)) return
-        waiting += email
-        if (job?.isActive == true) return
+    fun of(box: Mailbox) = known["${box.connectionId}:${box.email.lowercase()}"]
+
+    fun want(box: Mailbox) {
+        if (asked.put(box.key, box) == null) ask(listOf(box))
+    }
+
+    /** 重新读取已经显示过的。 */
+    fun refresh() = ask(asked.values.toList())
+
+    private fun ask(boxes: List<Mailbox>) {
+        waiting += boxes
+        if (waiting.isEmpty() || job?.isActive == true) return
         job = work.launch {
             delay(60)
             while (waiting.isNotEmpty()) {
                 val batch = List(minOf(100, waiting.size)) { waiting.removeFirst() }
-                try {
-                    model.mailboxSummaries(MAILPIT, batch).forEach { known[it.email.lowercase()] = it }
-                } catch (_: IOException) {
-                    // 数量只是附加信息，读不到时留空。
+                batch.groupBy { it.connectionId }.forEach { (connection, group) ->
+                    if (connection == null) return@forEach
+                    try {
+                        model.mailboxSummaries(connection, group.map { it.email }).forEach { known["$connection:${it.email.lowercase()}"] = it }
+                    } catch (_: IOException) {
+                        // 数量只是附加信息，读不到时留空。
+                    }
                 }
             }
         }

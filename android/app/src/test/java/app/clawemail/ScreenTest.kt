@@ -90,15 +90,15 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         repeat(20) { fake.add("发件人 $it <a@example.com>", "邮件 $it", 3000L + it, unread = false) }
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("邮件").performClick()
+        openMail()
         waitFor("今天")
         val density = app.resources.displayMetrics.density
-        // 从底部栏上沿外 10dp 到屏幕最下方，横向每 8dp 点一次；最右侧是新建按钮，不在此列。
-        for (up in listOf(76, 70, 45, 14, 8, 2)) {
+        // 从底部栏上沿外 10dp 到屏幕最下方，横向每 8dp 点一次；最右侧是写邮件按钮，不在此列。
+        for (up in listOf(80, 74, 45, 14, 8, 2)) {
             for (x in 4..300 step 8) {
                 rule.onRoot().performTouchInput { click(Offset(x * density, height - up * density)) }
                 rule.runOnIdle { assertNull("距底部 ${up}dp、左侧 ${x}dp 处误触了邮件", model.detail) }
-                if (model.tab != Tab.MAIL) rule.runOnIdle { model.tab = Tab.MAIL }
+                if (model.tab != Tab.INBOX) rule.runOnIdle { model.tab = Tab.INBOX }
                 if (model.hub.opened != null || model.hub.openNode != null) error("距底部 ${up}dp、左侧 ${x}dp 处误触了别的页面")
             }
         }
@@ -133,7 +133,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         start()
         waitFor("个新验证码")
         assertTrue(rule.onAllNodesWithContentDescription("复制最新验证码").fetchSemanticsNodes().isEmpty())
-        rule.onNodeWithContentDescription("邮件").performClick()
+        openMail()
         waitFor("登录验证码")
         assertTrue(rule.onAllNodesWithContentDescription("复制最新验证码").fetchSemanticsNodes().isEmpty())
         repeat(3) { rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.1f) } }
@@ -147,7 +147,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     fun `左右滑动只露出按钮，点了才执行，删除还要确认`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("邮件").performClick()
+        openMail()
         waitFor("今天")
         fun row() = rule.onAllNodesWithText("云杉笔记").onFirst()
         row().performTouchInput { swipeRight(startX = 0f, endX = 25f * density, durationMillis = 400) }
@@ -173,6 +173,36 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         assertEquals("确认前不能删除", 1, fake.mails.count { it.optString("subject").isNotEmpty() && it.getLong("id") == 6L })
     }
 
+    @Test
+    fun `邮箱页点一个只看它的邮件，长按管理`() {
+        start()
+        waitFor("个新验证码")
+        openMail()
+        dock(Tab.BOXES)
+        waitFor("info.work@mail.example")
+        waitFor("3 未读")
+        shot("boxes")
+        rule.onNodeWithContentDescription("搜索").performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("work")
+        gone("test@pit.example")
+        rule.onNodeWithText("info.work@mail.example").performTouchInput { longClick() }
+        waitFor("通讯规则")
+        rule.onNodeWithContentDescription("关闭").performClick()
+        gone("通讯规则")
+        rule.onNodeWithText("info.work@mail.example").performClick()
+        waitUntil { model.tab == Tab.INBOX && model.scope?.email == "info.work@mail.example" }
+        // 换了页面就结束搜索。
+        waitUntil { model.boxKeyword.isEmpty() }
+        rule.onNodeWithText("info.work@mail.example").performClick()
+        waitFor("全部邮箱")
+        shot("scope")
+        tap("全部邮箱")
+        waitUntil { model.scope == null }
+        dock(Tab.BOXES)
+        rule.onNodeWithContentDescription("新建邮箱").performClick()
+        waitFor("创建并复制")
+    }
+
     private fun startWithManyMails() {
         repeat(90) { fake.add("发件人 $it <a$it@many.example>", "旧邮件 $it", 5000L + it, unread = false) }
         start()
@@ -188,7 +218,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `收件切换邮箱和筛选后回到顶部`() {
         startWithManyMails()
-        rule.onNodeWithContentDescription("邮件").performClick()
+        openMail()
         waitFor("今天")
         showOneMailboxThenAll()
         rule.onNodeWithText("登录验证码").assertIsDisplayed()
@@ -198,9 +228,9 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         rule.onNodeWithText("登录验证码").assertIsDisplayed()
         // 在别的页面切换邮箱，回来时也在顶部。
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
-        rule.onNodeWithContentDescription("总览").performClick()
+        switchTo("总览")
         showOneMailboxThenAll()
-        rule.onNodeWithContentDescription("邮件").performClick()
+        openMail()
         rule.waitForIdle()
         rule.onNodeWithText("登录验证码").assertIsDisplayed()
     }
@@ -222,7 +252,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     fun `长按邮件弹出操作`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("邮件").performClick()
+        openMail()
         waitFor("今天")
         rule.onAllNodesWithText("云杉笔记").onFirst().performTouchInput { longClick() }
         waitFor("复制验证码")
@@ -236,7 +266,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     fun `收件箱筛选搜索和删除`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("邮件").performClick()
+        openMail()
         waitFor("今天")
         shot("inbox")
         tap("验证码")
@@ -355,7 +385,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         tap(model.mailboxes.last().email)
         tap("查看邮件")
         assertNull("选邮箱后回到收件", model.settings)
-        assertEquals(Tab.MAIL, model.tab)
+        assertEquals(Tab.INBOX, model.tab)
         assertEquals(model.mailboxes.last(), model.scope)
         rule.waitForIdle()
         assertTrue("关闭后应回到主页面", rule.onAllNodesWithText("退出登录").fetchSemanticsNodes().isEmpty())
@@ -501,7 +531,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
 
         rule.runOnIdle {
             model.settings = null
-            model.openDuck()
+            model.tab = Tab.DUCK
         }
         waitFor("maple-river-tide@duck.com")
         fun menu() {
@@ -533,10 +563,8 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         start()
         waitFor("个新验证码")
         waitUntil { model.mailboxes.isNotEmpty() }
-        rule.onNodeWithContentDescription("新建").performClick()
-        waitFor("写邮件")
-        shot("create")
-        tap("写邮件")
+        openMail()
+        rule.onNodeWithContentDescription("写邮件").performClick()
         waitFor("收件人")
         type("多个地址用逗号隔开", "a@example.com，b@example.com")
         type("写点什么", "正文")
@@ -555,10 +583,9 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("个新验证码")
         waitUntil { model.mailboxes.isNotEmpty() }
         rule.runOnIdle { model.draft = Draft(to = "a@example.com", body = "正文") }
+        openMail()
         fun sendAndClose() {
-            rule.onNodeWithContentDescription("新建").performClick()
-            waitFor("写邮件")
-            tap("写邮件")
+            rule.onNodeWithContentDescription("写邮件").performClick()
             waitFor("收件人")
             fake.delayMs = 700
             rule.onNodeWithText("发送").performScrollToIfNeeded().performClick()
@@ -579,7 +606,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     fun `全部已读和清空只处理当前范围`() {
         start()
         waitFor("个新验证码")
-        rule.onNodeWithContentDescription("邮件").performClick()
+        openMail()
         waitFor("今天")
         waitUntil { model.mailboxes.isNotEmpty() }
         rule.onNodeWithContentDescription("更多操作").performClick()

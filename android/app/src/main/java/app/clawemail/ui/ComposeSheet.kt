@@ -9,25 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.clawemail.AppModel
 import app.clawemail.FilterKind
 import app.clawemail.SettingsPage
 import kotlinx.coroutines.flow.filter
-
-/** 右下角加号：选择要新建的内容。 */
-@Composable
-fun CreateMenu(onDismiss: () -> Unit, onMail: () -> Unit, onDuck: () -> Unit, onMailbox: () -> Unit) = Sheet("新建", onDismiss) {
-    Card(radius = 16.dp) {
-        SettingRow("写邮件", Glyph.Edit, go = Go.NEXT, onClick = onMail)
-        Divider()
-        SettingRow("Duck 地址", Glyph.Shield, go = Go.NEXT, onClick = onDuck)
-        Divider()
-        SettingRow("Claw 邮箱", Glyph.Inbox, go = Go.NEXT, onClick = onMailbox)
-    }
-}
 
 /** 写邮件；内容保存在 [AppModel.draft]，误关后再打开还在。 */
 @Composable

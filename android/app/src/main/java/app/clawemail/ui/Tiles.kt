@@ -88,25 +88,41 @@ fun Repeat(vararg keys: Any?, everyMs: Long, action: suspend () -> Unit) {
 val Tab.icon
     get() = when (this) {
         Tab.HOME -> Glyph.Home
-        Tab.MAIL -> Glyph.Mail
-        Tab.KOMARI -> Glyph.Server
         Tab.NOTICES -> Glyph.Bell
-        Tab.SERVICES -> Glyph.Apps
+        Tab.INBOX -> Glyph.Inbox
+        Tab.DUCK -> Glyph.Shield
+        Tab.BOXES -> Glyph.At
+        Tab.KOMARI -> Glyph.Server
+        Tab.SITES -> Glyph.Globe
+        Tab.CERTS -> Glyph.Lock
+        Tab.ACCESS -> Glyph.Shield
+        Tab.SUBS -> Glyph.Feed
+        Tab.FILES -> Glyph.File
+        Tab.SHARES -> Glyph.Link
+        Tab.RENEWALS -> Glyph.Sync
+        Tab.CALENDAR -> Glyph.Calendar
+        Tab.STATS, Tab.PINGS -> Glyph.Chart
+        Tab.KOMARI_MORE, Tab.NPM_MORE, Tab.STORE_MORE, Tab.RENEW_MORE -> Glyph.More
     }
 
-val Tab.hue
-    get() = when (this) {
-        Tab.HOME, Tab.MAIL -> Hue.BLUE
-        Tab.KOMARI -> Hue.GREEN
-        Tab.NOTICES -> Hue.RED
-        Tab.SERVICES -> Hue.GRAY
-    }
+/** 可以接入的服务；[short] 用在位置窄的地方。 */
+class ServiceKind(val label: String, val short: String, val note: String, val icon: ImageVector, val hue: Hue)
+
+val SERVICES = linkedMapOf(
+    "komari" to ServiceKind("Komari", "Komari", "服务器状态监控", Glyph.Server, Hue.GREEN),
+    "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "反向代理和证书", Glyph.Globe, Hue.PURPLE),
+    "substore" to ServiceKind("Sub-Store", "Sub-Store", "订阅和节点管理", Glyph.Feed, Hue.TEAL),
+    "renewlet" to ServiceKind("Renewlet", "Renewlet", "订阅续费提醒", Glyph.Calendar, Hue.AMBER),
+)
+
+/** 认不出的服务按普通应用显示，例如服务器比 App 新。 */
+val HubService.look get() = SERVICES[kind] ?: ServiceKind(name, name, "", Glyph.Apps, Hue.GRAY)
 
 /** 按内容给通知选图标，认不出来时用铃铛。 */
 fun noticeIcon(kind: String, text: String): Pair<ImageVector, Hue> {
     fun has(vararg words: String) = words.any { text.contains(it, ignoreCase = true) }
     return when {
-        kind == "komari" -> Glyph.Server to Hue.GREEN
+        kind in SERVICES -> SERVICES.getValue(kind).run { icon to hue }
         kind == "mail" -> Glyph.Mail to Hue.BLUE
         has("ssh", "登录", "login") -> Glyph.Key to Hue.BLUE
         has("备份", "backup") -> Glyph.Database to Hue.GREEN
@@ -131,7 +147,9 @@ fun SourceTile(source: NoticeSource, size: Dp = 38.dp, dot: Color? = null) {
 /** 服务的状态颜色；还没读到时为空。 */
 @Composable
 fun HubService.dot(): Color? = when {
-    error != null -> palette.danger
+    needsLogin -> palette.warning
+    error != null || issues.any { it.bad } -> palette.danger
+    issues.isNotEmpty() -> palette.warning
     nodes == null -> null
     nodes.any { !it.online } -> palette.danger
     else -> palette.good

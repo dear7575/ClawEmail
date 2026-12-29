@@ -63,9 +63,9 @@ fun NodeTile(node: Node, size: Dp = 38.dp) =
     LetterTile(node.region.uppercase().ifEmpty { node.name.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "?" }, node.region.ifEmpty { node.name }, size, if (node.online) palette.good else palette.danger)
 
 @Composable
-fun KomariScreen(model: AppModel, list: LazyListState, top: Dp) {
+fun KomariScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Unit) {
     val hub = model.hub
-    val services = hub.services
+    val services = hub.komari
     val down = services.orEmpty().filter { it.error != null }
     PullList(model, list, top) {
         when {
@@ -75,8 +75,12 @@ fun KomariScreen(model: AppModel, list: LazyListState, top: Dp) {
             }
             else -> {
                 item(key = "summary") { NodeSummary(hub) }
-                items(down, key = { "down-${it.id}" }) { Label("${it.name}：${it.error}", Type.facts, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), palette.danger, lines = 3) }
-                if (hub.nodes.size > 1) item(key = "chips") { NodeChips(hub) }
+                items(down, key = { "down-${it.id}" }) { service ->
+                    if (service.needsLogin) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
+                        Card { SettingRow("${service.name} 需要重新登录", Glyph.Key, note = "${service.error}。现在只能查看。", tint = palette.warning, go = Go.NEXT) { model.enter(service) } }
+                    } else Label("${service.name}：${service.error}", Type.facts, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), palette.danger, lines = 3)
+                }
+                if (hub.nodes.size > 1) item(key = "chips") { NodeChips(hub, onPick) }
                 items(hub.shownNodes, key = { it.key }) { NodeRow(it, Modifier.animateItem()) { hub.openNode = it } }
                 if (hub.shownNodes.isEmpty() && down.isEmpty()) item { EmptyState(if (hub.nodes.isEmpty()) "Komari 里还没有节点" else "没有找到节点") }
             }
@@ -98,11 +102,12 @@ private fun NodeSummary(hub: HubModel) = Column(Modifier.fillMaxWidth().padding(
 }
 
 @Composable
-private fun NodeChips(hub: HubModel) = Row(
+private fun NodeChips(hub: HubModel, onPick: () -> Unit) = Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     val offline = hub.groupNodes.count { !it.online }
+    if (hub.nodeGroups.size > 1) PickChip(hub.group ?: "全部节点", onPick)
     Chip("全部", hub.area == null && !hub.onlyOffline) { hub.showArea(null) }
     if (offline > 0) Chip("离线", hub.onlyOffline, offline) { hub.showOffline() }
     if (hub.areas.size > 1) hub.areas.forEach { (area, count) -> Chip(area, hub.area == area, count) { hub.showArea(area) } }
@@ -165,6 +170,8 @@ fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
         }
     }
     val source = model.hub.source("svc-${node.serviceId}")
+    val managed = model.hub.admins.any { it.id == node.serviceId }
+    var deleting by remember { mutableStateOf(false) }
     PageFrame(node.name, onBack) {
         block(14.dp) {
             Card(padding = PaddingValues(14.dp)) {
@@ -194,6 +201,23 @@ fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
                 }
             }
         }
+        if (managed) {
+            block {
+                Group("管理") {
+                    TrafficRow(node) { model.manage(node, "traffic") }
+                    Divider(14.dp)
+                    SettingRow("编辑资料", Glyph.Edit, go = Go.NEXT) { model.manage(node, "node") }
+                    Divider()
+                    SettingRow("接入命令", Glyph.Code, go = Go.NEXT) { model.manage(node, "install") }
+                    if (source != null) {
+                        Divider()
+                        SettingRow("离线提醒", Glyph.Bell, value = source.level.label, go = Go.NEXT) { model.levelOf = source.id }
+                    }
+                }
+            }
+            block(12.dp) { AppButton("删除节点", Modifier.fillMaxWidth(), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) { deleting = true } }
+            return@PageFrame
+        }
         block {
             Group(if (node.trafficResetAt != null) "本月流量" else "流量", padding = PaddingValues(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -207,6 +231,24 @@ fun NodePage(model: AppModel, node: Node, onBack: () -> Unit) {
         if (source != null) block {
             Group(note = "对“${source.name}”的全部节点有效。") { SettingRow("离线提醒", value = source.level.label, go = Go.NEXT) { model.levelOf = source.id } }
         }
+    }
+    if (deleting) ConfirmDialog("删除 ${node.name}？", "会从 Komari 里删除这个节点和它的监控记录，不能恢复。服务器上的程序要自己卸载。", "删除", { deleting = false }) {
+        model.deleteNode(node).also { if (it == null) onBack() }
+    }
+}
+
+/** 本周期用了多少流量，点开后可以修改额度和重置日期。 */
+@Composable
+private fun TrafficRow(node: Node, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().tap(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label("流量", Type.row, Modifier.weight(1f))
+        Label(if (node.trafficLimit > 0) usageText(node.trafficUsed, node.trafficLimit) else byteText(node.trafficUsed.toDouble()), Type.value.digits, color = palette.text2)
+        Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
+    }
+    if (node.trafficLimit > 0) UsageBar(node.trafficUsed.toDouble() / node.trafficLimit, 6.dp)
+    Row {
+        Label(if (node.trafficLimit > 0) "本周期已用 ${percent(node.trafficUsed.toDouble() / node.trafficLimit)}" else "不限流量", Type.facts.digits, Modifier.weight(1f), palette.text3)
+        node.trafficResetAt?.atZone(ZoneId.systemDefault())?.let { Label("${it.monthValue} 月 ${it.dayOfMonth} 日重置", Type.facts.digits, color = palette.text3) }
     }
 }
 

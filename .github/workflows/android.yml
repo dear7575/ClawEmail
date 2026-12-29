@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.signing.outputs.ready }}
     defaults:
       run:
         working-directory: android
@@ -39,13 +41,17 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: 测试并构建
-        run: ./gradlew testDebugUnitTest lintRelease
+        # 指定 bash 才会在前面的命令失败时让这一步失败。
+        shell: bash
+        run: ./gradlew testDebugUnitTest lintRelease 2>&1 | tee "$RUNNER_TEMP/build.log"
       # 失败原因直接显示在检查结果里，不用翻日志。
       - name: 列出失败原因
         if: failure()
         run: |
           python3 - <<'PY'
           import glob
+          import os
+          import re
           import xml.etree.ElementTree as ET
 
           def show(title, text):
@@ -67,6 +73,20 @@ jobs:
                       place = issue.find("location")
                       where = f'{place.get("file")}:{place.get("line")}' if place is not None else ""
                       show(issue.get("id", ""), f'{issue.get("message")}\n{where}')
+          # 编译出错、内存不足或下载失败时没有测试结果，从日志里找。
+          try:
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "build.log"), encoding="utf-8", errors="replace") as log:
+                  lines = [line.rstrip() for line in log if line.strip()]
+          except OSError:
+              lines = []
+          wrong = [index for index, line in enumerate(lines) if "What went wrong" in line]
+          if wrong:
+              show("构建中断", "\n".join(lines[wrong[0]:wrong[0] + 12]))
+          clue = re.compile(r"^e: |OutOfMemory|Metaspace|heap space|Killed|crashed|non-zero exit|Could not (resolve|GET|download)|Received status code")
+          clues = [line[:300] for line in lines if clue.search(line)][:8]
+          if clues:
+              show("相关日志", "\n".join(clues))
+          show("日志结尾", "\n".join(line[:200] for line in lines[-12:]))
           PY
       - name: 打包（测试签名，仅检查）
         if: steps.signing.outputs.ready != 'true'
@@ -97,3 +117,29 @@ jobs:
           name: ${{ steps.signing.outputs.ready == 'true' && 'norhaven-android' || 'norhaven-android-test' }}
           path: android/app/build/outputs/apk/release/*.apk
           retention-days: 30
+
+  # 发布到 Releases，手机上可以直接下载安装。只有这一步能写仓库。
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: norhaven-android
+          path: apk
+      - name: 发布安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::notice::$tag 已经发布过，要发布新安装包请先升级版本号"
+            exit 0
+          fi
+          mv "$(find apk -name '*.apk' | head -1)" "Norhaven-$version.apk"
+          gh release create "$tag" "Norhaven-$version.apk" --target "$GITHUB_SHA" --title "Norhaven $version" --generate-notes

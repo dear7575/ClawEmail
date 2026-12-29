@@ -1,51 +1,33 @@
 package app.clawemail.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import app.clawemail.AppIcon
 import app.clawemail.AppModel
-import app.clawemail.HubModel
 import app.clawemail.Logo
-import app.clawemail.Tab
-import app.clawemail.data.HubService
 import app.clawemail.data.NoticeLevel
 import app.clawemail.data.NoticeSource
 import app.clawemail.data.shortTime
@@ -53,7 +35,7 @@ import kotlinx.coroutines.launch
 
 /** 设置里再往下一层的页面，例如某个服务或某个来源；关闭动画期间仍显示刚才的内容。 */
 @Composable
-private fun <T : Any> Nested(model: AppModel, target: T?, onBack: () -> Unit, under: @Composable (Modifier) -> Unit, over: @Composable (T) -> Unit) {
+internal fun <T : Any> Nested(model: AppModel, target: T?, onBack: () -> Unit, under: @Composable (Modifier) -> Unit, over: @Composable (T) -> Unit) {
     var last by remember { mutableStateOf(target) }
     if (target != null) last = target
     val push = rememberPush(target != null)
@@ -61,34 +43,8 @@ private fun <T : Any> Nested(model: AppModel, target: T?, onBack: () -> Unit, un
     PushLayer(target != null, push, onBack, backEnabled = model.detail == null) { last?.let { over(it) } }
 }
 
-// ---------- 服务管理 ----------
-
 @Composable
-fun HubServicesPage(model: AppModel, onBack: () -> Unit) {
-    val hub = model.hub
-    val close = { hub.editingService = null }
-    Nested(model, hub.editingService, close, { modifier ->
-        PageFrame("服务管理", onBack, modifier) {
-            block(14.dp) { Group { SettingRow("添加服务", Glyph.Plus, go = Go.NEXT) { hub.editingService = HubModel.NEW } } }
-            val services = hub.services
-            when {
-                services == null -> item { hub.servicesError?.let { EmptyState("读取失败", it, "重试", hub::loadServices) } ?: Loading() }
-                services.isNotEmpty() -> block {
-                    Group("管理服务", "这里显示能不能连上，节点离线等情况在“服务”页查看。") {
-                        services.forEachIndexed { index, service ->
-                            if (index > 0) Divider(64.dp)
-                            val (text, color) = if (service.error != null) "连不上" to palette.danger else if (service.nodes != null) "正常" to palette.good else "正在读取" to palette.text3
-                            TileRow(service.name, service.host, { IconTile(Glyph.Server, Hue.GREEN) }, text, color) { hub.editingService = service.id }
-                        }
-                    }
-                }
-            }
-        }
-    }) { id -> ServicePage(model, hub.services.orEmpty().firstOrNull { it.id == id }, close) }
-}
-
-@Composable
-private fun TileRow(title: String, note: String, tile: @Composable () -> Unit, value: String, color: Color = palette.text2, onClick: () -> Unit) = Row(
+internal fun TileRow(title: String, note: String, tile: @Composable () -> Unit, value: String, color: Color = palette.text2, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().tap(role = null, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -100,49 +56,6 @@ private fun TileRow(title: String, note: String, tile: @Composable () -> Unit, v
     }
     Label(value, Type.value, color = color)
     Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
-}
-
-/** 添加或修改一个服务；[old] 为空时是添加。 */
-@Composable
-private fun ServicePage(model: AppModel, old: HubService?, onBack: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf(old?.name ?: "Komari") }
-    var url by rememberSaveable { mutableStateOf(old?.baseUrl.orEmpty()) }
-    var secret by remember { mutableStateOf("") }
-    var checked by remember(url, secret) { mutableStateOf<Int?>(null) }
-    var deleting by remember { mutableStateOf(false) }
-    val busy = remember { mutableStateOf(false) }
-    PageFrame(if (old == null) "添加服务" else old.name, onBack) {
-        if (old == null) block(14.dp) {
-            Group("选择服务", "Nginx Proxy Manager、frps 和 Sub-Store 会在后面的版本加入。") {
-                SettingRow("Komari", leading = { IconTile(Glyph.Server, Hue.GREEN, 30.dp) }, note = "服务器状态监控", trailing = { Glyph(Glyph.Check, 16.dp, "已选择", palette.control) })
-            }
-        }
-        block(if (old == null) 20.dp else 14.dp) {
-            Form("密钥保存在你的服务器上，手机里不留。") {
-                FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 Komari") }
-                FieldGroup("域名") { Field(url, { url = it }, "https://status.example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri)) }
-                FieldGroup("API Key") { SecretField(secret, { secret = it }, if (old?.hasSecret == true) "已设置，留空则不变" else "公开站点可以留空") }
-                checked?.let {
-                    Row(Modifier.padding(horizontal = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Glyph(Glyph.Check, 15.dp, tint = palette.good)
-                        Label("连接正常，读到 $it 个节点", Type.facts.digits, color = palette.good)
-                    }
-                }
-                val ready = name.isNotBlank() && url.isNotBlank()
-                // 已保存的密钥不会传回手机，没重新填写时由保存一并验证。
-                if (old == null || secret.isNotEmpty()) SubmitButton("测试连接", ButtonKind.SUBTLE, url.isNotBlank(), busy) {
-                    val (count, error) = model.hub.test(url, secret)
-                    checked = count
-                    error
-                }
-                SubmitButton("保存", enabled = ready, busy = busy, onDone = onBack) { model.hub.saveService(old, name, url, secret) }
-            }
-        }
-        if (old != null) block { Group { SettingRow("移除服务", Glyph.Trash, tint = palette.danger, feel = Feel.HEAVY) { deleting = true } } }
-    }
-    if (deleting && old != null) ConfirmDialog("移除 ${old.name}？", "只是不再从这里查看，不影响 Komari 本身。已收到的通知会保留。", "移除", { deleting = false }) {
-        model.hub.deleteService(old).also { if (it == null) onBack() }
-    }
 }
 
 // ---------- 通知来源 ----------
@@ -224,8 +137,8 @@ private fun SourcePage(model: AppModel, source: NoticeSource, onBack: () -> Unit
         if (source.fromScript) block {
             Group(
                 "菜单",
-                if (source.menu) "菜单在“服务”页里打开，内容和按钮由脚本决定。"
-                else "脚本如果带有 TG 机器人菜单，改好接口地址和 Token 并重启后，菜单会出现在“服务”页。",
+                if (source.menu) "菜单在左上角的模块列表里打开，内容和按钮由脚本决定。"
+                else "脚本如果带有 TG 机器人菜单，改好接口地址和 Token 并重启后，菜单会出现在左上角的模块列表里。",
             ) {
                 SettingRow("连接状态", Glyph.Link, value = if (source.online) "已连上" else if (source.menu) "没有连上" else "没有菜单", dot = if (source.menu) source.menuDot() else null)
                 Divider()
@@ -271,115 +184,6 @@ private fun CopyField(title: String, text: String, onCopy: () -> Unit) = FieldGr
         Label(text, Type.value.digits, Modifier.weight(1f), lines = 2)
         Glyph(Glyph.Copy, 17.dp, "复制$title", palette.text3)
     }
-}
-
-// ---------- 底栏图标 ----------
-
-private val DOCK_ROW = 58.dp
-
-/** 调整底部栏：上面是实际效果，按住右侧拖动换位置。 */
-@Composable
-fun DockPage(model: AppModel, onBack: () -> Unit) = PageFrame("底栏图标", onBack) {
-    val middle = model.dock.drop(1).dropLast(1)
-    block(14.dp) {
-        Row(Modifier.fillMaxWidth().height(54.dp).clearAndSetSemantics {}, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            DockTabs(model.dock, Tab.HOME) {}
-            Box(Modifier.size(54.dp).glass(CircleShape, 10.dp), Alignment.Center) { Glyph(Glyph.Plus, 22.dp, tint = palette.text) }
-        }
-    }
-    block {
-        Group("底栏显示", "按住右边的横线拖动可以换位置。移除后仍可以从“服务”页进入。") {
-            DockRow(Tab.HOME, null)
-            Reorder({ model.dock.drop(1).dropLast(1) }, model::arrangeDock)
-            Divider(64.dp)
-            DockRow(Tab.SERVICES, null)
-        }
-    }
-    val rest = AppModel.MOVABLE - middle.toSet()
-    if (rest.isNotEmpty()) block {
-        Group("可以换上") {
-            rest.forEachIndexed { index, tab ->
-                if (index > 0) Divider(64.dp)
-                DockRow(tab, DockAction(Glyph.Plus, "添加", palette.good) { model.arrangeDock(middle + tab) })
-            }
-        }
-    }
-}
-
-private class DockAction(val icon: ImageVector, val name: String, val color: Color, val run: () -> Unit)
-
-/** 能拖动排序的几行；拖过半行就与相邻的一行换位。[current] 每次都取最新顺序，一帧内连续移动也不会错。 */
-@Composable
-private fun Reorder(current: () -> List<Tab>, onChange: (List<Tab>) -> Unit) {
-    val vibrate = rememberFeel()
-    val change by rememberUpdatedState(onChange)
-    var dragged by remember { mutableStateOf<Tab?>(null) }
-    var offset by remember { mutableFloatStateOf(0f) }
-    fun move(tab: Tab, by: Int) {
-        val from = current().indexOf(tab)
-        change(current().toMutableList().apply { add((from + by).coerceIn(0, lastIndex), removeAt(from)) })
-    }
-    current().forEach { tab ->
-        androidx.compose.runtime.key(tab) {
-            val held = tab == dragged
-            val lift by animateFloatAsState(if (held) 1f else 0f, label = "lift")
-            Column(
-                Modifier.zIndex(if (held) 1f else 0f).graphicsLayer {
-                    translationY = if (held) offset else 0f
-                    shadowElevation = lift * 6.dp.toPx()
-                }.background(if (held) palette.raised else Color.Transparent).semantics {
-                    customActions = listOf(CustomAccessibilityAction("前移") { move(tab, -1); true }, CustomAccessibilityAction("后移") { move(tab, 1); true })
-                },
-            ) {
-                Divider(64.dp)
-                DockRow(tab, DockAction(Glyph.Minus, "移除", palette.danger) { change(current() - tab) }) {
-                    Box(
-                        Modifier.size(44.dp).pointerInput(tab) {
-                            val row = DOCK_ROW.toPx()
-                            detectDragGestures(
-                                onDragStart = {
-                                    dragged = tab
-                                    offset = 0f
-                                    vibrate(Feel.HEAVY)
-                                },
-                                onDragEnd = { dragged = null },
-                                onDragCancel = { dragged = null },
-                            ) { event, amount ->
-                                event.consume()
-                                offset += amount.y
-                                val at = current().indexOf(tab)
-                                val step = if (offset > row / 2 && at < current().lastIndex) 1 else if (offset < -row / 2 && at > 0) -1 else 0
-                                if (step != 0) {
-                                    move(tab, step)
-                                    offset -= step * row
-                                    vibrate(Feel.SLIDE)
-                                }
-                            }
-                        },
-                        Alignment.Center,
-                    ) { Glyph(Glyph.Handle, 18.dp, "拖动${tab.label}", palette.faint) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DockRow(tab: Tab, action: DockAction?, handle: (@Composable () -> Unit)? = null) = Row(
-    Modifier.fillMaxWidth().height(DOCK_ROW).padding(start = 6.dp, end = if (handle == null) 14.dp else 4.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    if (action == null) Box(Modifier.width(40.dp)) else {
-        val press = rememberPress(0.9f)
-        Box(Modifier.size(40.dp).tap(press, shade = false, label = "${action.name}${tab.label}", onClick = action.run), Alignment.Center) {
-            Box(press.shrink.size(20.dp).clip(CircleShape).background(action.color), Alignment.Center) { Glyph(action.icon, 14.dp, "${action.name}${tab.label}", Color.White) }
-        }
-    }
-    IconTile(tab.icon, tab.hue, 36.dp)
-    Label(tab.label, Type.row, Modifier.weight(1f).padding(start = 4.dp))
-    if (action == null) Label("固定", Type.value, color = palette.text3)
-    handle?.invoke()
 }
 
 // ---------- 图标 ----------

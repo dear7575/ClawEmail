@@ -443,7 +443,7 @@ def test_services_are_managed_without_exposing_secret(test_client, hub, monkeypa
 
     created = test_client.post("/api/hub/services", json={"name": "Komari", "baseUrl": "status.example.com", "secret": "s3cret"}).json()
     url = f"/api/hub/services/{created['id']}"
-    assert created == {"id": created["id"], "kind": "komari", "name": "Komari", "baseUrl": "https://status.example.com", "hasSecret": True}
+    assert created == {"id": created["id"], "kind": "komari", "name": "Komari", "baseUrl": "https://status.example.com", "hasSecret": True, "method": "key"}
     overview = test_client.get("/api/hub/overview")
     assert overview.json()["items"][0]["nodes"][0]["name"] == "香港 01"
     assert "s3cret" not in overview.text
