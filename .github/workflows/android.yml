@@ -41,13 +41,17 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: 测试并构建
-        run: ./gradlew testDebugUnitTest lintRelease
+        # 指定 bash 才会在前面的命令失败时让这一步失败。
+        shell: bash
+        run: ./gradlew testDebugUnitTest lintRelease 2>&1 | tee "$RUNNER_TEMP/build.log"
       # 失败原因直接显示在检查结果里，不用翻日志。
       - name: 列出失败原因
         if: failure()
         run: |
           python3 - <<'PY'
           import glob
+          import os
+          import re
           import xml.etree.ElementTree as ET
 
           def show(title, text):
@@ -69,6 +73,20 @@ jobs:
                       place = issue.find("location")
                       where = f'{place.get("file")}:{place.get("line")}' if place is not None else ""
                       show(issue.get("id", ""), f'{issue.get("message")}\n{where}')
+          # 编译出错、内存不足或下载失败时没有测试结果，从日志里找。
+          try:
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "build.log"), encoding="utf-8", errors="replace") as log:
+                  lines = [line.rstrip() for line in log if line.strip()]
+          except OSError:
+              lines = []
+          wrong = [index for index, line in enumerate(lines) if "What went wrong" in line]
+          if wrong:
+              show("构建中断", "\n".join(lines[wrong[0]:wrong[0] + 12]))
+          clue = re.compile(r"^e: |OutOfMemory|Metaspace|heap space|Killed|crashed|non-zero exit|Could not (resolve|GET|download)|Received status code")
+          clues = [line[:300] for line in lines if clue.search(line)][:8]
+          if clues:
+              show("相关日志", "\n".join(clues))
+          show("日志结尾", "\n".join(line[:200] for line in lines[-12:]))
           PY
       - name: 打包（测试签名，仅检查）
         if: steps.signing.outputs.ready != 'true'
