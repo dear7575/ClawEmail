@@ -7,11 +7,14 @@ import app.clawemail.data.ApiException
 import app.clawemail.data.Cert
 import app.clawemail.data.Flow
 import app.clawemail.data.HubService
+import app.clawemail.data.PitHome
+import app.clawemail.data.PitMail
 import app.clawemail.data.RenewletHome
 import app.clawemail.data.Site
 import app.clawemail.data.SiteKind
 import app.clawemail.data.objects
 import app.clawemail.data.shownName
+import app.clawemail.data.toPitMail
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -29,6 +32,7 @@ sealed interface CardFacts {
     /** 各条订阅的名称和流量，不提供流量的不在里面。 */
     class Subs(val flows: List<Pair<String, Flow>>) : CardFacts
     class Renewals(val home: RenewletHome) : CardFacts
+    class Pit(val home: PitHome, val recent: List<PitMail>) : CardFacts
 }
 
 /** 总览上各个服务的数字。每个服务单独读取，一个读不到不影响别的，也不影响正在打开的服务。 */
@@ -55,7 +59,7 @@ class BoardModel(private val model: AppModel, private val scope: CoroutineScope)
             if (jobs[service.id]?.isActive == true) continue
             jobs[service.id] = scope.launch {
                 try {
-                    val found = read(service) { path -> api.outside(service.id, "GET", path) }
+                    val found = read(service) { path, query -> api.outside(service.id, "GET", path, query = query) }
                     facts = facts + (service.id to found)
                     errors = errors - service.id
                 } catch (error: IOException) {
@@ -67,10 +71,10 @@ class BoardModel(private val model: AppModel, private val scope: CoroutineScope)
 
     suspend fun join() = jobs.values.toList().forEach { it.join() }
 
-    private suspend fun read(service: HubService, get: suspend (String) -> Any?): CardFacts = coroutineScope {
+    private suspend fun read(service: HubService, get: suspend (String, Map<String, String?>) -> Any?): CardFacts = coroutineScope {
         /** 受限账号没有权限的部分当作没有。 */
         suspend fun rows(path: String): List<JSONObject> = try {
-            (get(path) as? JSONArray)?.objects().orEmpty()
+            (get(path, emptyMap()) as? JSONArray)?.objects().orEmpty()
         } catch (error: ApiException) {
             if ("没有权限" in error.message.orEmpty()) emptyList() else throw error
         }
@@ -82,11 +86,16 @@ class BoardModel(private val model: AppModel, private val scope: CoroutineScope)
             }
             "substore" -> {
                 val subs = async { rows("subs") }
-                val flows = async { get("flows") as? JSONObject ?: JSONObject() }
+                val flows = async { get("flows", emptyMap()) as? JSONObject ?: JSONObject() }
                 val known = flows.await()
                 CardFacts.Subs(subs.await().mapNotNull { sub -> known.optJSONObject(sub.optString("name"))?.let { shownName(sub) to Flow(it) } }.filter { it.second.share != null })
             }
-            else -> CardFacts.Renewals(RenewletHome(get("home") as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")))
+            "mailpit" -> {
+                val home = async { MailpitModel.readHome(get) }
+                val recent = get("messages", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")
+                CardFacts.Pit(home.await(), recent.objects("items").map { it.toPitMail() })
+            }
+            else -> CardFacts.Renewals(RenewletHome(get("home", emptyMap()) as? JSONObject ?: throw ApiException(0, "返回的内容无法识别")))
         }
     }
 }

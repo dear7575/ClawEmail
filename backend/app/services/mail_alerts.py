@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 from app.db.mail_repository import MailRepository, mail_repository
 from app.db.settings_repository import SettingsRepository, settings_repository
+from app.services.inbucket import CONNECTION_ID
+from app.services.mailpit import covers_sync
 from app.services.telegram import (
     WEBHOOK_BASE_URL_KEY,
     TelegramService,
@@ -244,6 +246,9 @@ class MailAlertService:
         """把新邮件交给系统推送；推送异常不影响 Telegram 通知和收信。"""
 
         try:
+            if mail.get("connection_id") == CONNECTION_ID and covers_sync():
+                # Mailpit 单独接入后由它自己提醒，否则同一封会响两次。
+                return
             if not self.mail_repository.is_historical_mail(int(mail["id"])):
                 self.push_service.notify_mail(mail)
         except Exception as exc:

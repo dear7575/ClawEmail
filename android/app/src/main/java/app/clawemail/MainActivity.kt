@@ -27,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationManagerCompat
 import app.clawemail.notify.EXTRA_MAIL
 import app.clawemail.notify.EXTRA_NOTICE
+import app.clawemail.notify.EXTRA_PIT
+import app.clawemail.notify.EXTRA_SERVICE
 import app.clawemail.notify.Hub
 import app.clawemail.notify.MailService
 import app.clawemail.notify.Notifier
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
         if (id > 0) model.mail.open(id)
         val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
         if (notice > 0) model.hub.open(notice)
+        intent.getStringExtra(EXTRA_SERVICE)?.let { model.openMailpit(it, intent.getStringExtra(EXTRA_PIT).orEmpty()) }
         // 从最近任务回来时系统会带上原来的内容，不重复执行。
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Shortcut.of(intent)?.let { shortcut = it }
     }

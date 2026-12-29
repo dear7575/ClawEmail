@@ -66,6 +66,7 @@ class Api(private val session: Session) {
             "connectionId" to connectionId,
             "mailbox" to mailbox,
             "sync" to if (sync) "true" else null,
+            APART,
         )) { body -> MailPage(body.getJSONArray("items").mapObjects { it.toMail() }, body.optInt("total")) }
 
     /** 读取邮件详情，服务器会同时把它标记为已读。 */
@@ -93,7 +94,7 @@ class Api(private val session: Session) {
         call("POST", "/api/reply", body = JSONObject().put("mailId", id).put("body", body).put("toAll", toAll).put("html", html)) {}
     }
 
-    suspend fun mailboxes(): List<Mailbox> = call("GET", "/api/mailboxes") { body ->
+    suspend fun mailboxes(): List<Mailbox> = call("GET", "/api/mailboxes", mapOf(APART)) { body ->
         body.getJSONArray("items").mapObjects { it.toMailbox() }.filter { it.status != "deleted" }
     }
 
@@ -146,12 +147,12 @@ class Api(private val session: Session) {
         call("DELETE", "/api/mails", range(keyword, connectionId, mailbox), client = long) { it.optInt("deleted") to it.optInt("failed") }
 
     private fun range(keyword: String, connectionId: String?, mailbox: String?) =
-        mapOf("keyword" to keyword.trim().ifEmpty { null }, "connectionId" to connectionId, "mailbox" to mailbox)
+        mapOf("keyword" to keyword.trim().ifEmpty { null }, "connectionId" to connectionId, "mailbox" to mailbox, APART)
 
     /** 最近 [days] 天每天收到几封，最后一天是今天。 */
     suspend fun daily(days: Int): List<DayCount> {
         val offset = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / 60
-        return call("GET", "/api/mails/daily", mapOf("days" to "$days", "utcOffset" to "$offset")) { body ->
+        return call("GET", "/api/mails/daily", mapOf("days" to "$days", "utcOffset" to "$offset", APART)) { body ->
             body.getJSONArray("items").mapObjects { DayCount(LocalDate.parse(it.getString("date")), it.optInt("count")) }
         }
     }
@@ -159,7 +160,7 @@ class Api(private val session: Session) {
     suspend fun stats(): MailStats {
         val days = daily(14)
         val duck = duckAddresses(null, "", 1, 0).total
-        return call("GET", "/api/mails/stats") { MailStats(it.optInt("total"), it.optInt("unread"), duck, days) }
+        return call("GET", "/api/mails/stats", mapOf(APART)) { MailStats(it.optInt("total"), it.optInt("unread"), duck, days) }
     }
 
     // ---------- Claw 连接 ----------
@@ -207,17 +208,6 @@ class Api(private val session: Session) {
         call("PUT", "/api/system/network-settings", body = JSONObject().put("proxyUrl", value.proxy).put("timeoutMs", value.timeoutMs), parse = ::network)
 
     private fun network(body: JSONObject) = NetworkSettings(body.text("proxyUrl").orEmpty(), body.getInt("timeoutMs"))
-
-    suspend fun mailpit(): MailpitSettings = call("GET", "/api/inbucket/settings", parse = ::mailpit)
-
-    /** [password] 为空时保留原来的密码。 */
-    suspend fun saveMailpit(url: String, user: String, password: String): MailpitSettings {
-        val body = JSONObject().put("baseUrl", url.trim()).put("username", user.trim())
-        if (password.isNotEmpty()) body.put("password", password)
-        return call("PUT", "/api/inbucket/settings", body = body, parse = ::mailpit)
-    }
-
-    private fun mailpit(body: JSONObject) = MailpitSettings(body.text("baseUrl").orEmpty(), body.text("username").orEmpty(), body.optBoolean("hasPassword"))
 
     suspend fun telegram(): TelegramSettings = call("GET", "/api/telegram/settings", parse = ::telegram)
 
@@ -353,7 +343,7 @@ class Api(private val session: Session) {
         call("GET", "/api/hub/services/${segment(node.serviceId)}/nodes/${segment(node.id)}/history", mapOf("hours" to "$hours")) { it.toHistory() }
 
     /** [after] 只取编号更大的通知，用来补上没推送到的。 */
-    suspend fun notices(limit: Int, offset: Int = 0, after: Long? = null, unread: Boolean = false, alert: Boolean = false, sourceId: String? = null, keyword: String = ""): NoticePage =
+    suspend fun notices(limit: Int, offset: Int = 0, after: Long? = null, unread: Boolean = false, alert: Boolean = false, sourceId: String? = null, keyword: String = "", mails: Boolean = false): NoticePage =
         call("GET", "/api/notices", mapOf(
             "limit" to "$limit",
             "offset" to "$offset",
@@ -362,6 +352,7 @@ class Api(private val session: Session) {
             "alert" to if (alert) "true" else null,
             "sourceId" to sourceId,
             "keyword" to keyword.trim().ifEmpty { null },
+            "mails" to if (mails) "true" else null,
         )) { body -> NoticePage(body.getJSONArray("items").mapObjects { it.toNotice() }, body.optInt("total"), body.optInt("unread")) }
 
     /** 标记已读；两项都为空时表示全部，返回标记的条数。 */
@@ -434,6 +425,12 @@ class Api(private val session: Session) {
     suspend fun download(mailId: Long, partId: String, target: OutputStream) = onIo {
         val request = request("GET", url("/api/mails/$mailId/attachments") { addPathSegment(partId) })
         execute(slow.newCall(request)).use { it.body.byteStream().copyTo(target) }
+        Unit
+    }
+
+    /** 下载 Mailpit 邮件里的附件。 */
+    suspend fun downloadFile(service: String, mail: String, file: String, target: OutputStream) = onIo {
+        execute(slow.newCall(request("GET", url("/api/hub/services/${segment(service)}/files/${segment(mail)}/${segment(file)}")))).use { it.body.byteStream().copyTo(target) }
         Unit
     }
 
@@ -590,6 +587,9 @@ fun Throwable.readable(): String = when (this) {
     is IOException -> "连接不上服务器，请检查网络"
     else -> message ?: "操作失败"
 }
+
+/** Mailpit 单独接入后，“邮件”里不再包括从它同步来的，免得出现两份；旧版服务器会忽略。 */
+private val APART = "apart" to "true"
 
 /** 编码网址路径里的一段。 */
 fun segment(id: String): String = URLEncoder.encode(id, "UTF-8").replace("+", "%20")

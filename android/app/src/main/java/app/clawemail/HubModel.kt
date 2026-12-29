@@ -221,6 +221,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         // 概况要等下一次读取，先显示为正在读取。
         services = services.orEmpty().filter { it.id != saved.id } + saved
         refresh()
+        if (saved.kind == "mailpit") model.mail.regroup()
         model.show(if (old == null) "已接入 ${saved.name}" else if (old.isKomari && !old.signed) "已登录 ${saved.name}" else "已重新登录 ${saved.name}")
     }
 
@@ -268,6 +269,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         services = services?.filter { it.id != service.id }
         services?.let(model::followService)
         refresh()
+        if (service.kind == "mailpit") model.mail.regroup()
         model.show("已移除 ${service.name}")
     }
 

@@ -12,7 +12,6 @@ import androidx.lifecycle.viewModelScope
 import app.clawemail.data.Api
 import app.clawemail.data.ApiException
 import app.clawemail.data.HubService
-import app.clawemail.data.MAILPIT
 import app.clawemail.data.NetworkSettings
 import app.clawemail.data.Node
 import app.clawemail.data.Notice
@@ -48,7 +47,7 @@ enum class SettingsPage {
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD,
 
     /** 邮件模块的。 */
-    CLAW, MAILPIT, DUCK, STATS, CLAW_LINK, MAILPIT_LINK, SYNC, CODES,
+    CLAW, DUCK, STATS, CLAW_LINK, SYNC, CODES,
 }
 
 data class ListState<T>(
@@ -190,6 +189,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         mail.reload()
         hub.reload()
         if (tab == Tab.HOME) board.load()
+        // 别处来了新邮件或读过了，跟着更新。
+        if (tab.kind == "mailpit") panel.reload()
     }
 
     /** 下拉刷新；看邮件时让服务器先从各邮箱收取一次。 */
@@ -199,7 +200,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (tab == Tab.HOME || tab == Tab.INBOX) mail.collect()
             reload()
-            if (tab.live) panel.reload()
+            if (tab.live && tab.kind != "mailpit") panel.reload()
             if (mail.on) mail.loadMailboxes()
             mail.join()
             hub.join()
@@ -399,6 +400,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 tab = Tab.under(service.kind, target.substringBefore('/'))
             }
         }
+    }
+
+    /** 从通知打开 Mailpit 的邮件，[mail] 为空时只打开收件页；这时服务列表可能还没读到。 */
+    fun openMailpit(id: String, mail: String) {
+        val known = hub.services?.firstOrNull { it.id == id }
+        if (hub.services != null && known?.enabled != true) return show("这个 Mailpit 已停用或移除")
+        this.mail.closeDetail()
+        settings = null
+        hub.openNode = null
+        hub.opened = null
+        menu.close()
+        closeSearch = true
+        panel.open(known ?: HubService(id, "mailpit", "Mailpit", "", true), if (mail.isEmpty()) "" else "message/$mail")
+        tab = Tab.PIT_INBOX
     }
 
     fun arrangeModules(keys: List<String>) {

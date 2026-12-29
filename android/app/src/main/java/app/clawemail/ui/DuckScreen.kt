@@ -170,6 +170,6 @@ fun ChoiceSheet(title: String, none: String?, icon: ImageVector, options: List<C
 @Composable
 fun MailboxSheet(title: String, none: String, mailboxes: List<Mailbox>, selected: Mailbox?, onDismiss: () -> Unit, onPick: (Mailbox?) -> Unit) {
     ChoiceSheet(
-        title, none, Glyph.Inbox, mailboxes.map { Choice(it.key, it.email, if (it.fromMailpit) "Mailpit" else "Claw") }, selected?.key, onDismiss,
+        title, none, Glyph.Inbox, mailboxes.map { Choice(it.key, it.email, if (it.fromMailpit) null else "Claw") }, selected?.key, onDismiss,
     ) { picked -> onPick(mailboxes.firstOrNull { it.key == picked }) }
 }

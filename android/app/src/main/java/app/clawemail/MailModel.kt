@@ -17,7 +17,6 @@ import app.clawemail.data.MailDetail
 import app.clawemail.data.MailStats
 import app.clawemail.data.Mailbox
 import app.clawemail.data.MailboxSummary
-import app.clawemail.data.MailpitSettings
 import app.clawemail.data.SyncSettings
 import app.clawemail.notify.Notifier
 import java.io.IOException
@@ -47,7 +46,6 @@ data class HomeState(
 data class MailServer(
     val connections: List<Connection>? = null,
     val sync: SyncSettings? = null,
-    val mailpit: MailpitSettings? = null,
     val error: String? = null,
 )
 
@@ -173,6 +171,18 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
         app.attempt { app.api()?.mails(limit = 1, connectionId = scope?.connectionId, mailbox = scope?.email, sync = true) }
     }
 
+    /** 单独接入或移除 Mailpit 后，这里要不要包括它的邮件会跟着变。 */
+    fun regroup() {
+        if (!on) return
+        // 换了范围，之前没显示的邮件不补提醒。
+        app.store.lastMailId = -1
+        scope = null
+        loadHome()
+        loadInbox(reset = true)
+        loadMailboxes()
+        loadDays()
+    }
+
     suspend fun join() = listOf(homeJob, inboxJob, duckJob).forEach { it?.join() }
 
     /** 需要处理的事项里要提示断开的 Claw 账号。 */
@@ -201,7 +211,6 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
             }
             launch { read { api.connections().let { server = server.copy(connections = it) } } }
             launch { read { api.syncSettings().let { server = server.copy(sync = it) } } }
-            launch { read { api.mailpit().let { server = server.copy(mailpit = it) } } }
         }
     }
 
@@ -213,7 +222,6 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
                 add(UNREAD)
                 add(CODE)
                 claw.forEachIndexed { index, id -> add(Filter(FilterKind.CONNECTION, if (claw.size == 1) "Claw" else "Claw ${index + 1}", id)) }
-                if (mailboxes.any { it.connectionId == MAILPIT }) add(Filter(FilterKind.CONNECTION, "Mailpit", MAILPIT))
             }
         }
 
@@ -517,11 +525,6 @@ class MailModel(private val app: AppModel, private val work: CoroutineScope) {
 
     suspend fun saveSync(value: SyncSettings): String? = app.action { api ->
         api.save(value).let { server = server.copy(sync = it) }
-        app.show("已保存")
-    }
-
-    suspend fun saveMailpit(url: String, user: String, password: String): String? = app.action { api ->
-        api.saveMailpit(url, user, password).let { server = server.copy(mailpit = it) }
         app.show("已保存")
     }
 

@@ -62,6 +62,7 @@ fun ServicePage(model: AppModel, onBack: () -> Unit) {
                 when (kind) {
                     "komari" -> KomariAccess(model, old, onBack) { form, reply -> code = form to reply }
                     "substore" -> StoreLogin(model, old, onBack)
+                    "mailpit" -> MailpitLogin(model, old, onBack)
                     else -> AccountForm(model, old, kind, onBack) { form, reply -> code = form to reply }
                 }
             }
@@ -141,6 +142,36 @@ private fun StoreLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = 
         }
     }
 }
+
+/** Mailpit 只要一个服务器能访问的地址；设置了访问验证时才有用户名和密码。 */
+@Composable
+private fun MailpitLogin(model: AppModel, old: HubService?, onBack: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val ready = model.hub.encryption
+    if (old == null) Card { CardRow("Mailpit", "连接你自己的 Mailpit", { IconTile(Glyph.Tray, Hue.AMBER, 38.dp) }) }
+    if (ready != true) EncryptionCard(model, old = ready == null)
+    var name by rememberSaveable { mutableStateOf(old?.name ?: "Mailpit") }
+    var url by rememberSaveable { mutableStateOf(old?.baseUrl.orEmpty()) }
+    var account by rememberSaveable { mutableStateOf(old?.account.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    val same = old != null && url.trim() == old.baseUrl && account.trim() == old.account
+    // 服务器上已经有密码，地址和用户名没变时不用再填。
+    val kept = same && old.account.isNotEmpty()
+    Box(Modifier.alpha(if (ready == true) 1f else 0.5f)) {
+        Form(MAILPIT_NOTE) {
+            old?.error?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), if (old.needsLogin) palette.warning else palette.danger, lines = 4) }
+            FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 Mailpit") }
+            AddressField("地址", url, "http://mailpit:8025") { url = it }
+            FieldGroup("用户名") { Field(account, { account = it }, "没有设置就留空") }
+            FieldGroup("密码") { SecretField(password, { password = it }, if (kept) "已保存，没改过就不用填" else "没有设置就留空") }
+            if (same && !old.needsLogin && password.isEmpty()) SubmitButton("保存", enabled = name.isNotBlank() && name != old.name, onDone = onBack) { model.hub.rename(old, name) }
+            else SubmitButton(if (old == null) "连接" else "保存", enabled = ready == true && name.isNotBlank() && url.isNotBlank(), onDone = onBack) {
+                model.hub.login(old, LoginForm("mailpit", name, url, account, password)) {}
+            }
+        }
+    }
+}
+
+private const val MAILPIT_NOTE = "地址填 Norhaven 服务器能访问的内网地址，不用把 Mailpit 开放到公网。密码加密保存在服务器上，手机里不留。\n如果 cmail 也在同步这个 Mailpit，连接后这些邮件只在这个模块里显示和提醒，不会收到两次。"
 
 /** 把域名后面的路径显示成圆点。 */
 private val HidePath = VisualTransformation { text ->

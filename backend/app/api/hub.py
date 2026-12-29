@@ -3,10 +3,11 @@ import logging
 from typing import Annotated, Any, Literal
 from urllib.parse import unquote, urlsplit
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, BeforeValidator, Field
 
+from app.api.mails import attachment_disposition
 from app.core.credentials import encryption_enabled
 from app.services.hub import hub_service
 from app.services.outside import LoginRequired, ServiceError
@@ -38,7 +39,7 @@ class ServiceLogin(BaseModel):
     """用账号或密钥登录服务的请求；带 id 表示重新登录已有的服务。"""
 
     id: str | None = Field(default=None, max_length=40)
-    kind: Literal["npm", "substore", "renewlet", "komari"]
+    kind: Literal["npm", "substore", "renewlet", "mailpit", "komari"]
     name: str = Field(min_length=1, max_length=40)
     baseUrl: str = Field(min_length=1, max_length=500)
     account: str = Field(default="", max_length=254)
@@ -172,6 +173,16 @@ def _hosts(request: Request) -> set[str]:
 
     values = [request.headers.get("host") or "", *(request.headers.get("x-forwarded-host") or "").split(",")]
     return {host.lower() for value in values if (host := urlsplit(f"//{value.strip()}").hostname)}
+
+
+@router.get("/services/{service_id}/files/{message_id}/{part}")
+def download_file(service_id: str, message_id: str, part: str) -> Response:
+    """下载邮件附件；一律当作文件保存，不在浏览器里打开。"""
+
+    name, content = _run(lambda: hub_service.file(service_id, message_id, part))
+    return Response(content, media_type="application/octet-stream", headers={
+        "content-disposition": attachment_disposition(name), "x-content-type-options": "nosniff",
+    })
 
 
 @router.api_route("/services/{service_id}/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])

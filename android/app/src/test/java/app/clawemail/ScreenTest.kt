@@ -271,8 +271,6 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         shot("inbox")
         tap("验证码")
         waitUntil { model.mail.inbox.loaded && model.mail.inbox.items.size == 2 }
-        tap("Mailpit")
-        waitUntil { model.mail.inbox.loaded && model.mail.inbox.items.size == 2 && model.mail.inbox.items.all { it.fromMailpit } }
         tap("全部")
         rule.onNodeWithContentDescription("搜索").performClick()
         rule.onNode(hasSetTextAction()).performTextInput("账单")
@@ -389,14 +387,16 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         assertEquals(false, Store(app).codeOnLockScreen)
         back()
         waitUntil { model.settings == null }
-        press("Mailpit 邮箱")
-        assertEquals(SettingsPage.MAILPIT, model.settings)
+        assertTrue("Mailpit 有自己的模块，这里不再设置", rule.onAllNodesWithText("Mailpit", substring = true).fetchSemanticsNodes().isEmpty())
+        press("Claw 邮箱")
+        assertEquals(SettingsPage.CLAW, model.settings)
         shot("settings-mailboxes")
-        tap(model.mail.mailboxes.last().email)
+        val box = model.mail.mailboxes.last { !it.fromMailpit }
+        tap(box.email)
         tap("查看邮件")
         assertNull("选邮箱后回到收件", model.settings)
         assertEquals(Tab.INBOX, model.tab)
-        assertEquals(model.mail.mailboxes.last(), model.mail.scope)
+        assertEquals(box, model.mail.scope)
         rule.waitForIdle()
         assertTrue("关闭后应回到主页面", rule.onAllNodesWithText("退出登录").fetchSemanticsNodes().isEmpty())
         model.logout()
@@ -472,17 +472,8 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
-    fun `保存 Mailpit、同步和网络设置`() {
-        openPage(SettingsPage.MAILPIT_LINK, "服务地址")
-        rule.onAllNodes(hasSetTextAction())[1].performTextInput("admin")
-        submit("保存", "已保存")
-        shot("mailpit")
-        val saved = fake.bodies["PUT /api/inbucket/settings"]!!
-        assertEquals("admin", saved.getString("username"))
-        assertTrue("没填密码时不能清掉原密码", !saved.has("password"))
-
-        rule.runOnIdle { model.settings = SettingsPage.SYNC }
-        waitFor("断线重连")
+    fun `保存同步和网络设置`() {
+        openPage(SettingsPage.SYNC, "断线重连")
         shot("sync")
         tap("每 5 分钟")
         waitUntil { fake.sync.getString("inboxSyncInterval") == "300" }
@@ -629,7 +620,10 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         tap("清空邮件")
         assertTrue("只看验证码时不能清空", rule.onAllNodesWithText("无法恢复", substring = true).fetchSemanticsNodes().isEmpty())
         submit("全部标为已读", "没有未读邮件")
-        change { model.mail.chooseFilter(model.mail.filters.first { it.label == "Mailpit" }) }
+        change {
+            model.mail.chooseFilter(MailModel.ALL)
+            model.mail.chooseScope(model.mail.mailboxes.first { it.fromMailpit })
+        }
         rule.onNodeWithContentDescription("更多操作").performClick()
         tap("清空邮件")
         waitFor("清空 2 封邮件？")

@@ -24,7 +24,6 @@ import app.clawemail.MailUse
 import app.clawemail.Module
 import app.clawemail.SettingsPage
 import app.clawemail.data.HubService
-import app.clawemail.data.MAILPIT
 import app.clawemail.data.Mail
 import app.clawemail.data.Store
 import app.clawemail.data.byteText
@@ -100,11 +99,14 @@ private fun RemoveButton(module: Module, note: String, onRemove: suspend () -> S
 }
 
 /** 服务共用的几组：在 App 里、连接和移除。 */
-private fun LazyListScope.serviceGroups(model: AppModel, module: Module) {
+private val HubService.removeNote
+    get() = if (kind == "mailpit") "只是从 App 里移除并删掉登录信息，Mailpit 和里面的邮件不受影响。" else "只是从 App 里移除并删掉登录信息，不影响 ${look.label} 本身。已收到的通知会保留。"
+
+fun LazyListScope.serviceGroups(model: AppModel, module: Module, more: @Composable () -> Unit = {}) {
     val service = module.service ?: return
-    if (module.enabled) block { InAppGroup(model, module) }
+    if (module.enabled) block { InAppGroup(model, module, more) }
     block { LinkGroup(model, service) }
-    block { RemoveButton(module, "只是从 App 里移除并删掉登录信息，不影响 ${service.look.label} 本身。已收到的通知会保留。") { model.hub.deleteService(service) } }
+    block { RemoveButton(module, service.removeNote) { model.hub.deleteService(service) } }
 }
 
 /** 邮件模块的设置。 */
@@ -128,19 +130,10 @@ fun MailSettings(root: Root) {
                     valueColor = if (lost > 0) palette.danger else palette.text2, go = Go.NEXT,
                 ) { model.openSettings(SettingsPage.CLAW_LINK) }
                 Divider()
-                SettingRow("Mailpit 服务", Glyph.Server, value = mail.server.mailpit?.let { if (it.url.isEmpty()) "未设置" else "已设置" }, go = Go.NEXT) { model.openSettings(SettingsPage.MAILPIT_LINK) }
-                Divider()
                 SettingRow("Duck 账号", Glyph.Shield, value = "${mail.duckAccounts.count { it.usable }}", go = Go.NEXT) { model.openSettings(SettingsPage.DUCK) }
             }
         }
-        block {
-            val (mailpit, claw) = mail.mailboxes.partition { it.fromMailpit }
-            Group("邮箱") {
-                SettingRow("Claw 邮箱", Glyph.Inbox, value = "${claw.size}", go = Go.NEXT) { model.openSettings(SettingsPage.CLAW) }
-                Divider()
-                SettingRow("Mailpit 邮箱", Glyph.Tray, value = "${mailpit.size}", go = Go.NEXT) { model.openSettings(SettingsPage.MAILPIT) }
-            }
-        }
+        block { Group("邮箱") { SettingRow("Claw 邮箱", Glyph.Inbox, value = "${mail.mailboxes.count { !it.fromMailpit }}", go = Go.NEXT) { model.openSettings(SettingsPage.CLAW) } } }
         block {
             Group("收信") {
                 SettingRow("后台同步", Glyph.Sync, value = mail.server.sync?.let { syncName(it.interval) }, go = Go.NEXT) { model.openSettings(SettingsPage.SYNC) }
@@ -354,7 +347,7 @@ fun ModulePage(model: AppModel, onBack: () -> Unit) {
             module.service != null -> {
                 block { LinkGroup(model, module.service) }
                 block {
-                    RemoveButton(module, "只是从 App 里移除并删掉登录信息，不影响 ${module.service.look.label} 本身。已收到的通知会保留。") { model.hub.deleteService(module.service).also { if (it == null) onBack() } }
+                    RemoveButton(module, module.service.removeNote) { model.hub.deleteService(module.service).also { if (it == null) onBack() } }
                 }
             }
             module.kind == Module.MAIL -> block {

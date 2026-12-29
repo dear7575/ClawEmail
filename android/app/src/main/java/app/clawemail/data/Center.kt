@@ -88,7 +88,12 @@ data class Notice(
     val nightMute: Boolean = false,
     /** 带表格或按钮的原始排版，普通文字通知没有。 */
     val page: MenuPage? = null,
+    /** 提醒的是 Mailpit 的新邮件；这种不出现在通知列表里。 */
+    val mail: NoticeMail? = null,
 )
+
+/** [id] 为空表示一次到了好几封。 */
+data class NoticeMail(val id: String, val serviceId: String, val code: String?)
 
 data class NoticePage(val items: List<Notice>, val total: Int, val unread: Int)
 
@@ -177,7 +182,10 @@ fun JSONObject.toNotice() = Notice(
     silent = optBoolean("silent"),
     nightMute = optBoolean("nightMute"),
     page = optJSONObject("page")?.toMenuPage(),
+    mail = optJSONObject("mail")?.toNoticeMail(),
 )
+
+fun JSONObject.toNoticeMail() = NoticeMail(text("id").orEmpty(), text("serviceId").orEmpty(), text("code")?.ifBlank { null })
 
 fun JSONObject.toNoticeSource() = NoticeSource(
     id = getString("id"),

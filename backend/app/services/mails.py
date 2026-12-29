@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.db.mail_repository import MailRepository, mail_repository, parse_mail_raw_json
 from app.services.claw_mail import ClawMailClient, claw_mail_client, mail_to_repository_input
+from app.services.mailpit import covers_sync
 from app.services.inbucket import CONNECTION_ID, CONNECTION_ID as INBUCKET_CONNECTION_ID, inbucket_client, inbucket_settings_service
 from app.services.mail_address import normalize_recipient_address
 from app.services.mail_alerts import MailAlertService, mail_alert_service
@@ -128,6 +129,7 @@ class MailService:
         offset: int,
         keyword: str | None = None,
         unread_only: bool = False,
+        apart: bool = False,
     ) -> dict:
         """从本地缓存分页读取邮件列表（支持 offset）。"""
         normalized_mailbox = mailbox_email.strip().lower() if mailbox_email else None
@@ -138,21 +140,28 @@ class MailService:
             offset=offset,
             keyword=keyword.strip() if keyword else None,
             unread_only=unread_only,
+            **self._skip(apart),
         )
 
-    def stats(self) -> dict[str, int]:
+    @staticmethod
+    def _skip(apart: bool) -> dict[str, str]:
+        """[apart] 为真且 Mailpit 已单独接入时，不包括从它同步来的邮件，避免在 App 里出现两份。"""
+
+        return {"skip_connection": CONNECTION_ID} if apart and covers_sync() else {}
+
+    def stats(self, apart: bool = False) -> dict[str, int]:
         """返回全部邮件的总数与未读数。"""
 
-        return self.repository.count_mails()
+        return self.repository.count_mails(**self._skip(apart))
 
-    def daily_counts(self, days: int, utc_offset_minutes: int = 0) -> list[dict[str, str | int]]:
+    def daily_counts(self, days: int, utc_offset_minutes: int = 0, apart: bool = False) -> list[dict[str, str | int]]:
         """返回最近若干天（含今天）每天的收信数量，没有邮件的日期为 0。"""
 
         shift = timedelta(minutes=utc_offset_minutes)
         today = (datetime.now(timezone.utc) + shift).date()
         dates = [today - timedelta(days=index) for index in range(days - 1, -1, -1)]
         since = datetime.combine(dates[0], datetime.min.time()) - shift
-        counts = self.repository.count_mails_by_day(since.strftime("%Y-%m-%d %H:%M:%S"), utc_offset_minutes)
+        counts = self.repository.count_mails_by_day(since.strftime("%Y-%m-%d %H:%M:%S"), utc_offset_minutes, **self._skip(apart))
         return [{"date": day.isoformat(), "count": counts.get(day.isoformat(), 0)} for day in dates]
 
     def mailbox_summaries(self, connection_id: str, mailbox_emails: list[str]) -> list[dict]:
@@ -378,6 +387,7 @@ class MailService:
         sync: bool = False,
         unread_only: bool = False,
         with_codes: bool = False,
+        apart: bool = False,
     ) -> dict:
         """按请求参数决定是否先同步远端，再返回本地邮件列表。"""
 
@@ -396,7 +406,7 @@ class MailService:
                 sync_errors.append(self.sync_error_payload(connection_id, normalized_mailbox, exc))
         elif sync:
             sync_errors.extend(self.sync_all_mailbox_inboxes(connection_id))
-        result = self.list(connection_id, normalized_mailbox, limit, offset, keyword, unread_only)
+        result = self.list(connection_id, normalized_mailbox, limit, offset, keyword, unread_only, apart)
         if with_codes:
             self._attach_verification_codes(result["items"])
         if sync_errors:
@@ -442,6 +452,7 @@ class MailService:
         connection_id: str | None = None,
         mailbox_email: str | None = None,
         keyword: str | None = None,
+        apart: bool = False,
     ) -> dict:
         """批量删除远端邮件并清理本地缓存并广播 SSE。"""
         normalized_mailbox = mailbox_email.strip().lower() if mailbox_email else None
@@ -449,6 +460,7 @@ class MailService:
             connection_id=connection_id,
             mailbox_email=normalized_mailbox,
             keyword=keyword,
+            **self._skip(apart),
         )
         logger.info(
             "开始批量删除邮件：connection=%s mailbox=%s total=%s",
@@ -525,6 +537,7 @@ class MailService:
         connection_id: str | None = None,
         mailbox_email: str | None = None,
         keyword: str | None = None,
+        apart: bool = False,
     ) -> dict[str, int | bool]:
         """批量将本地邮件标记为已读并广播 SSE。"""
         normalized_mailbox = mailbox_email.strip().lower() if mailbox_email else None
@@ -532,6 +545,7 @@ class MailService:
             connection_id=connection_id,
             mailbox_email=normalized_mailbox,
             keyword=keyword,
+            **self._skip(apart),
         )
 
         if updated > 0:

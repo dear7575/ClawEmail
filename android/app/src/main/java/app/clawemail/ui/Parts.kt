@@ -118,6 +118,7 @@ import app.clawemail.data.Mail
 import app.clawemail.data.prettyCode
 import app.clawemail.data.shortTime
 import dev.chrisbanes.haze.rememberHazeState
+import java.time.Instant
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -286,21 +287,25 @@ fun ActionRow(
 }
 
 @Composable
-fun MailRow(mail: Mail, onDelete: () -> Unit, modifier: Modifier = Modifier, onCopy: (() -> Unit)? = null, onClick: () -> Unit) {
+fun MailRow(mail: Mail, onDelete: () -> Unit, modifier: Modifier = Modifier, onCopy: (() -> Unit)? = null, onClick: () -> Unit) =
+    MailRow(mail.id, mail.sender, mail.subject, mail.code, mail.at, mail.unread, onDelete, modifier, onCopy, onClick)
+
+@Composable
+fun MailRow(id: Any, sender: String, subject: String, code: String?, at: Instant?, unread: Boolean, onDelete: () -> Unit, modifier: Modifier = Modifier, onCopy: (() -> Unit)? = null, onClick: () -> Unit) {
     val colors = palette
     val copy = onCopy?.let { SwipeAction(Glyph.Copy, "复制", colors.control, Color.White, Feel.DONE, it) }
     val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY, onDelete)
     val menu = listOfNotNull(onCopy?.let { SwipeAction(Glyph.Copy, "复制验证码", colors.control, Color.White, Feel.DONE, it) }, delete)
-    ActionRow(mail.id, copy, delete, menu, modifier, if (mail.unread) "未读" else null, onClick = onClick) {
-        Avatar(mail.sender, 34.dp)
+    ActionRow(id, copy, delete, menu, modifier, if (unread) "未读" else null, onClick = onClick) {
+        Avatar(sender, 34.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Label(mail.sender, if (mail.unread) Type.row.copy(fontWeight = FontWeight.SemiBold) else Type.row)
+            Label(sender, if (unread) Type.row.copy(fontWeight = FontWeight.SemiBold) else Type.row)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label(mail.subject, Type.facts, Modifier.weight(1f), if (mail.unread) colors.text2 else colors.text3)
-                if (mail.code != null) CodeTag(mail.code)
+                Label(subject, Type.facts, Modifier.weight(1f), if (unread) colors.text2 else colors.text3)
+                if (code != null) CodeTag(code)
             }
         }
-        Stamp(shortTime(mail.at), mail.unread)
+        Stamp(shortTime(at), unread)
     }
 }
 

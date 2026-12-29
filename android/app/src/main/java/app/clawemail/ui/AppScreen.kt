@@ -180,6 +180,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     // 换了查看范围就回到顶部；只切换页面时保留原来的位置。
     LaunchedEffect(model.mail.scope, model.mail.keyword) { lists.getValue(Tab.INBOX).requestScrollToItem(0) }
     LaunchedEffect(model.mail.duckAccount, model.mail.duckKeyword) { lists.getValue(Tab.DUCK).requestScrollToItem(0) }
+    LaunchedEffect(model.panel.mailpit.view) { lists.getValue(Tab.PIT_INBOX).requestScrollToItem(0) }
     LaunchedEffect(hub.group, hub.area, hub.onlyOffline, hub.sort, hub.nodeKeyword) { lists.getValue(Tab.KOMARI).requestScrollToItem(0) }
     LaunchedEffect(hub.filter, hub.keyword) { lists.getValue(Tab.NOTICES).requestScrollToItem(0) }
     LaunchedEffect(model.panel.service?.id) { lists.forEach { (tab, list) -> if (tab.outside) list.requestScrollToItem(0) } }
@@ -206,6 +207,10 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
         model.mail.boxKeyword = ""
         model.panel.npm.keyword = ""
         model.panel.store.keyword = ""
+        model.panel.mailpit.run {
+            show(view.copy(keyword = ""))
+            addressKeyword = ""
+        }
     }
 
     LaunchedEffect(tab) { if (searching && searchIn != tab) stopSearch() }
@@ -269,7 +274,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
                 if (model.dockTabs.size > 1) NavBar(
                     tabs = model.dockTabs,
                     current = tab,
-                    badges = mapOf(Tab.INBOX to model.mail.home.unreadTotal, Tab.CERTS to model.panel.npm.dueCerts.size),
+                    badges = mapOf(Tab.INBOX to model.mail.home.unreadTotal, Tab.PIT_INBOX to (model.panel.mailpit.home?.unread ?: 0), Tab.CERTS to model.panel.npm.dueCerts.size),
                     create = createAction(model, tab) { creating = it },
                     onName = { model.show(it.label) },
                     onSelect = { if (it != tab) model.tab = it else work.launch { list.animateScrollToItem(0) } },
@@ -398,10 +403,14 @@ private fun TopBar(model: AppModel, system: SystemState, onSwitch: () -> Unit, o
         val work = rememberCoroutineScope()
         val store = model.panel.store
         if (tab == Tab.NOTICES) RoundButton(Glyph.Check, "全部标为已读", enabled = hub.unread > 0) { work.launch { hub.markAllRead()?.let(model::show) } }
+        // 只看一个地址时不出现，免得把别的地址也标了。
+        if (tab == Tab.PIT_INBOX && model.panel.mailpit.view.address == null) model.panel.mailpit.let { pit -> RoundButton(Glyph.Check, "全部标为已读", enabled = (pit.home?.unread ?: 0) > 0) { work.launch { pit.markAllRead()?.let(model::show) } } }
         val search = when (tab) {
             Tab.HOME -> model.modules.any { it.enabled }
             Tab.NOTICES, Tab.INBOX, Tab.DUCK -> true
             Tab.BOXES -> model.mail.mailboxes.size > 1
+            Tab.PIT_INBOX -> true
+            Tab.PIT_ADDRESSES -> model.panel.mailpit.home?.addresses.orEmpty().size > 1
             Tab.KOMARI -> hub.nodes.size > 1
             Tab.SITES -> model.panel.npm.sites.orEmpty().size > 1
             Tab.SUBS -> store.items != null
@@ -442,6 +451,8 @@ private fun SearchBar(model: AppModel, onStop: () -> Unit, onMore: () -> Unit) =
         Tab.INBOX -> Triple(model.mail.keyword, model.mail::search, "搜索主题、发件人或内容")
         Tab.DUCK -> Triple(model.mail.duckKeyword, model.mail::searchDuck, "搜索地址或备注")
         Tab.BOXES -> Triple(model.mail.boxKeyword, { text: String -> model.mail.boxKeyword = text }, "搜索邮箱地址")
+        Tab.PIT_INBOX -> Triple(panel.mailpit.view.keyword, { text: String -> panel.mailpit.show(panel.mailpit.view.copy(keyword = text)) }, "搜索主题、发件人或内容")
+        Tab.PIT_ADDRESSES -> Triple(panel.mailpit.addressKeyword, { text: String -> panel.mailpit.addressKeyword = text }, "搜索地址")
         Tab.NOTICES -> Triple(hub.keyword, hub::search, "搜索标题或内容")
         Tab.SITES -> Triple(panel.npm.keyword, { text: String -> panel.npm.keyword = text }, "搜索域名或转发地址")
         Tab.SUBS, Tab.FILES -> Triple(panel.store.keyword, { text: String -> panel.store.keyword = text }, "搜索名称")

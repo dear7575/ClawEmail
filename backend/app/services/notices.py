@@ -134,9 +134,9 @@ class NoticeService:
 
     def receive(
         self, source: dict[str, Any], title: str, body: str = "", alert: bool | None = None, silent: bool = False,
-        page: dict[str, Any] | None = None,
+        page: dict[str, Any] | None = None, mail: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """保存通知并提醒用户。
+        """保存通知并提醒用户；[mail] 说明提醒的是哪封邮件，这种不显示在通知列表里。
 
         异常:
             ValueError: 没有内容。
@@ -156,11 +156,18 @@ class NoticeService:
         self._check_rate(source["id"])
         if alert is None:
             alert = looks_like_alert(title)
-        notice = self.repository.add_notice(source, _clip(title, TITLE_LIMIT), _clip(body, BODY_LIMIT), alert, silent, page)
+        notice = self.repository.add_notice(source, _clip(title, TITLE_LIMIT), _clip(body, BODY_LIMIT), alert, silent, page, mail)
         logger.info("收到通知：id=%s source=%s alert=%s", notice["id"], source["id"], alert)
         self.events.broadcast("notice", {"type": "notice", "data": {"id": notice["id"]}})
         self._remind(source, notice)
         return notice
+
+    def read_mails(self, source_id: str, mail_ids: list[str] | None = None) -> None:
+        """邮件已经读过或删除，收起手机上的提醒。"""
+
+        found = self.repository.mark_mails_read(source_id, mail_ids)
+        if found:
+            self.events.broadcast("notice", {"type": "notice_read", "data": {"noticeId": found[0] if len(found) == 1 else None}})
 
     def receive_mail_trouble(self, title: str, body: str) -> None:
         """邮件服务自身出问题时提醒，失败不影响收信。"""
@@ -213,11 +220,13 @@ class NoticeService:
 def push_payload(source: dict[str, Any], notice: dict[str, Any]) -> dict[str, Any]:
     """生成推送到手机的内容；夜间是否静音由手机按当地时间判断。"""
 
+    mail = json.loads(notice["mail"]) if notice.get("mail") else None
     return {
         "title": notice["title"],
         "body": _clip(notice["body"], PUSH_BODY_LIMIT) or source["name"],
         "mailId": None,
-        "code": None,
+        "code": mail["code"] if mail else None,
+        "mail": mail,
         "noticeId": notice["id"],
         "sourceName": source["name"],
         "kind": source["kind"],

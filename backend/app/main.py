@@ -38,6 +38,7 @@ from app.services.inbucket import InbucketMonitor, inbucket_settings_service
 from app.services.mail_alerts import mail_alert_service
 from app.services.mails import mail_service
 from app.services.inbox_sync_scheduler import inbox_sync_scheduler
+from app.services.mailpit_monitor import mailpit_monitor
 from app.services.notices import notice_service
 from app.services.web_push import web_push_service
 
@@ -65,9 +66,11 @@ async def lifespan(_app: FastAPI):
     mail_alert_service.start()
     notice_service.start()
     hub_monitor.start()
+    mailpit_monitor.start()
     try:
         yield
     finally:
+        mailpit_monitor.shutdown()
         hub_monitor.shutdown()
         notice_service.shutdown()
         mail_alert_service.shutdown()

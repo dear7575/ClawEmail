@@ -118,16 +118,19 @@ private fun Hello(model: AppModel, issues: Int, empty: Boolean) = Headline(greet
             Label(if (empty) "还没有添加模块" else "正在读取", Type.facts, color = palette.text3)
             return@Row
         }
-        val parts = listOfNotNull(if (issues > 0) "$issues 项需要处理" else null, if (home.codes.isNotEmpty()) "${home.codes.size} 个新验证码" else null)
+        val pits = model.modules.filter { it.enabled && it.kind == "mailpit" }.mapNotNull { module -> (model.board.facts[module.service?.id] as? CardFacts.Pit)?.home?.let { module to it } }
+        val codes = home.codes.size + pits.sumOf { it.second.codes.size }
+        val unread = home.unreadTotal + pits.sumOf { it.second.unread }
+        val parts = listOfNotNull(if (issues > 0) "$issues 项需要处理" else null, if (codes > 0) "$codes 个新验证码" else null)
         parts.forEachIndexed { index, text ->
             if (index > 0) Label("·", Type.facts, color = palette.text3)
             Label(text, if (index == 0) strong else Type.facts.digits, color = if (index == 0) palette.text else palette.text2)
         }
-        if (home.unreadTotal > 0) {
+        if (unread > 0) {
             if (parts.isNotEmpty()) Label("·", Type.facts, color = palette.text3)
-            Label("${home.unreadTotal} 封未读", strong, Modifier.clip(CircleShape).clickable(onClickLabel = "查看未读邮件") { model.mail.openInbox(MailModel.UNREAD) }, palette.control)
+            Label("$unread 封未读", strong, Modifier.clip(CircleShape).clickable(onClickLabel = "查看未读邮件") { if (home.unreadTotal > 0) model.mail.openInbox(MailModel.UNREAD) else model.enter(pits.first { it.second.unread > 0 }.first) }, palette.control)
         }
-        if (parts.isEmpty() && home.unreadTotal == 0) Label("没有需要处理的事", Type.facts, color = palette.text3)
+        if (parts.isEmpty() && unread == 0) Label("没有需要处理的事", Type.facts, color = palette.text3)
     }
 }
 
@@ -307,7 +310,7 @@ private fun ScriptCard(model: AppModel, card: BoardCard, module: Module) = InCar
     }
 }
 
-/** 反向代理、Sub-Store 和 Renewlet：数字单独读取，读不到时只影响这一张。 */
+/** 反向代理、Sub-Store、Renewlet 和 Mailpit：数字单独读取，读不到时只影响这一张。 */
 @Composable
 private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCard {
     val service = module.service ?: return@InCard
@@ -337,6 +340,21 @@ private fun ServiceCard(model: AppModel, card: BoardCard, module: Module) = InCa
                         if (flow.low) Label("只剩 ${byteText(flow.left.toDouble())}", Type.facts.digits, color = usageColor(flow.share ?: 0.0)) else Label("已用 ${usageText(flow.used, flow.total)}", Type.facts.digits, color = palette.text3)
                     }
                     UsageBar(flow.share, 4.dp)
+                }
+            }
+        }
+        is CardFacts.Pit -> {
+            val home = facts.home
+            card.Head(if (home.unread > 0) "${home.unread} 封未读" else "没有未读", onClick = open)
+            val fresh = home.codes.mapTo(HashSet()) { it.id }
+            // 新验证码不会被后来的邮件挤掉。
+            val shown = (home.codes + facts.recent).distinctBy { it.id }.take(maxOf(card.count, home.codes.size)).sortedByDescending { it.at }
+            if (shown.isEmpty()) Label("还没有邮件", Type.facts, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), palette.text3)
+            shown.forEach { mail ->
+                Divider(14.dp)
+                CardRow(mail.sender, mail.subject, { Avatar(mail.sender, 34.dp) }, onClick = { model.enter(service, "message/${mail.id}") }) {
+                    if (mail.id in fresh) AppButton("复制 ${prettyCode(mail.code.orEmpty())}", compact = true, feel = Feel.DONE, description = "复制验证码 ${mail.code}") { model.copy(mail.code.orEmpty(), "已复制 ${mail.code}", secret = true) }
+                    else Stamp(shortTime(mail.at), mail.unread)
                 }
             }
         }

@@ -165,6 +165,10 @@ def test_inbucket_client_uses_basic_auth_for_rest_requests(monkeypatch) -> None:
             calls["url"] = url
             return FakeResponse()
 
+        def put(self, url: str, json: dict):
+            calls["put"] = (url, json)
+            return FakeResponse()
+
     calls: dict = {}
     settings_service = InbucketSettingsService(FakeSettingsRepository())
     settings_service.save(InbucketSettingsUpdate(
@@ -183,6 +187,8 @@ def test_inbucket_client_uses_basic_auth_for_rest_requests(monkeypatch) -> None:
     assert calls["options"]["proxy"] is None
     assert calls["options"]["trust_env"] is False
     assert calls["url"] == "https://mail.example.test/api/v1/message/mail-1"
+    # Mailpit 读取时会标为已读，同步后要改回来。
+    assert calls["put"] == ("https://mail.example.test/api/v1/messages", {"IDs": ["mail-1"], "Read": False})
 
 
 def test_inbucket_monitor_bypasses_system_proxy(monkeypatch) -> None:

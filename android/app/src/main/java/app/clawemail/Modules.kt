@@ -11,6 +11,7 @@ import app.clawemail.data.NoticeSource
 enum class Tab(val kind: String, val label: String) {
     HOME("home", "总览"), NOTICES("notices", "通知"),
     INBOX("mail", "收件"), DUCK("mail", "Duck"), BOXES("mail", "邮箱"), MAIL_SET("mail", "设置"),
+    PIT_INBOX("mailpit", "收件"), PIT_ADDRESSES("mailpit", "地址"), PIT_SET("mailpit", "设置"),
     KOMARI("komari", "节点"), PINGS("komari", "监测"), KOMARI_SET("komari", "设置"),
     SITES("npm", "站点"), CERTS("npm", "证书"), ACCESS("npm", "访问控制"), NPM_SET("npm", "设置"),
     SUBS("substore", "订阅"), FILES("substore", "文件"), SHARES("substore", "分享"), SYNC("substore", "同步"), STORE_SET("substore", "设置"),
@@ -101,6 +102,7 @@ data class BoardCard(val key: String, val name: String, val note: String, val mo
         private val KINDS = mapOf(
             ALERTS to Kind(3, listOf(1, 2, 3, 5), "最要紧的 # 条"),
             Module.MAIL to Kind(3, listOf(1, 2, 3, 5), "最近 # 封和验证码"),
+            "mailpit" to Kind(2, listOf(1, 2, 3, 5), "最近 # 封和验证码"),
             Module.NOTICES to Kind(2, listOf(1, 2, 3, 5), "最近 # 条"),
             Module.KOMARI to Kind(2, listOf(0, 1, 2, 3, 5), "在线数、网速和 # 台要留意的", "在线数和网速"),
             "npm" to Kind(0, emptyList(), "站点和证书数量"),

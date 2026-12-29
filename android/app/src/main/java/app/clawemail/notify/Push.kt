@@ -9,6 +9,7 @@ import app.clawemail.data.Api
 import app.clawemail.data.ApiException
 import app.clawemail.data.Mail
 import app.clawemail.data.Notice
+import app.clawemail.data.toNoticeMail
 import app.clawemail.data.Session
 import app.clawemail.data.Store
 import app.clawemail.data.readable
@@ -242,15 +243,19 @@ object Push {
             at = Instant.now(),
             silent = data.optBoolean("silent"),
             nightMute = data.optBoolean("nightMute"),
+            mail = data.optJSONObject("mail")?.toNoticeMail(),
         )
     }
 
     /** 推送内容里已带有验证码、发件人和主题，不用联网查询就能显示。 */
     internal fun parseMail(data: JSONObject): Mail? {
         val id = data.optLong("mailId").takeIf { it > 0 } ?: return null
-        val code = if (data.isNull("code")) null else data.optString("code").ifBlank { null }
-        val title = data.optString("title")
-        val lines = data.optString("body").split('\n', limit = 2)
+        return mailOf(id, data.optString("title"), data.optString("body"), if (data.isNull("code")) null else data.optString("code").ifBlank { null })
+    }
+
+    /** 服务器写的标题是“验证码 123456 · 发件人”或发件人，正文是主题和收件地址。 */
+    internal fun mailOf(id: Long, title: String, body: String, code: String?): Mail {
+        val lines = body.split('\n', limit = 2)
         val sender = if (code == null) title else title.removePrefix("验证码 $code · ")
         return Mail(
             id = id,

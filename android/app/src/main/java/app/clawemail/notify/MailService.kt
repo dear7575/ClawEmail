@@ -273,14 +273,15 @@ class BootReceiver : BroadcastReceiver() {
 
 /** 几分钟后把验证码从岛上撤下。 */
 class IslandReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Notifier.leaveIsland(context, intent.getLongExtra(EXTRA_MAIL, 0))
+    override fun onReceive(context: Context, intent: Intent) = 
+        Notifier.leaveIsland(context, intent.getLongExtra(EXTRA_MAIL, 0), intent.getBooleanExtra(EXTRA_NOTICE, false))
 
     companion object {
         private val STAY_MS = TimeUnit.MINUTES.toMillis(5)
 
-        fun schedule(context: Context, mailId: Long) {
+        fun schedule(context: Context, mailId: Long, notice: Boolean = false) {
             val intent = Intent(context, IslandReceiver::class.java)
-                .setData(Uri.parse("clawemail:island/$mailId")).putExtra(EXTRA_MAIL, mailId)
+                .setData(Uri.parse("clawemail:island/${if (notice) "notice/" else ""}$mailId")).putExtra(EXTRA_MAIL, mailId).putExtra(EXTRA_NOTICE, notice)
             val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             context.getSystemService(AlarmManager::class.java)
                 .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + STAY_MS, pending)
@@ -293,7 +294,8 @@ class CopyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val code = intent.getStringExtra(EXTRA_CODE) ?: return
         copyText(context, code, secret = true)
-        Notifier.cancelMail(context, intent.getLongExtra(EXTRA_MAIL, 0))
+        val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
+        if (notice > 0) Notifier.cancelNotice(context, notice) else Notifier.cancelMail(context, intent.getLongExtra(EXTRA_MAIL, 0))
         Toast.makeText(context, "已复制 $code", Toast.LENGTH_SHORT).show()
     }
 }

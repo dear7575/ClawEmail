@@ -37,7 +37,6 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
     val devices = CopyOnWriteArrayList<JSONObject>()
     val sync = JSONObject("""{"inboxSyncInterval":"60","logMode":"quiet","reconnectMode":"standard"}""")
     val network = JSONObject("""{"proxyUrl":"","timeoutMs":15000}""")
-    val mailpit = JSONObject("""{"baseUrl":"http://mailpit:8025","username":"","hasPassword":false}""")
     val telegram = JSONObject("""{"enabled":true,"chatId":"10086","botTokenPreview":"1234...abcd","hasBotToken":true,"messageFormat":"html","webhookBaseUrl":"https://mail.example","commandsInstalled":false}""")
 
     /** 指定路径返回的错误内容。 */
@@ -109,6 +108,10 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
 
     private val success get() = json(JSONObject().put("success", true))
 
+    /** 单独接入 Mailpit 后，App 要求不包括从它同步来的内容。 */
+    private fun hidden(item: JSONObject, query: (String) -> String?) =
+        query("apart") == "true" && item.getString("connection_id") == "inbucket" && hub.services.any { it.getString("kind") == "mailpit" }
+
     /** 邮箱、连接和服务器设置的接口；不属于这些时返回 null。 */
     private fun manage(route: String, body: JSONObject, query: (String) -> String?): MockResponse? {
         val part = route.substringAfter(' ').split('/')
@@ -125,11 +128,6 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
             "PUT /api/listener-settings" -> merge(sync, body)
             "GET /api/system/network-settings" -> json(network)
             "PUT /api/system/network-settings" -> merge(network, body)
-            "GET /api/inbucket/settings" -> json(mailpit)
-            "PUT /api/inbucket/settings" -> {
-                if (body.has("password")) mailpit.put("hasPassword", true)
-                merge(mailpit, body)
-            }
             "GET /api/telegram/settings" -> json(telegram)
             "PUT /api/telegram/settings" -> merge(telegram, body)
             "POST /api/telegram/commands/install" -> success.also { telegram.put("commandsInstalled", true) }
@@ -149,7 +147,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
                 mails.removeIf { it.getString("connection_id") == (query("connectionId") ?: it.getString("connection_id")) }
                 json(JSONObject().put("deleted", count - mails.size).put("failed", 0))
             }
-            "GET /api/mailboxes" -> page(mailboxes.filter { query("connectionId") == null || it.getString("connection_id") == query("connectionId") }, mailboxes.size)
+            "GET /api/mailboxes" -> page(mailboxes.filter { !hidden(it, query) }.filter { query("connectionId") == null || it.getString("connection_id") == query("connectionId") }, mailboxes.size)
             "POST /api/mailboxes" -> json(mailbox("info.${body.getString("suffix")}@mail.example", body.getString("connectionId"), "new", 1).also { mailboxes += it }, 201)
             "POST /api/mailboxes/$key/comm-settings" -> {
                 val box = mailboxes.first { it.getString("id") == key }.put("comm_level", body.getInt("commLevel"))
@@ -233,7 +231,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
             }
             path == "/api/mails" -> {
                 val all = mails.filter {
-                    (query("unread") != "true" || it.isNull("read_at")) &&
+                    !hidden(it, ::query) && (query("unread") != "true" || it.isNull("read_at")) &&
                         (query("connectionId") == null || it.getString("connection_id") == query("connectionId")) &&
                         (query("keyword") == null || query("keyword")!! in it.getString("subject"))
                 }.sortedByDescending { it.getString("received_at") }

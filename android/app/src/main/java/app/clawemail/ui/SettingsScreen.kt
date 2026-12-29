@@ -51,7 +51,6 @@ import app.clawemail.AppIcon
 import app.clawemail.AppModel
 import app.clawemail.BuildConfig
 import app.clawemail.SettingsPage
-import app.clawemail.data.MAILPIT
 import app.clawemail.notify.Hub
 import app.clawemail.notify.Link
 import app.clawemail.notify.Push
@@ -104,12 +103,10 @@ fun SettingsScreen(
             SettingsPage.SERVICE -> ServicePage(model, back)
             SettingsPage.ACTIONS -> ActionsPage(model, back)
             SettingsPage.BOARD -> BoardPage(model, back)
-            SettingsPage.CLAW -> MailboxPage(model, false, back)
-            SettingsPage.MAILPIT -> MailboxPage(model, true, back)
+            SettingsPage.CLAW -> MailboxPage(model, back)
             SettingsPage.DUCK -> DuckAccountsPage(model, back)
             SettingsPage.STATS -> StatsPage(model, back)
             SettingsPage.CLAW_LINK -> ConnectionsPage(model, back)
-            SettingsPage.MAILPIT_LINK -> MailpitPage(model, back)
             SettingsPage.SYNC -> SyncPage(model, back)
             SettingsPage.CODES -> CodesPage(model, system, notify, onAllowIsland, back)
             SettingsPage.NETWORK -> NetworkPage(model, back)
@@ -350,7 +347,7 @@ private fun CodesPage(model: AppModel, system: SystemState, notify: Boolean, onA
             }
         }
         model.hub.sources.orEmpty().firstOrNull { it.kind == "mail" }?.let { source ->
-            block { Group(note = "Claw 账号断开、Mailpit 连不上时的通知。") { SettingRow("收信出问题时", Glyph.Alert, value = source.level.label, go = Go.NEXT) { model.levelOf = source.id } } }
+            block { Group(note = "Claw 账号断开等情况的通知。") { SettingRow("收信出问题时", Glyph.Alert, value = source.level.label, go = Go.NEXT) { model.levelOf = source.id } } }
         }
         if (!notify) block { Group { SettingRow("通知已经关闭", Glyph.Bell, value = "去打开", go = Go.NEXT) { model.openSettings(SettingsPage.NOTIFY) } } }
         block { Group(note = "点按后回到桌面，5 秒后会收到一条示例验证码。") { SettingRow("发送示例通知", Glyph.Send, enabled = notify, onClick = model::showSample) } }

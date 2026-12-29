@@ -95,9 +95,9 @@ val Tab.icon
     get() = when (this) {
         Tab.HOME -> Glyph.Home
         Tab.NOTICES -> Glyph.Bell
-        Tab.INBOX -> Glyph.Inbox
+        Tab.INBOX, Tab.PIT_INBOX -> Glyph.Inbox
         Tab.DUCK -> Glyph.Shield
-        Tab.BOXES -> Glyph.At
+        Tab.BOXES, Tab.PIT_ADDRESSES -> Glyph.At
         Tab.KOMARI -> Glyph.Server
         Tab.SITES -> Glyph.Globe
         Tab.CERTS -> Glyph.Lock
@@ -108,13 +108,14 @@ val Tab.icon
         Tab.RENEWALS, Tab.SYNC -> Glyph.Sync
         Tab.CALENDAR -> Glyph.Calendar
         Tab.STATS, Tab.PINGS -> Glyph.Chart
-        Tab.MAIL_SET, Tab.KOMARI_SET, Tab.NPM_SET, Tab.STORE_SET, Tab.RENEW_SET -> Glyph.Gear
+        Tab.MAIL_SET, Tab.PIT_SET, Tab.KOMARI_SET, Tab.NPM_SET, Tab.STORE_SET, Tab.RENEW_SET -> Glyph.Gear
     }
 
 /** 可以接入的服务；[short] 用在位置窄的地方。 */
 class ServiceKind(val label: String, val short: String, val note: String, val icon: ImageVector, val hue: Hue)
 
 val SERVICES = linkedMapOf(
+    "mailpit" to ServiceKind("Mailpit", "Mailpit", "直接查看自建 Mailpit 收到的邮件", Glyph.Tray, Hue.AMBER),
     "komari" to ServiceKind("Komari", "Komari", "查看服务器状态，管理节点和监测", Glyph.Server, Hue.GREEN),
     "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "管理反向代理、证书和访问控制", Glyph.Globe, Hue.PURPLE),
     "substore" to ServiceKind("Sub-Store", "Sub-Store", "管理订阅、文件和分享链接", Glyph.Feed, Hue.TEAL),

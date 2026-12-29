@@ -25,6 +25,7 @@ class FakeHub(private val now: Instant) {
     val store = FakeSubStore(now)
     val renewlet = FakeRenewlet()
     val komari = FakeKomari(now, nodes)
+    val pit = FakeMailpit(now)
     val actions = CopyOnWriteArrayList<JSONObject>()
 
     /** 服务器能否保存账号登录信息；为空时模拟旧版。 */
@@ -57,6 +58,15 @@ class FakeHub(private val now: Instant) {
         services += JSONObject("""{"id":"r1","kind":"renewlet","name":"Renewlet","baseUrl":"https://renew.example.com","hasSecret":true,"account":"me@example.com","method":"account","shareUrl":"https://renew.example.com"}""")
     }
 
+    fun addMailpit() {
+        services += JSONObject("""{"id":"p1","kind":"mailpit","name":"Mailpit","baseUrl":"http://mailpit:8025","hasSecret":true,"account":"","method":"open"}""")
+        source("svc-p1", "mailpit", "Mailpit", "ring", null, 60)
+    }
+
+    /** Mailpit 收到新邮件时的提醒。 */
+    fun addPitNotice(mail: String, title: String, body: String, code: String?) =
+        add("svc-p1", title, body, 0).put("mail", JSONObject().put("id", mail).put("serviceId", "p1").put("code", code ?: JSONObject.NULL))
+
     /** 登录服务：密码错误、需要验证码和成功三种情况。 */
     private fun login(body: JSONObject): JSONObject {
         if (body.getString("kind") == "substore") {
@@ -74,7 +84,7 @@ class FakeHub(private val now: Instant) {
         loginLost = false
         renewlet.readonly("", "")
         val kind = body.optString("kind", waiting)
-        if (services.none { it.getString("kind") == kind }) if (kind == "npm") addNpm() else if (kind == "komari") addKomari() else addRenewlet()
+        if (services.none { it.getString("kind") == kind }) if (kind == "npm") addNpm() else if (kind == "komari") addKomari() else if (kind == "mailpit") addMailpit() else addRenewlet()
         if (kind == "komari") signKomari()
         val target = services.first { it.getString("kind") == kind }
         if (body.has("name")) target.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
@@ -84,6 +94,7 @@ class FakeHub(private val now: Instant) {
     private fun overview(service: JSONObject): JSONObject {
         val item = JSONObject(service.toString()).put("error", serviceError ?: JSONObject.NULL).put("nodes", if (serviceError == null && service.getString("id") == "k1") JSONArray(nodes) else JSONArray())
         if (service.getString("kind") == "substore") return item.put("state", "ok").put("summary", "${store.rows("subs").size} 条订阅 · ${store.rows("collections").size} 个组合").put("issues", store.issues())
+        if (service.getString("kind") == "mailpit") return item.put("state", "ok").put("summary", pit.summary).put("counts", pit.counts)
         if (service.getString("kind") == "renewlet") {
             item.put("state", "ok").put("summary", "6 项使用中 · 30 天内 5 项要付").put("issues", renewlet.issues())
             return if (loginLost) item.put("state", "login").put("error", "登录已到期，需要输入验证码") else item
@@ -179,6 +190,7 @@ class FakeHub(private val now: Instant) {
             "komari" -> komari.answer(method, path, body, query)
             "npm" -> npm.answer(method, path, body, query)
             "renewlet" -> renewlet.answer(method, path, body, query)
+            "mailpit" -> pit.answer(method, path, body, query)
             else -> store.answer(method, path, if (raw.startsWith("[")) JSONArray(raw) else body, query)
         }
 
@@ -194,6 +206,7 @@ class FakeHub(private val now: Instant) {
             route == "POST /api/hub/services/login" -> login(body)
             path.startsWith("/api/hub/services/login/") -> if (body.getString("code") == "123456") entered(JSONObject()) else error("验证码不正确")
             path.startsWith("/api/hub/jobs/") -> JSONObject().put("data", npm.jobs.getValue(part[4]))
+            "/files/" in path -> ok
             path.endsWith("/actions") -> items(actions)
             "/api/" in path.substringAfter("/services/", "") -> when (val reply = outside(method, part[4], path.substringAfter("/services/").substringAfter("/api/"), body, raw, query)) {
                 is String -> error(reply)
@@ -210,11 +223,11 @@ class FakeHub(private val now: Instant) {
             path.startsWith("/api/hub/services/") && method == "DELETE" -> ok.also { services.removeIf { it.getString("id") == part[4] } }
             route == "GET /api/notices" -> {
                 val all = notices.filter {
-                    (query("unread") != "true" || it.getBoolean("unread")) && (query("alert") != "true" || it.getBoolean("alert")) &&
+                    (query("mails") == "true" || it.isNull("mail")) && (query("unread") != "true" || it.getBoolean("unread")) && (query("alert") != "true" || it.getBoolean("alert")) &&
                         (query("after") == null || it.getLong("id") > query("after")!!.toLong()) && (query("sourceId") == null || it.getString("sourceId") == query("sourceId")) &&
                         (query("keyword") == null || query("keyword")!! in it.getString("title") + it.getString("body"))
                 }.sortedByDescending { it.getLong("id") }
-                items(all.drop(query("offset")!!.toInt()).take(query("limit")!!.toInt())).put("total", all.size).put("unread", notices.count { it.getBoolean("unread") })
+                items(all.drop(query("offset")!!.toInt()).take(query("limit")!!.toInt())).put("total", all.size).put("unread", notices.count { it.getBoolean("unread") && it.isNull("mail") })
             }
             route == "POST /api/notices/read" -> {
                 val hit = notices.filter { it.getBoolean("unread") && (body.isNull("id") || it.getLong("id") == body.getLong("id")) && (body.isNull("sourceId") || it.getString("sourceId") == body.getString("sourceId")) }

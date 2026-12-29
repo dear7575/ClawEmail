@@ -87,7 +87,6 @@ data class SyncSettings(val interval: String, val log: String, val reconnect: St
 
 data class NetworkSettings(val proxy: String, val timeoutMs: Int)
 
-data class MailpitSettings(val url: String, val user: String, val hasPassword: Boolean)
 
 data class TelegramSettings(
     val enabled: Boolean,

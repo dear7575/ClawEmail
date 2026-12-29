@@ -63,6 +63,7 @@ fun PanelRoot(root: Root) {
             LaunchedEffect(panel.service?.id, panel.version) { store.loadFlows() }
         }
         "renewlet" -> Repeat(panel.service?.id, panel.version, everyMs = 120_000) { renewlet.load() }
+        "mailpit" -> Repeat(panel.service?.id, panel.version, panel.mailpit.view, everyMs = 60_000) { panel.mailpit.load() }
         "komari" -> Repeat(panel.service?.id, panel.version, everyMs = 60_000) { panel.komari.load() }
     }
     when (root.model.tab) {
@@ -79,6 +80,9 @@ fun PanelRoot(root: Root) {
         Tab.CALENDAR -> CalendarPage(root)
         Tab.STATS -> SpendingPage(root)
         Tab.RENEW_SET -> RenewletSettingsTab(root)
+        Tab.PIT_INBOX -> PitInboxPage(root, panel.mailpit)
+        Tab.PIT_ADDRESSES -> PitAddressPage(root, panel.mailpit)
+        Tab.PIT_SET -> MailpitSettings(root, panel.mailpit)
         Tab.PINGS -> PingsPage(root)
         Tab.KOMARI_SET -> KomariSettings(root)
         else -> Unit
@@ -110,6 +114,7 @@ fun PanelLayer(model: AppModel, push: PushMotion, modifier: Modifier = Modifier,
                     "npm" -> NpmPage(model, shown)
                     "substore" -> SubStorePage(model, shown)
                     "renewlet" -> RenewletPage(model, shown)
+                    "mailpit" -> MailpitPage(model, shown)
                     "komari" -> KomariPage(model, shown)
                 }
             }

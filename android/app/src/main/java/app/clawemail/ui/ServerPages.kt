@@ -163,23 +163,6 @@ private fun BindSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("添�
     SubmitButton(if (sent) "重新发送验证码" else "发送验证码", if (sent) ButtonKind.SUBTLE else ButtonKind.SOLID, valid, busy, { sent = true }) { model.mail.sendLoginCode(account) }
 }
 
-@Composable
-fun MailpitPage(model: AppModel, onBack: () -> Unit) = PageFrame("Mailpit 服务", onBack) {
-    whenLoaded(model.mail.server.mailpit, model.mail.server.error, model.mail::loadServer) { saved ->
-        block(14.dp) {
-            var url by rememberSaveable(saved) { mutableStateOf(saved.url) }
-            var user by rememberSaveable(saved) { mutableStateOf(saved.user) }
-            var password by remember(saved) { mutableStateOf("") }
-            Form("收取自建临时邮箱的邮件。用户名和密码用于 Mailpit 前面的反向代理，没有设置访问验证时留空。") {
-                FieldGroup("服务地址") { Field(url, { url = it }, "http://mailpit:8025", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri)) }
-                FieldGroup("用户名") { Field(user, { user = it }, "可选") }
-                FieldGroup("密码") { SecretField(password, { password = it }, if (saved.hasPassword) "已设置，留空则不变" else "可选") }
-                SubmitButton("保存") { model.mail.saveMailpit(url, user, password) }
-            }
-        }
-    }
-}
-
 /** 选中后立即保存的单选分组。 */
 @Composable
 private fun PickGroup(title: String, note: String, options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) = Group(title, note) {
@@ -320,8 +303,7 @@ fun StatsPage(model: AppModel, onBack: () -> Unit) {
         if (shown.days.isNotEmpty()) block(14.dp) { Group("最近两周收信", padding = PaddingValues(14.dp)) { DailyBars(shown.days) } }
         block {
             Group("总数") {
-                val mailpit = model.mail.mailboxes.count { it.fromMailpit }
-                listOf("邮件" to shown.total, "未读" to shown.unread, "Claw 邮箱" to model.mail.mailboxes.size - mailpit, "Mailpit 邮箱" to mailpit, "Duck 地址" to shown.duck)
+                listOf("邮件" to shown.total, "未读" to shown.unread, "邮箱" to model.mail.mailboxes.size, "Duck 地址" to shown.duck)
                     .forEachIndexed { index, (name, count) ->
                         if (index > 0) Divider(14.dp)
                         SettingRow(name, value = "%,d".format(count))

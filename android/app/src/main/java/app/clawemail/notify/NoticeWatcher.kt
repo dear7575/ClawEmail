@@ -23,14 +23,14 @@ object NoticeWatcher {
         val last = store.lastNoticeId
         val items = try {
             // 首次只记下最新编号，不提醒已有的通知。
-            if (last < 0) api.notices(limit = 1).items else api.notices(limit = 50, after = last).items
+            if (last < 0) api.notices(limit = 1, mails = true).items else api.notices(limit = 50, after = last, mails = true).items
         } catch (error: ApiException) {
             // 旧版服务器没有通知中心。
             if (error.code == 404) return
             throw error
         }
         val shown = Notifier.activeNotices(context)
-        val waiting = if (shown.isEmpty()) emptySet() else api.notices(limit = 200, unread = true).items.mapTo(HashSet()) { it.id }
+        val waiting = if (shown.isEmpty()) emptySet() else api.notices(limit = 200, unread = true, mails = true).items.mapTo(HashSet()) { it.id }
         mutex.withLock {
             store.lastNoticeId = maxOf(store.lastNoticeId, last, items.maxOfOrNull { it.id } ?: 0)
             // 在网页或别的手机上读过的，这里也一起收起。
@@ -63,6 +63,7 @@ object NoticeWatcher {
         if (fresh.isEmpty()) return false
         store.notifiedNotices = known + fresh.map { it.id }
         Notifier.showNotices(context, fresh)
+        if (store.autoCopy) fresh.lastOrNull { it.mail?.code != null }?.mail?.code?.let { copyText(context, it, secret = true) }
         return true
     }
 

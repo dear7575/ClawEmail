@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -69,7 +70,7 @@ fun DetailScreen(model: AppModel, state: DetailState, onDelete: (Mail) -> Unit) 
                         }
                         when {
                             detail != null -> {
-                                Body(state.id, detail.html, detail.text)
+                                MailBody(state.id, detail.html, detail.text)
                                 detail.attachments.forEach { AttachmentRow(it) { model.mail.download(state.id, it) } }
                             }
                             state.error != null -> EmptyState("打不开这封邮件", state.error, "重试") { model.mail.loadDetail(state.id) }
@@ -138,8 +139,9 @@ private fun CodeCard(code: String, onCopy: () -> Unit) = Card(Modifier.padding(s
     AppButton("复制验证码", Modifier.fillMaxWidth(), icon = Glyph.Copy, feel = Feel.DONE, onClick = onCopy)
 }
 
+/** 邮件正文；[side] 为网页内容左右的留白。 */
 @Composable
-private fun Body(id: Long, html: String?, text: String) {
+fun MailBody(id: Any, html: String?, text: String, side: Dp = if (palette.dark) 12.dp else 6.dp) {
     if (html == null) {
         SelectionContainer {
             Text(
@@ -163,7 +165,7 @@ private fun Body(id: Long, html: String?, text: String) {
     }
     // 邮件大多按白底设计，深色模式下也用白底显示，避免深色文字看不清。
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = if (palette.dark) 12.dp else 6.dp).clip(RoundedCornerShape(15.dp)).background(Color.White)
+        Modifier.fillMaxWidth().padding(horizontal = side).clip(RoundedCornerShape(15.dp)).background(Color.White)
     ) { MailWeb(html, images) }
 }
 

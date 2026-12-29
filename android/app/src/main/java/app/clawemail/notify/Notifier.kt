@@ -29,6 +29,10 @@ const val EXTRA_MAIL = "mail"
 const val EXTRA_CODE = "code"
 const val EXTRA_NOTICE = "notice"
 
+/** Mailpit 的邮件：在哪个服务里，以及它的编号。 */
+const val EXTRA_SERVICE = "service"
+const val EXTRA_PIT = "pit"
+
 /** 复制到剪贴板；[secret] 为真时系统预览里不显示内容。 */
 fun copyText(context: Context, text: String, secret: Boolean = false) {
     val clip = ClipData.newPlainText("Norhaven", text)
@@ -121,10 +125,12 @@ object Notifier {
         )
     }
 
-    fun mail(context: Context, mail: Mail, codeOnLockScreen: Boolean, island: Boolean = canUseIsland(context)): Notification {
+    /** [from] 不为空时是 Mailpit 的邮件，提醒方式跟着它的来源，编号用通知的编号。 */
+    fun mail(context: Context, mail: Mail, codeOnLockScreen: Boolean, island: Boolean = canUseIsland(context), from: Notice? = null): Notification {
         val title = mail.code?.let { "验证码 ${prettyCode(it)}" } ?: mail.sender
         val line = if (mail.code != null) "${mail.sender} · ${mail.subject}" else mail.subject
-        val builder = NotificationCompat.Builder(context, MAIL)
+        val channel = if (from == null) MAIL else channelOf(from)
+        val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(icon(context))
             .setColor(0xFFC2541F.toInt())
             .setContentTitle(title)
@@ -132,16 +138,17 @@ object Notifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText("$line\n发给 ${mail.recipient}"))
             .setWhen(mail.at?.toEpochMilli() ?: System.currentTimeMillis())
             .setShowWhen(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (channel == QUIET) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_EMAIL)
-            .setGroup(MAIL)
+            .setGroup(if (from == null) MAIL else NOTICE)
             .setAutoCancel(true)
-            .setContentIntent(open(context, mail.id))
+            .setSubText(from?.source)
+            .setContentIntent(if (from == null) open(context, mail.id) else openPit(context, from))
         if (codeOnLockScreen) {
             builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         } else {
             builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(
-                NotificationCompat.Builder(context, MAIL)
+                NotificationCompat.Builder(context, channel)
                     .setSmallIcon(icon(context))
                     .setContentTitle(if (mail.code != null) "收到新验证码" else "收到新邮件")
                     .setContentText("解锁后查看")
@@ -155,9 +162,9 @@ object Notifier {
                     .setShortCriticalText(if (codeOnLockScreen) prettyCode(mail.code) else "验证码")
             }
             val copy = Intent(context, CopyReceiver::class.java)
-                .setData(Uri.parse("clawemail:copy/${mail.id}"))
+                .setData(Uri.parse("clawemail:copy/${if (from == null) "" else "notice/"}${mail.id}"))
                 .putExtra(EXTRA_CODE, mail.code)
-                .putExtra(EXTRA_MAIL, mail.id)
+                .putExtra(if (from == null) EXTRA_MAIL else EXTRA_NOTICE, mail.id)
             builder.addAction(
                 NotificationCompat.Action.Builder(
                     0,
@@ -173,7 +180,10 @@ object Notifier {
     fun showNotices(context: Context, notices: List<Notice>) {
         val manager = NotificationManagerCompat.from(context)
         if (notices.isEmpty() || !manager.areNotificationsEnabled()) return
-        notices.forEach { manager.notify(NOTICE_TAG, it.id.toInt(), notice(context, it)) }
+        notices.forEach {
+            manager.notify(NOTICE_TAG, it.id.toInt(), notice(context, it))
+            if (it.mail?.code != null && canUseIsland(context)) IslandReceiver.schedule(context, it.id, notice = true)
+        }
         manager.notify(
             NOTICE_SUMMARY_ID,
             NotificationCompat.Builder(context, QUIET)
@@ -193,10 +203,12 @@ object Notifier {
         notice.silent -> QUIET
         notice.alert -> ALERT
         notice.nightMute && isNight(hour) -> QUIET
+        notice.mail != null -> MAIL
         else -> NOTICE
     }
 
     fun notice(context: Context, notice: Notice): Notification {
+        if (!notice.mail?.id.isNullOrEmpty()) return mail(context, Push.mailOf(notice.id, notice.title, notice.body, notice.mail.code).copy(at = notice.at), Store(context).codeOnLockScreen, from = notice)
         val channel = channelOf(notice)
         return NotificationCompat.Builder(context, channel)
             .setSmallIcon(icon(context))
@@ -211,7 +223,7 @@ object Notifier {
             .setGroup(NOTICE)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(open(context, noticeId = notice.id))
+            .setContentIntent(if (notice.mail != null) openPit(context, notice) else open(context, noticeId = notice.id))
             .build()
     }
 
@@ -225,12 +237,13 @@ object Notifier {
         Build.VERSION.SDK_INT >= 36 && NotificationManagerCompat.from(context).canPostPromotedNotifications()
 
     /** 验证码过了有效时间，从岛上撤下，保留为普通通知。 */
-    fun leaveIsland(context: Context, id: Long) {
+    fun leaveIsland(context: Context, id: Long, notice: Boolean = false) {
+        val tag = if (notice) NOTICE_TAG else MAIL_TAG
         val manager = context.getSystemService(NotificationManager::class.java)
-        val shown = manager.activeNotifications.firstOrNull { it.tag == MAIL_TAG && it.id == id.toInt() }?.notification ?: return
+        val shown = manager.activeNotifications.firstOrNull { it.tag == tag && it.id == id.toInt() }?.notification ?: return
         shown.flags = (shown.flags and Notification.FLAG_ONGOING_EVENT.inv()) or Notification.FLAG_ONLY_ALERT_ONCE
         shown.extras.remove(NotificationCompat.EXTRA_REQUEST_PROMOTED_ONGOING)
-        manager.notify(MAIL_TAG, id.toInt(), shown)
+        manager.notify(tag, id.toInt(), shown)
     }
 
     /** 显示一条示例验证码，用来查看通知和岛的效果。 */
@@ -304,6 +317,12 @@ object Notifier {
     }
 
     fun cancelAll(context: Context) = NotificationManagerCompat.from(context).cancelAll()
+
+    private fun openPit(context: Context, notice: Notice): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(Uri.parse("clawemail:pit/${notice.id}"))
+            .putExtra(EXTRA_SERVICE, notice.mail?.serviceId).putExtra(EXTRA_PIT, notice.mail?.id)
+        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
 
     private fun open(context: Context, mailId: Long? = null, noticeId: Long? = null): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
