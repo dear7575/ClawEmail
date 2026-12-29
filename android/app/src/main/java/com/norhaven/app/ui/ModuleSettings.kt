@@ -141,6 +141,8 @@ fun MailSettings(root: Root) {
                 SettingRow("网络代理", Glyph.Globe, value = model.server.network?.let { if (it.proxy.isEmpty()) "未使用" else "已设置" }, go = Go.NEXT) { model.openSettings(SettingsPage.NETWORK) }
                 Divider()
                 SettingRow("收信统计", Glyph.Chart, go = Go.NEXT) { model.openSettings(SettingsPage.STATS) }
+                Divider()
+                OpenRow("打开网页版", Glyph.Globe, model.session?.baseUrl.orEmpty())
             }
         }
         block {

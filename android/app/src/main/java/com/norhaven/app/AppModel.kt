@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 
 /** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, ACCOUNT, NOTIFY, CONNECT, DEVICES, TELEGRAM, LOG, LOOK, ICON, FEEL, LOCK, NETWORK, ABOUT,
+    MAIN, NOTIFY, CONNECT, DEVICES, TELEGRAM, LOG, LOOK, ICON, FEEL, LOCK, NETWORK, ABOUT,
 
     /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录。 */
     MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD,

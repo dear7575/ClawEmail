@@ -43,7 +43,7 @@ class MailpitScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `填地址就能连接，邮件里不再重复`() {
         addModule("Mailpit", "没有设置就留空")
-        waitFor("如果 cmail 也在同步")
+        waitFor("如果“邮件”也在同步")
         shot("pit-login")
         assertEquals("没接入前仍在邮件里", 3, model.mail.mailboxes.size)
         rule.onAllNodesWithContentDescription("http://mailpit:8025").onLast().performTextInput("http://mailpit:8025")

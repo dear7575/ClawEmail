@@ -171,7 +171,7 @@ private fun MailpitLogin(model: AppModel, old: HubService?, onBack: () -> Unit) 
     }
 }
 
-private const val MAILPIT_NOTE = "地址填 Norhaven 服务器能访问的内网地址，不用把 Mailpit 开放到公网。密码加密保存在服务器上，手机里不留。\n如果 cmail 也在同步这个 Mailpit，连接后这些邮件只在这个模块里显示和提醒，不会收到两次。"
+private const val MAILPIT_NOTE = "地址填 Norhaven 服务器能访问的内网地址，不用把 Mailpit 开放到公网。密码加密保存在服务器上，手机里不留。\n如果“邮件”也在同步这个 Mailpit，连接后这些邮件只在这个模块里显示和提醒，不会收到两次。"
 
 /** 把域名后面的路径显示成圆点。 */
 private val HidePath = VisualTransformation { text ->

@@ -96,7 +96,6 @@ fun SettingsScreen(
     SettingsLayer(model, pages, 0) { page ->
         when (page) {
             SettingsPage.MAIN -> MainPage(model, system, theme, notify, keepConnected, fingerprint, push, back)
-            SettingsPage.ACCOUNT -> AccountPage(model, back)
             SettingsPage.MODULES -> ModulesPage(model, back)
             SettingsPage.ADD -> AddModulePage(model, back)
             SettingsPage.MODULE -> ModulePage(model, back)
@@ -167,7 +166,7 @@ private fun SettingsLayer(model: AppModel, pages: List<SettingsPage>, depth: Int
 private fun MainPage(model: AppModel, system: SystemState, theme: String, notify: Boolean, keepConnected: Boolean, fingerprint: Boolean, push: PushState, onBack: () -> Unit) {
     var leaving by remember { mutableStateOf(false) }
     PageFrame("设置", onBack) {
-        block(14.dp) { AccountCard(model) { model.openSettings(SettingsPage.ACCOUNT) } }
+        block(14.dp) { AppCard { model.openSettings(SettingsPage.ABOUT) } }
         // 图标上有红点时，进来先看到是哪一项。
         val blocked = notify && !system.notificationsAllowed
         val broken = notify && !keepConnected && push.error != null
@@ -208,13 +207,13 @@ private fun MainPage(model: AppModel, system: SystemState, theme: String, notify
         }
         block {
             Group("Norhaven 服务器") {
+                SettingRow("地址", Glyph.Link, value = model.session?.host.orEmpty())
+                Divider()
                 SettingRow("网络代理", Glyph.Globe, value = model.server.network?.let { if (it.proxy.isEmpty()) "未使用" else "已设置" }, go = Go.NEXT) { model.openSettings(SettingsPage.NETWORK) }
             }
         }
         block {
             Group {
-                SettingRow("关于", Glyph.Info, value = BuildConfig.VERSION_NAME, go = Go.NEXT) { model.openSettings(SettingsPage.ABOUT) }
-                Divider()
                 SettingRow("退出登录", Glyph.Leave, tint = palette.danger, feel = Feel.HEAVY) { leaving = true }
             }
         }
@@ -238,13 +237,14 @@ private fun themeName(theme: String) = when (theme) {
 /** 设置页里的一块内容，各块之间间距一致。 */
 internal fun LazyListScope.block(top: Dp = 20.dp, content: @Composable () -> Unit) = item { Box(Modifier.padding(start = 16.dp, end = 16.dp, top = top)) { content() } }
 
+/** 设置最上面的 App 自己，点一下看版本和项目主页。 */
 @Composable
-private fun AccountCard(model: AppModel, onClick: () -> Unit) = Card(Modifier.tap(onClick = onClick), 16.dp, PaddingValues(14.dp)) {
+private fun AppCard(onClick: () -> Unit) = Card(Modifier.tap(onClick = onClick), 16.dp, PaddingValues(14.dp)) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         BrandMark(54.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Label("Norhaven", Type.title.copy(fontSize = 18.sp))
-            Label(model.session?.host.orEmpty(), Type.value, color = palette.text3)
+            Label("北港不夏 · 版本 ${BuildConfig.VERSION_NAME}", Type.value.digits, color = palette.text3)
         }
         Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
     }
@@ -252,7 +252,7 @@ private fun AccountCard(model: AppModel, onClick: () -> Unit) = Card(Modifier.ta
 
 /** 在浏览器里打开网页的一行。 */
 @Composable
-private fun OpenRow(title: String, icon: ImageVector, url: String) {
+fun OpenRow(title: String, icon: ImageVector, url: String) {
     val context = LocalContext.current
     SettingRow(title, icon, go = Go.OUTSIDE) {
         try {
@@ -261,16 +261,6 @@ private fun OpenRow(title: String, icon: ImageVector, url: String) {
             // 手机上没有浏览器。
         }
     }
-}
-
-@Composable
-private fun AccountPage(model: AppModel, onBack: () -> Unit) = PageFrame("账号", onBack) {
-    block(14.dp) {
-        Group("服务器") {
-            SettingRow("地址", Glyph.Link, value = model.session?.host.orEmpty())
-        }
-    }
-    block { Group { OpenRow("打开网页版", Glyph.Globe, model.session?.baseUrl.orEmpty()) } }
 }
 
 /** 需要用户处理的问题和处理按钮。 */
