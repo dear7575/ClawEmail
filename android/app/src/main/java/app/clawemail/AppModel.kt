@@ -32,7 +32,9 @@ import app.clawemail.data.Notice
 import app.clawemail.data.Session
 import app.clawemail.data.Store
 import app.clawemail.data.normalizeServer
+import app.clawemail.data.Node
 import app.clawemail.data.readable
+import app.clawemail.data.segment
 import app.clawemail.notify.Hub
 import app.clawemail.notify.MailService
 import app.clawemail.notify.Notifier
@@ -286,7 +288,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             attempt { if (tab == Tab.HOME || tab == Tab.INBOX) api.mails(limit = 1, connectionId = scope?.connectionId, mailbox = scope?.email, sync = true) }
             reload()
-            if (tab.outside) panel.reload()
+            if (tab.desk) panel.reload()
             loadMailboxes()
             listOf(homeJob, inboxJob, duckJob).forEach { it?.join() }
             hub.join()
@@ -552,6 +554,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** 正在看的模块。 */
     val moduleKey: String get() = if (tab.outside) panel.service?.sourceId.orEmpty() else tab.kind
 
+    /** 现在的模块有哪些页面；Komari 没有登录时只有节点。 */
+    val dockTabs: List<Tab> get() = if (tab.kind == Module.KOMARI && hub.admins.isEmpty()) listOf(Tab.KOMARI) else Tab.of(tab.kind)
+
+    /** 打开节点的管理页面。 */
+    fun manage(node: Node, page: String) {
+        val service = hub.admins.firstOrNull { it.id == node.serviceId } ?: return
+        if (panel.service?.id != service.id) panel.open(service)
+        panel.go(page, node.id)
+    }
+
+    suspend fun deleteNode(node: Node): String? {
+        val service = hub.admins.firstOrNull { it.id == node.serviceId } ?: return "登录后才能删除"
+        if (panel.service?.id != service.id) panel.open(service)
+        return panel.send("DELETE", "nodes/${segment(node.id)}", done = "已删除 ${node.name}")
+    }
+
     /** 切换到一个模块的第一页；脚本的菜单直接打开。 */
     fun enter(module: Module) {
         when {
@@ -564,7 +582,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** 进入一个服务，[target] 是它里面的某个页面；登录失效时先去重新登录。 */
     fun enter(service: HubService, target: String = "") {
         when {
-            service.isKomari -> tab = Tab.KOMARI
+            service.isKomari && !service.needsLogin -> tab = Tab.KOMARI
             !service.viewable || service.kind !in PanelModel.KINDS -> {
                 hub.editingService = service.id
                 settings = SettingsPage.SERVICES
@@ -603,9 +621,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** 正在看的服务被移除或登录失效时回到总览，否则换成最新的内容。 */
     fun followService(services: List<HubService>) {
+        if (tab !in dockTabs) tab = Tab.KOMARI
         val current = panel.service ?: return
         val latest = services.firstOrNull { it.id == current.id }
-        if (latest != null && latest.viewable) return panel.follow(latest)
+        if (latest != null && (latest.viewable && (!latest.isKomari || latest.signed))) return panel.follow(latest)
         val watching = tab.outside
         panel.close()
         if (watching) tab = Tab.HOME

@@ -38,7 +38,7 @@ class ServiceLogin(BaseModel):
     """用账号或密钥登录服务的请求；带 id 表示重新登录已有的服务。"""
 
     id: str | None = Field(default=None, max_length=40)
-    kind: Literal["npm", "substore", "renewlet"]
+    kind: Literal["npm", "substore", "renewlet", "komari"]
     name: str = Field(min_length=1, max_length=40)
     baseUrl: str = Field(min_length=1, max_length=500)
     account: str = Field(default="", max_length=254)

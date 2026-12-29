@@ -284,7 +284,7 @@ class SubStoreScreenTest(theme: String) : ScreenCase(theme) {
         find("文件名")
         rule.onAllNodesWithContentDescription("例如 clash.yaml").onLast().performScrollToIfNeeded().performTextReplacement("home.yaml")
         confirm("保存", "已保存")
-        assertEquals(listOf(Spot("task", "home.yaml")), model.panel.pages)
+        waitUntil { model.panel.pages == listOf(Spot("task", "home.yaml")) }
 
         rule.runOnIdle { model.panel.go("settings") }
         waitFor("已设置，留空则不变")

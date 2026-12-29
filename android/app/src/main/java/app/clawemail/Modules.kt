@@ -6,12 +6,12 @@ import app.clawemail.data.NoticeSource
 /**
  * 底栏上的页面，顺序就是底栏的顺序；[kind] 是它属于哪种模块。
  *
- * 一种模块只有一个页面时不显示底栏。
+ * 一种模块只有一个页面时不显示底栏；Komari 登录后才有“监测”和“更多”。
  */
 enum class Tab(val kind: String, val label: String) {
     HOME("home", "总览"), NOTICES("home", "通知"),
     INBOX("mail", "收件"), DUCK("mail", "Duck"), BOXES("mail", "邮箱"),
-    KOMARI("komari", "Komari"),
+    KOMARI("komari", "节点"), PINGS("komari", "监测"), KOMARI_MORE("komari", "更多"),
     SITES("npm", "站点"), CERTS("npm", "证书"), ACCESS("npm", "访问控制"), NPM_MORE("npm", "更多"),
     SUBS("substore", "订阅"), FILES("substore", "文件"), SHARES("substore", "分享"), STORE_MORE("substore", "更多"),
     RENEWALS("renewlet", "续费"), CALENDAR("renewlet", "日历"), STATS("renewlet", "统计"), RENEW_MORE("renewlet", "更多"),
@@ -19,6 +19,9 @@ enum class Tab(val kind: String, val label: String) {
 
     /** 属于用账号接入的服务，内容要从那个服务读取。 */
     val outside get() = kind in PanelModel.KINDS
+
+    /** 内容放在卡片里，底色深一档。 */
+    val desk get() = outside || this == PINGS || this == KOMARI_MORE
 
     companion object {
         fun of(kind: String): List<Tab> = entries.filter { it.kind == kind }

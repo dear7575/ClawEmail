@@ -12,6 +12,7 @@ from app.core.credentials import encryption_enabled
 from app.db.hub_repository import HubRepository, hub_repository, service_source_id
 from app.services.bot_menu import BotMenus, bot_menus
 from app.services.komari import KomariClient
+from app.services.komari_admin import KomariAdmin
 from app.services.notices import NoticeRateError, NoticeService, notice_service
 from app.services.npm import NpmClient
 from app.services.outside import CodeRequired, Jobs, LoginRequired, Outside, ServiceError
@@ -26,7 +27,7 @@ STATUS_SECONDS = 60
 # 输入两步验证码的时限和次数。
 TICKET_SECONDS = 300
 TICKET_TRIES = 5
-CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient, SubStoreClient, RenewletClient)}
+CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient, SubStoreClient, RenewletClient, KomariAdmin)}
 
 
 def normalize_url(value: str) -> str:
@@ -47,6 +48,21 @@ def normalize_url(value: str) -> str:
     if target.username or target.password:
         raise ValueError("地址里不要包含账号密码")
     return raw.rstrip("/")
+
+
+def account_of(service: dict[str, Any]) -> dict[str, Any] | None:
+    """用账号接入时返回登录信息；Komari 只查看时保存的是 API Key，返回 None。"""
+
+    secret = service["secret"] or ""
+    if service["kind"] != "komari":
+        return json.loads(secret or "{}")
+    if not secret.startswith("{"):
+        return None
+    try:
+        found = json.loads(secret)
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
 
 
 def linked_address(value: str) -> str:
@@ -102,6 +118,9 @@ class HubService:
         if current and current["kind"] != "komari":
             return self._rename(current, name, base_url, secret)
         url = normalize_url(base_url)
+        signed = current and account_of(current)
+        if signed and secret is None:
+            return self._rename(current, name, base_url, None)
         if secret is None:
             # 换了地址时不能把旧密钥发给新地址。
             if current and current["secret"] and current["base_url"] != url:
@@ -111,6 +130,9 @@ class HubService:
         if service_id:
             self.repository.update_service(service_id, name.strip(), url, secret.strip())
             self.cache.pop(service_id, None)
+            if signed:
+                # 改成只查看后退出原来的登录。
+                self._leave_later(current)
         else:
             service_id = self.repository.add_service("komari", name.strip(), url, secret.strip())
         logger.info("服务已保存：id=%s hasSecret=%s", service_id, bool(secret))
@@ -131,9 +153,9 @@ class HubService:
             "id": service["id"], "kind": service["kind"], "name": service["name"],
             "baseUrl": service["base_url"], "hasSecret": bool(service["secret"]),
         }
-        if service["kind"] == "komari":
-            return shown
-        secret = json.loads(service["secret"] or "{}")
+        secret = account_of(service)
+        if secret is None:
+            return {**shown, "method": "key" if service["secret"] else "guest"}
         shown |= {"account": secret.get("account") or "", "method": secret.get("method") or ""}
         # 分享链接用对外的域名，没有填写时就是服务自己的地址。
         return {**shown, "shareUrl": secret.get("share") or service["base_url"]} if service["kind"] in {"substore", "renewlet"} else shown
@@ -157,7 +179,7 @@ class HubService:
         form = {**form, "share": normalize_url(form["share"]) if form.get("share") else ""}
         client = self.kinds[kind](normalize_url(linked_address(base_url)))
         if current:
-            client.previous = {**json.loads(current["secret"] or "{}"), "base_url": current["base_url"]}
+            client.previous = {**(account_of(current) or {}), "base_url": current["base_url"]}
         target = {"id": service_id, "kind": kind, "name": name.strip(), "client": client}
         try:
             client.sign_in({key: value.strip() if key != "password" else value for key, value in form.items()})
@@ -193,6 +215,7 @@ class HubService:
         else:
             service_id = self.repository.add_service(target["kind"], target["name"], client.base_url, secret)
         self.statuses.pop(service_id, None)
+        self.cache.pop(service_id, None)
         logger.info("服务已登录：id=%s kind=%s", service_id, target["kind"])
         return self.public(self.repository.service(service_id) or {})
 
@@ -200,7 +223,7 @@ class HubService:
         """建立带登录信息的客户端，登录信息更新时自动保存。"""
 
         return self.kinds[service["kind"]](
-            service["base_url"], json.loads(service["secret"] or "{}"),
+            service["base_url"], account_of(service) or {},
             lambda secret: self.repository.update_secret(service["id"], json.dumps(secret, ensure_ascii=False)),
         )
 
@@ -230,6 +253,8 @@ class HubService:
         service = self.repository.service(service_id)
         if not service or service["kind"] not in self.kinds:
             raise LookupError("这个服务已被删除")
+        if account_of(service) is None:
+            raise ValueError("现在是只查看，登录后才能管理")
         client = self.outside(service)
         rule = client.rule(method, segments)
         params = {key: value for key, value in query.items() if key in rule.query}
@@ -246,6 +271,7 @@ class HubService:
                 raise
             finally:
                 self.statuses.pop(service_id, None)
+                self.cache.pop(service_id, None)
             self.repository.add_action(service_id, rule.label, target)
             return result
 
@@ -258,9 +284,12 @@ class HubService:
         self.repository.delete_service(service_id)
         self.cache.pop(service_id, None)
         self.statuses.pop(service_id, None)
-        if service and service["kind"] in self.kinds:
-            # 服务可能已经连不上，不让用户等。
-            threading.Thread(target=self._leave, args=(self.outside(service),), name="service-leave", daemon=True).start()
+        if service and service["kind"] in self.kinds and account_of(service) is not None:
+            self._leave_later(service)
+
+    def _leave_later(self, service: dict[str, Any]) -> None:
+        # 服务可能已经连不上，不让用户等。
+        threading.Thread(target=self._leave, args=(self.outside(service),), name="service-leave", daemon=True).start()
 
     @staticmethod
     def _leave(client: Outside) -> None:
@@ -275,9 +304,27 @@ class HubService:
         cached = self.cache.get(service["id"])
         if not fresh and cached and self.clock() - cached[0] < CACHE_SECONDS:
             return cached[1]
-        nodes = self._client(service).nodes()
+        nodes = self._read(service, lambda client: client.nodes())
         self.cache[service["id"]] = (self.clock(), nodes)
         return nodes
+
+    def _read(self, service: dict[str, Any], action: Callable[[KomariClient], Any]) -> Any:
+        return action(self._client(service)) if account_of(service) is None else self.outside(service).read(action)
+
+    def watch(self, service: dict[str, Any], fresh: bool = False) -> dict[str, Any]:
+        """读取 Komari 的节点；登录失效时仍按访客身份读取能看到的节点。"""
+
+        try:
+            return {"state": "ok", "error": None, "nodes": self.nodes(service, fresh)}
+        except LoginRequired as exc:
+            found = {"state": "login", "error": str(exc), "nodes": []}
+        except ServiceError as exc:
+            return {"state": "down", "error": str(exc), "nodes": []}
+        try:
+            found["nodes"] = self.outside(service).guest().nodes()
+        except ServiceError as exc:
+            logger.info("登录失效后没有读到节点：service=%s error=%s", service["id"], exc)
+        return found
 
     def overview(self, fresh: bool = False) -> list[dict[str, Any]]:
         """同时读取全部服务，单个服务出错不影响其他服务；[fresh] 表示用户主动刷新。"""
@@ -287,12 +334,9 @@ class HubService:
             return []
 
         def read(service: dict[str, Any]) -> dict[str, Any]:
-            if service["kind"] in self.kinds:
-                return {**self.public(service), "nodes": [], **self.status(service, fresh)}
-            try:
-                return {**self.public(service), "error": None, "nodes": self.nodes(service)}
-            except ServiceError as exc:
-                return {**self.public(service), "error": str(exc), "nodes": []}
+            if service["kind"] == "komari":
+                return {**self.public(service), **self.watch(service)}
+            return {**self.public(service), "nodes": [], **self.status(service, fresh)}
 
         with ThreadPoolExecutor(max_workers=min(8, len(services))) as executor:
             return list(executor.map(read, services))
@@ -303,7 +347,10 @@ class HubService:
         service = self.repository.service(service_id)
         if not service:
             raise LookupError("这个服务已被删除")
-        return self._client(service).history(node_id, hours)
+        try:
+            return self._read(service, lambda client: client.history(node_id, hours))
+        except LoginRequired:
+            return self.outside(service).guest().history(node_id, hours)
 
 
 def duration_text(seconds: float) -> str:
@@ -388,21 +435,28 @@ class HubMonitor:
             state = self.states.get(service["id"])
             if state is None or state["url"] != key:
                 state = self.states[service["id"]] = {"url": key, "misses": 0, "down": False, "nodes": None, "next": None}
-            if service["kind"] in self.hub.kinds:
+            if service["kind"] != "komari":
                 self._check_status(service, state)
                 continue
             try:
-                nodes = self.hub.nodes(service, fresh=True)
-            except ServiceError as exc:
-                self._service_failed(service, state, str(exc))
-                continue
+                found = self.hub.watch(service, fresh=True)
             except Exception as exc:
                 logger.exception("读取服务出错：service=%s error=%s", service["id"], exc)
+                continue
+            if found["state"] == "down":
+                self._service_failed(service, state, found["error"])
                 continue
             if state["down"]:
                 self._notify(service, f"{service['name']} 已恢复连接", "", False)
             state["misses"], state["down"] = 0, False
-            self._compare(service, state, nodes)
+            if found["state"] == "login":
+                self._login_lost(service, found["error"])
+                # 访客看不到节点时先不比较，恢复登录后接着原来的记录。
+                if not found["nodes"]:
+                    continue
+            else:
+                self.hub.repository.sync_alerts(service["id"], [])
+            self._compare(service, state, found["nodes"])
 
     def _check_status(self, service: dict[str, Any], state: dict[str, Any]) -> None:
         # 连不上时每次都检查，尽快确认是不是真的断了。
@@ -418,8 +472,7 @@ class HubMonitor:
         state["misses"], state["down"] = 0, False
         if status["state"] == "login":
             # 登录失效时读不到其他内容，之前的事项先保留，避免恢复后重复提醒。
-            if self.hub.repository.add_alert(service["id"], "login"):
-                self._notify(service, f"{service['name']} 需要重新登录", f"{status['error']}。请在 App 的“设置 → 服务管理”里处理。", True)
+            self._login_lost(service, status["error"])
             if not status.get("partial"):
                 return
         issues = status["issues"]
@@ -431,6 +484,10 @@ class HubMonitor:
         else:
             for item in fresh:
                 self._notify(service, item["title"], item["note"], item["bad"])
+
+    def _login_lost(self, service: dict[str, Any], error: str) -> None:
+        if self.hub.repository.add_alert(service["id"], "login"):
+            self._notify(service, f"{service['name']} 需要重新登录", f"{error}。请在 App 的“设置 → 服务管理”里处理。", True)
 
     def check_menus(self) -> None:
         """脚本停止接收指令时，它的提醒多半也发不出来，要告诉用户。"""

@@ -91,7 +91,7 @@ fun PullList(model: AppModel, list: LazyListState, top: Dp, extra: Dp = 0.dp, co
         indicator = {
             PullToRefreshDefaults.Indicator(pull, model.refreshing, Modifier.align(Alignment.TopCenter).padding(top = top), containerColor = palette.raised, color = palette.text2)
         },
-    ) { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = top, bottom = dockSpace(hasDock(model.tab)) + extra), content = content) }
+    ) { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = top, bottom = dockSpace(model.dockTabs.size > 1) + extra), content = content) }
 }
 
 /** 快滑到底时加载下一页。 */

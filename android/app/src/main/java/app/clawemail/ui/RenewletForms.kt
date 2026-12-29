@@ -54,31 +54,35 @@ fun currencyOptions(codes: List<String>, current: String): List<Pair<String, Str
 }
 
 /** 点开后用日历选择的日期；[onPick] 传回空值表示清除。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateField(title: String, value: String, clearable: Boolean = false, onPick: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     FieldGroup(title) { PickField(value.ifEmpty { "请选择" }) { open = true } }
-    if (!open) return
+    if (open) DateDialog(value, clearable, { open = false }, onPick)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateDialog(value: String, clearable: Boolean, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
     // 日历控件按 UTC 零点计算。
     val state = rememberDatePickerState((day(value) ?: LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
     val colors = DatePickerDefaults.colors(containerColor = palette.card)
     DatePickerDialog(
-        { open = false }, {
+        onDismiss, {
             TextAction("确定") {
                 state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
-                open = false
+                onDismiss()
             }
         }, dismissButton = {
-            if (clearable && value.isNotEmpty()) TextAction("清除", palette.text2) { onPick(null); open = false }
-            else TextAction("取消", palette.text2) { open = false }
+            if (clearable && value.isNotEmpty()) TextAction("清除", palette.text2) { onPick(null); onDismiss() }
+            else TextAction("取消", palette.text2, onClick = onDismiss)
         }, colors = colors,
     ) { DatePicker(state, colors = colors, title = null, headline = null, showModeToggle = false) }
 }
 
 /** 并排的两项输入。 */
 @Composable
-private fun Side(first: @Composable () -> Unit, second: @Composable () -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+fun Side(first: @Composable () -> Unit, second: @Composable () -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Box(Modifier.weight(1.25f)) { first() }
     Box(Modifier.weight(1f)) { second() }
 }

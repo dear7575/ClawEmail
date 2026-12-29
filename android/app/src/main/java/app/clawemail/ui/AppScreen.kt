@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import app.clawemail.AppIcon
 import app.clawemail.AppModel
 import app.clawemail.HubModel
+import app.clawemail.Module
 import app.clawemail.NodeSort
 import app.clawemail.NoticeFilter
 import app.clawemail.SettingsPage
@@ -157,10 +158,7 @@ private fun LockScreen(onUnlock: () -> Unit) = Column(
     AppButton("解锁", Modifier.widthIn(min = 160.dp), ButtonKind.SOLID, onClick = onUnlock)
 }
 
-private enum class Creating { MAIL, DUCK, MAILBOX, SITE, SUB }
-
-/** 只有一个页面的模块不需要底栏。 */
-fun hasDock(tab: Tab) = Tab.of(tab.kind).size > 1
+private enum class Creating { MAIL, DUCK, MAILBOX, SITE, SUB, NODE }
 
 @Composable
 private fun Main(model: AppModel, system: SystemState, settings: @Composable () -> Unit) {
@@ -183,7 +181,11 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     LaunchedEffect(model.duckAccount, model.duckKeyword) { lists.getValue(Tab.DUCK).requestScrollToItem(0) }
     LaunchedEffect(hub.group, hub.area, hub.onlyOffline, hub.sort, hub.nodeKeyword) { lists.getValue(Tab.KOMARI).requestScrollToItem(0) }
     LaunchedEffect(hub.filter, hub.keyword) { lists.getValue(Tab.NOTICES).requestScrollToItem(0) }
-    LaunchedEffect(model.panel.service?.id) { lists.forEach { (tab, list) -> if (tab.outside) list.requestScrollToItem(0) } }
+    LaunchedEffect(model.panel.service?.id) { lists.forEach { (tab, list) -> if (tab.desk) list.requestScrollToItem(0) } }
+    // “监测”和“更多”管理的是哪个 Komari；有几个时默认第一个。
+    LaunchedEffect(tab.kind, hub.admins.map { it.id }) {
+        if (tab.kind == Module.KOMARI && hub.admins.isNotEmpty() && hub.admins.none { it.id == model.panel.service?.id }) model.panel.open(hub.admins.first())
+    }
     // 看节点时跟着实时变化，其他页面隔久一些。
     val watching = tab == Tab.KOMARI || hub.openNode != null
     Repeat(watching, everyMs = if (watching) 5_000 else 30_000) { hub.loadServices() }
@@ -235,7 +237,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
             var measured by remember { mutableIntStateOf(0) }
             val top = with(density) { if (measured > 0) measured.toDp() else status.toDp() + BAR_HEIGHT }
             // 服务的内容放在卡片里，底色深一档。
-            val back = if (tab.outside) palette.desk else palette.page
+            val back = if (tab.desk) palette.desk else palette.page
             PageEnter(tab, Modifier.fillMaxSize().behindGlass().background(back)) {
                 CloseRowOnScroll(list)
                 when (tab) {
@@ -263,8 +265,8 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
                 }
             }
             if (!searching) {
-                if (hasDock(tab)) NavBar(
-                    tabs = Tab.of(tab.kind),
+                if (model.dockTabs.size > 1) NavBar(
+                    tabs = model.dockTabs,
                     current = tab,
                     badges = mapOf(Tab.INBOX to model.home.unreadTotal, Tab.NOTICES to hub.unread, Tab.CERTS to model.panel.npm.dueCerts.size),
                     create = createAction(model) { creating = it },
@@ -283,7 +285,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     // 关闭动画期间仍显示刚才那个节点。
     var lastNode by remember { mutableStateOf(node) }
     if (node != null) lastNode = node
-    PushLayer(node != null, nodePush, { hub.openNode = null }, Modifier.beneath(detailPush, settingsPush).then(if (reading || setting) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting) {
+    PushLayer(node != null, nodePush, { hub.openNode = null }, Modifier.beneath(detailPush, settingsPush, panelPush).then(if (reading || setting || panel) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting && !panel) {
         lastNode?.let { NodePage(model, it) { hub.openNode = null } }
     }
 
@@ -313,6 +315,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
         Creating.MAILBOX -> CreateMailboxSheet(model) { creating = null }
         Creating.SITE -> NewSiteSheet(model) { creating = null }
         Creating.SUB -> NewSubSheet(model) { creating = null }
+        Creating.NODE -> NewNodeSheet(model) { creating = null }
         null -> Unit
     }
     if (managing) InboxMenu(model) { managing = false }
@@ -339,6 +342,8 @@ private fun createAction(model: AppModel, open: (Creating) -> Unit): Pair<String
         Tab.INBOX -> sheet("写邮件", Creating.MAIL)
         Tab.DUCK -> sheet("生成 Duck 地址", Creating.DUCK)
         Tab.BOXES -> sheet("新建邮箱", Creating.MAILBOX)
+        Tab.KOMARI -> if (model.hub.admins.isNotEmpty()) sheet("新增节点", Creating.NODE) else null
+        Tab.PINGS -> page("新增监测", "task", "new")
         Tab.SITES -> sheet("新增站点", Creating.SITE)
         Tab.CERTS -> page("新增证书", "new-certificate")
         Tab.ACCESS -> page("新增访问控制", "access-lists", "new")
@@ -403,6 +408,7 @@ private fun TopBar(model: AppModel, system: SystemState, onSwitch: () -> Unit, o
         if (search) RoundButton(Glyph.Search, "搜索", onClick = onSearch)
         if (tab == Tab.KOMARI && hub.nodes.size > 1) NodeOrder(hub)
         if (tab == Tab.INBOX) RoundButton(Glyph.More, "更多操作", onClick = onMore)
+        if (tab == Tab.PINGS && model.panel.komari.tasks.orEmpty().size > 1) RoundButton(Glyph.Tune, "调整顺序") { model.panel.go("sort", "tasks") }
         if (tab == Tab.SUBS && store.of(StoreKind.SUB).isNotEmpty()) RoundButton(Glyph.Sync, if (store.flowBusy) "正在刷新流量" else "刷新流量", enabled = !store.flowBusy) {
             work.launch { model.show(store.loadFlows(fresh = true) ?: "流量已更新") }
         }

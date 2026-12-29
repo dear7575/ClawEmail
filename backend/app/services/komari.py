@@ -18,6 +18,10 @@ class KomariError(ServiceError):
     """读取 Komari 失败，消息可直接显示给用户。"""
 
 
+class SessionLost(KomariError):
+    """登录状态已失效。"""
+
+
 def _time(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value))
@@ -117,15 +121,18 @@ def downsample(records: list[dict[str, Any]], fields: dict[str, str], start: flo
 class KomariClient:
     """通过 Komari 的 JSON-RPC 接口读取节点，只读不写。"""
 
-    def __init__(self, base_url: str, api_key: str = "", client_factory: Callable[..., httpx.Client] = httpx.Client) -> None:
-        """初始化客户端；API Key 为空时按访客身份读取。"""
+    def __init__(self, base_url: str, api_key: str = "", client_factory: Callable[..., httpx.Client] = httpx.Client, session: str = "") -> None:
+        """初始化客户端；API Key 和 [session]（管理员的登录状态）都为空时按访客身份读取。"""
 
         self.base_url = base_url
         self.api_key = api_key
+        self.session = session
         self.client_factory = client_factory
 
     def _open(self) -> httpx.Client:
         headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        if self.session:
+            headers["cookie"] = f"session_token={self.session}"
         # 不跟随跳转，避免把 API Key 带到其他网站；地址可能在内网，不走代理。
         return self.client_factory(timeout=TIMEOUT_SECONDS, headers=headers, follow_redirects=False, trust_env=False)
 
@@ -137,6 +144,8 @@ class KomariClient:
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise KomariError("连不上 Komari，请检查地址") from exc
         if response.status_code in {401, 403}:
+            if self.session:
+                raise SessionLost("登录已失效，请重新登录")
             raise KomariError("API Key 不正确" if self.api_key else "这个 Komari 是私有站点，需要填写 API Key")
         if response.is_redirect:
             raise KomariError("这个地址会跳转到别处，请填写跳转后的地址")
@@ -153,6 +162,11 @@ class KomariClient:
             raise KomariError(f"Komari 返回错误：{message or '未知原因'}")
         return body["result"]
 
+    def _confirm(self, client: httpx.Client) -> None:
+        # 登录失效后，公开站点会把请求当作访客处理，不会报错，要主动确认。
+        if self.session and not (self._call(client, "common:getMe") or {}).get("logged_in"):
+            raise SessionLost("登录已失效，请重新登录")
+
     def check(self) -> int:
         """验证地址和 API Key，返回能看到的节点数。"""
 
@@ -166,15 +180,25 @@ class KomariClient:
         """读取全部节点及最新状态，顺序与 Komari 首页一致。"""
 
         with self._open() as client:
+            self._confirm(client)
             infos = self._call(client, "common:getNodes") or {}
             statuses = self._call(client, "common:getNodesLatestStatus") or {}
         ordered = sorted(infos.values(), key=lambda item: (item.get("weight") or 0, item.get("name") or ""))
         return [build_node(info, statuses.get(info["uuid"])) for info in ordered]
 
+    def ping_stats(self) -> list[dict[str, Any]]:
+        """读取最近一小时每项监测的平均延迟和丢包。"""
+
+        with self._open() as client:
+            self._confirm(client)
+            found = self._call(client, "common:getRecords", {"type": "ping", "hours": 1, "maxCount": 1}) or {}
+        return found.get("tasks") or []
+
     def history(self, node_id: str, hours: int) -> dict[str, Any]:
         """读取节点最近一段时间的负载和延迟。"""
 
         with self._open() as client:
+            self._confirm(client)
             load = self._call(client, "common:getRecords", {"type": "load", "uuid": node_id, "hours": hours, "maxCount": 1000}) or {}
             ping = self._call(client, "common:getRecords", {"type": "ping", "uuid": node_id, "hours": hours, "maxCount": 2000}) or {}
         seconds = hours * 3600

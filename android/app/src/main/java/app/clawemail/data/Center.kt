@@ -58,6 +58,8 @@ data class HubService(
 ) {
     val isKomari get() = kind == "komari"
     val needsLogin get() = state == "login"
+    /** Komari 用管理员账号登录了，而不是只查看。 */
+    val signed get() = isKomari && method == "account"
     /** 登录到期，但还能用只读方式查看。 */
     val viewable get() = !needsLogin || summary.isNotEmpty()
     /** 它的通知归在这个来源下。 */

@@ -40,6 +40,7 @@ import app.clawemail.data.readable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.time.ZoneId
 
 /** 底栏上的一个页面：顶栏和底栏由外壳显示，这里只有内容。 */
 class Root(val model: AppModel, val list: LazyListState, val top: Dp)
@@ -62,6 +63,7 @@ fun PanelRoot(root: Root) {
             LaunchedEffect(panel.service?.id, panel.version) { store.loadFlows() }
         }
         "renewlet" -> Repeat(panel.service?.id, panel.version, everyMs = 120_000) { renewlet.load() }
+        "komari" -> Repeat(panel.service?.id, panel.version, everyMs = 60_000) { panel.komari.load() }
     }
     when (root.model.tab) {
         Tab.SITES -> SitesPage(root, npm)
@@ -76,6 +78,8 @@ fun PanelRoot(root: Root) {
         Tab.CALENDAR -> CalendarPage(root)
         Tab.STATS -> SpendingPage(root)
         Tab.RENEW_MORE -> RenewletMorePage(root)
+        Tab.PINGS -> PingsPage(root)
+        Tab.KOMARI_MORE -> KomariMorePage(root)
         else -> Unit
     }
 }
@@ -105,6 +109,7 @@ fun PanelLayer(model: AppModel, push: PushMotion, modifier: Modifier = Modifier,
                     "npm" -> NpmPage(model, shown)
                     "substore" -> SubStorePage(model, shown)
                     "renewlet" -> RenewletPage(model, shown)
+                    "komari" -> KomariPage(model, shown)
                 }
             }
             PanelLayer(model, above, backEnabled = backEnabled, depth = depth + 1)
@@ -252,6 +257,10 @@ fun ChooseRow(title: String, options: List<Pair<String, String>>, value: String,
         open = false
     }
 }
+
+/** 可以选择的时区。 */
+@Composable
+fun rememberZones(): List<Pair<String, String>> = remember { ZoneId.getAvailableZoneIds().filter { '/' in it && !it.startsWith("Etc/") && !it.startsWith("SystemV/") }.sorted().map { it to it } }
 
 /** 页面最下面的一组开关或选项。 */
 @Composable

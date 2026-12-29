@@ -3,7 +3,7 @@
 自己的 **邮箱、服务器和通知中心**，包含服务器端、网页版和安卓 App。
 
 - **邮箱**：批量管理 `claw.163.com` 子邮箱、Mailpit 临时邮箱和 Duck 地址，实时收发，一键复制验证码。
-- **服务器**：接入 Komari，在 App 里查看节点状态和历史曲线，掉线时提醒。
+- **服务器**：接入 Komari，在 App 里查看节点状态和历史曲线，掉线时提醒；登录后还能管理节点、流量和延迟监测。
 - **反向代理**：登录 Nginx Proxy Manager，在 App 里管理站点、证书和访问控制，证书快到期或站点出错时提醒。
 - **订阅管理**：接入 Sub-Store，在 App 里管理订阅、组合订阅和文件，预览节点、复制链接，流量快用完或快到期时提醒。
 - **续费提醒**：登录 Renewlet，在 App 里管理各种订阅和续费日期，查看日历和花费统计，快到期时提醒。
@@ -57,7 +57,7 @@ scripts/
 | Duck 邮箱 | 保存 DuckDuckGo Email Protection Bearer Token；调用非官方邮箱生成接口；记录已生成 `@duck.com` 邮箱、备注和预期转发目标 | `backend/app/api/duck.py`、`backend/app/services/duck.py`、`frontend/app/App.tsx` |
 | 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
 | 桌面应用与系统通知 | 可从浏览器安装到手机或电脑桌面；收到新邮件时弹出系统通知，标题直接显示验证码，点击打开对应邮件 | `frontend/app/manifest.ts`、`frontend/public/sw.js`、`backend/app/services/web_push.py` |
-| 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线；登录 Nginx Proxy Manager 管理站点、证书、访问控制和用户；接入 Sub-Store 管理订阅、组合订阅、文件、分享链接和同步任务；登录 Renewlet 管理续费项目、日历、花费统计和提醒；接收脚本和软件的通知，兼容 Telegram Bot 接口和普通 Webhook，可按来源设置响铃、静音或只进列表；打开脚本自带的机器人菜单并操作按钮 | `backend/app/api/hub.py`、`backend/app/services/npm.py`、`backend/app/services/substore.py`、`backend/app/api/notices.py`、`backend/app/services/bot_menu.py` |
+| 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线，登录后管理节点、流量、延迟监测和站点设置；登录 Nginx Proxy Manager 管理站点、证书、访问控制和用户；接入 Sub-Store 管理订阅、组合订阅、文件、分享链接和同步任务；登录 Renewlet 管理续费项目、日历、花费统计和提醒；接收脚本和软件的通知，兼容 Telegram Bot 接口和普通 Webhook，可按来源设置响铃、静音或只进列表；打开脚本自带的机器人菜单并操作按钮 | `backend/app/api/hub.py`、`backend/app/services/npm.py`、`backend/app/services/substore.py`、`backend/app/api/notices.py`、`backend/app/services/bot_menu.py` |
 | 前端体验 | 暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
 
 ## 2. Claw 验证码登录链
@@ -315,7 +315,9 @@ DATABASE_PATH=./data/app.db
 - 点左上角头像进入设置；通知、外观、指纹解锁、桌面图标和退出登录都在里面。
 - 点头像右边的名称切换模块：总览、邮件、Komari，以及接入的各个服务和脚本菜单，列表里同时显示各自的状态。底部栏显示当前模块的页面，例如邮件是收件、Duck 和邮箱，Nginx Proxy Manager 是站点、证书、访问控制和更多；右边的加号新建当前页面的内容。
 - “设置 → 模块”可以调整顺序、隐藏不常用的模块，选择打开 App 时先显示哪一个。隐藏后通知照常接收。
-- 接入 Komari：在“设置 → 服务管理”填写域名，站点不公开时再填 API Key。密钥只保存在服务器上，由服务器去读取。节点离线和恢复时会发通知。
+- 接入 Komari：在“设置 → 服务管理”添加，有两种方式，之后可以随时换。节点离线和恢复时都会发通知。
+  - 只查看：填写域名，站点不公开时再填 API Key。密钥只保存在服务器上，由服务器去读取。
+  - 登录管理：填写管理员的用户名和密码，开了两步验证时再输入验证码。可以新增、修改、排序和删除节点，获取接入命令，设置和校准流量，管理延迟监测，修改站点设置和 Komari 自己的通知，查看登录设备和日志。密码加密保存在服务器上，用来到期后自动重新登录，所以要先设置 `CREDENTIAL_ENCRYPTION_KEY`；开了两步验证时，大约每 30 天要再输一次验证码。终端、远程执行命令、文件管理、插件和主题仍然在网页上操作。
 - 接入 Nginx Proxy Manager（需要 2.2 以上的服务器）：先在 `.env` 里设置 `CREDENTIAL_ENCRYPTION_KEY` 并重启，再到“设置 → 服务管理 → 添加服务”，填写后台地址、邮箱和密码；开了两步验证时接着输验证码，也可以直接粘贴 Token。
   - 可以新增、修改、启用停用和删除代理站点、重定向、端口转发和 404 站点，申请、续期和上传证书，管理访问控制、用户和默认站点，查看日志。
   - 密码只用来登录一次，不保存；服务器加密保存 30 天有效的 Token，并每天自动续期。App 不保存任何一项。
@@ -340,7 +342,7 @@ DATABASE_PATH=./data/app.db
 - 没有谷歌服务的手机可在“设置 → 接收方式”改为“常驻连接”：通过与服务器的长连接（`/api/events`）送达，但通知栏会一直有一条常驻通知，并需要允许后台运行和自启动。
 - “验证码上岛”使用安卓 16 的实时通知，显示在哪里、是否显示由手机系统决定；可在“设置 → 通知”发送示例通知试一下。
 - 同一台手机如果还开着网页版的通知，会收到两次提醒，关掉其中一个即可。
-- 服务器需要更新到包含 `/api/mails?codes=true` 的版本，否则列表和通知里不显示验证码；Komari 和通知中心需要 2.0 以上的服务器。
+- 服务器需要更新到包含 `/api/mails?codes=true` 的版本，否则列表和通知里不显示验证码；Komari 和通知中心需要 2.0 以上的服务器，登录 Komari 需要 2.6 以上。
 
 构建需要 JDK 17 和 Android SDK：
 

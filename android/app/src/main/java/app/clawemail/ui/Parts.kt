@@ -406,7 +406,7 @@ fun SettingRow(
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    if (leading != null || icon != null) Box(Modifier.width(24.dp), Alignment.Center) { if (leading != null) leading() else Glyph(icon!!, 20.dp, tint = tint ?: palette.icon) }
+    if (leading != null || icon != null) Box(Modifier.widthIn(min = 24.dp), Alignment.Center) { if (leading != null) leading() else Glyph(icon!!, 20.dp, tint = tint ?: palette.icon) }
     // 右侧的值较短时完整显示，过长时最多占一半多一点。
     Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
         Label(title, Type.row, color = tint ?: palette.text)

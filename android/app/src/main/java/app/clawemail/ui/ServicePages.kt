@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,14 +86,14 @@ private fun ServicePage(model: AppModel, old: HubService?, onBack: () -> Unit) {
             if (old == null) block(14.dp) { KindPicker(kind) { kind = it } }
             block(if (old == null) 12.dp else 14.dp) {
                 when (kind) {
-                    "komari" -> KomariForm(model, old, onBack)
+                    "komari" -> KomariAccess(model, old, onBack) { form, reply -> code = form to reply }
                     "substore" -> StoreLogin(model, old, onBack)
                     else -> AccountForm(model, old, kind, onBack) { form, reply -> code = form to reply }
                 }
             }
             if (old != null) block {
                 Group {
-                    if (!old.isKomari) {
+                    if (!old.isKomari || old.signed) {
                         SettingRow("操作记录", Glyph.History, go = Go.NEXT) { history = true }
                         Divider()
                     }
@@ -128,17 +129,28 @@ private fun KindPicker(kind: String, onPick: (String) -> Unit) = Group("选择�
     }
 }
 
+/** Komari 可以不登录只查看，也可以用管理员账号登录后管理；换一种时，填好的名称和地址还在。 */
 @Composable
-private fun KomariForm(model: AppModel, old: HubService?, onBack: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf(old?.name ?: "Komari") }
-    var url by rememberSaveable { mutableStateOf(old?.baseUrl.orEmpty()) }
+private fun KomariAccess(model: AppModel, old: HubService?, onBack: () -> Unit, onCode: (LoginForm, LoginReply) -> Unit) {
+    var login by rememberSaveable { mutableStateOf(old == null || old.signed) }
+    val name = rememberSaveable { mutableStateOf(old?.name ?: "Komari") }
+    val url = rememberSaveable { mutableStateOf(old?.baseUrl.orEmpty()) }
+    val pick: @Composable () -> Unit = { Segments(listOf("view" to "只查看", "login" to "登录管理"), if (login) "login" else "view") { login = it == "login" } }
+    if (login) AccountForm(model, old, "komari", onBack, name, url, pick, onCode) else KomariForm(model, old, name, url, pick, onBack)
+}
+
+@Composable
+private fun KomariForm(model: AppModel, old: HubService?, nameState: MutableState<String>, urlState: MutableState<String>, pick: @Composable () -> Unit, onBack: () -> Unit) {
+    var name by nameState
+    var url by urlState
     var secret by remember { mutableStateOf("") }
     var checked by remember(url, secret) { mutableStateOf<Int?>(null) }
     val busy = remember { mutableStateOf(false) }
-    Form("密钥保存在你的服务器上，手机里不留。") {
+    Form(if (old?.signed == true) "改成只查看后，会退出 Komari 里的登录。" else "只能查看节点状态。密钥保存在你的服务器上，手机里不留。") {
         FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 Komari") }
+        pick()
         AddressField("域名", url, "https://status.example.com") { url = it }
-        FieldGroup("API Key") { SecretField(secret, { secret = it }, if (old?.hasSecret == true) "已设置，留空则不变" else "公开站点可以留空") }
+        FieldGroup("API Key") { SecretField(secret, { secret = it }, if (old?.hasSecret == true && !old.signed) "已设置，留空则不变" else "公开站点可以留空") }
         checked?.let {
             Row(Modifier.padding(horizontal = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Glyph(Glyph.Check, 15.dp, tint = palette.good)
@@ -198,7 +210,13 @@ private val HidePath = VisualTransformation { text ->
 
 /** 用账号或 Token 登录；密码只发给自己的服务器，不留在手机里。 */
 @Composable
-private fun AccountForm(model: AppModel, old: HubService?, kind: String, onBack: () -> Unit, onCode: (LoginForm, LoginReply) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun AccountForm(
+    model: AppModel, old: HubService?, kind: String, onBack: () -> Unit,
+    nameState: MutableState<String> = rememberSaveable(kind) { mutableStateOf(old?.name ?: SERVICES[kind]?.label.orEmpty()) },
+    urlState: MutableState<String> = rememberSaveable(kind) { mutableStateOf(old?.baseUrl.orEmpty()) },
+    pick: (@Composable () -> Unit)? = null,
+    onCode: (LoginForm, LoginReply) -> Unit,
+) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     val look = SERVICES[kind]
     if (look == null) {
         EmptyState("这个版本还不认识这个服务", "更新 App 后就能使用。")
@@ -206,31 +224,32 @@ private fun AccountForm(model: AppModel, old: HubService?, kind: String, onBack:
     }
     val ready = model.hub.encryption
     if (ready != true) EncryptionCard(model, old = ready == null)
-    var name by rememberSaveable(kind) { mutableStateOf(old?.name ?: look.label) }
-    var url by rememberSaveable(kind) { mutableStateOf(old?.baseUrl.orEmpty()) }
+    var name by nameState
+    var url by urlState
     var account by rememberSaveable(kind) { mutableStateOf(old?.account.orEmpty()) }
-    var method by rememberSaveable(kind) { mutableStateOf(old?.method?.ifEmpty { null } ?: "account") }
+    var method by rememberSaveable(kind) { mutableStateOf(old?.method?.takeIf { it.isNotEmpty() && kind != "komari" } ?: "account") }
     var password by remember(kind) { mutableStateOf("") }
     var token by remember(kind) { mutableStateOf("") }
     val busy = remember { mutableStateOf(false) }
     val byToken = method == "token"
     val renewlet = kind == "renewlet"
+    val komari = kind == "komari"
     val savedShare = old?.shareUrl?.takeIf { it != old.baseUrl }.orEmpty()
     var share by rememberSaveable(kind) { mutableStateOf(savedShare) }
     // 只改名称时不用重新登录。
     val renameOnly = old != null && !old.needsLogin && password.isEmpty() && token.isEmpty() && url == old.baseUrl && method == old.method && share.trim() == savedShare
-    // 服务器上已经有密码，地址和邮箱没变时不用再填。
-    val passwordKept = renewlet && old != null && old.method == "account" && url == old.baseUrl && account == old.account
+    // 服务器上已经有密码，地址和账号没变时不用再填。
+    val passwordKept = (renewlet || komari) && old != null && old.method == "account" && url == old.baseUrl && account == old.account
     Box(Modifier.alpha(if (ready == true) 1f else 0.5f)) {
-        Form(if (renewlet) RENEWLET_NOTE else if (byToken) TOKEN_NOTE else "密码只用来登录一次，不会保存；登录状态加密保存在你的服务器上，手机里不留。") {
+        Form(if (renewlet) RENEWLET_NOTE else if (komari) KOMARI_NOTE else if (byToken) TOKEN_NOTE else "密码只用来登录一次，不会保存；登录状态加密保存在你的服务器上，手机里不留。") {
             old?.error?.let { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), if (old.needsLogin) palette.warning else palette.danger, lines = 4) }
             FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 ${look.short}") }
-            Segments(listOf("account" to "账号登录", "token" to if (renewlet) "只读 Token" else "Token"), method) { method = it }
-            AddressField("地址", url, "https://${kind}.example.com") { url = it }
+            if (pick != null) pick() else Segments(listOf("account" to "账号登录", "token" to if (renewlet) "只读 Token" else "Token"), method) { method = it }
+            AddressField("地址", url, if (komari) "https://status.example.com" else "https://${kind}.example.com") { url = it }
             if (byToken) FieldGroup("Token") { SecretField(token, { token = it }, if (old != null) "重新登录时填写" else if (renewlet) "以 rlt_ 开头" else "粘贴 Token") }
             else {
-                FieldGroup("邮箱") { Field(account, { account = it }, "admin@example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) }
-                FieldGroup("密码") { SecretField(password, { password = it }, if (passwordKept) "已保存，没改过就不用填" else if (old != null) "重新登录时填写" else "密码") }
+                if (komari) FieldGroup("用户名") { Field(account, { account = it }, "admin") } else FieldGroup("邮箱") { Field(account, { account = it }, "admin@example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) }
+                FieldGroup("密码") { SecretField(password, { password = it }, if (passwordKept) "已保存，没改过就不用填" else if (old != null && (!komari || old.signed)) "重新登录时填写" else "密码") }
             }
             if (renewlet) {
                 AddressField("对外的域名（可选）", share, "https://renewlet.example.com") { share = it }
@@ -241,7 +260,7 @@ private fun AccountForm(model: AppModel, old: HubService?, kind: String, onBack:
             else {
                 val form = LoginForm(kind, name, url, if (byToken) "" else account, if (byToken) "" else password, if (byToken) token else "", if (renewlet) share else null)
                 var waiting by remember { mutableStateOf(false) }
-                SubmitButton(if (old == null) "登录" else "重新登录", enabled = ready == true && filled && name.isNotBlank() && url.isNotBlank(), busy = busy, onDone = { if (!waiting) onBack() }) {
+                SubmitButton(if (old == null || komari && !old.signed) "登录" else "重新登录", enabled = ready == true && filled && name.isNotBlank() && url.isNotBlank(), busy = busy, onDone = { if (!waiting) onBack() }) {
                     waiting = false
                     model.hub.login(old, form) {
                         waiting = true
@@ -254,6 +273,8 @@ private fun AccountForm(model: AppModel, old: HubService?, kind: String, onBack:
 }
 
 private const val RENEWLET_NOTE = "用账号登录可以新增、修改和续费。只读 Token 只能查看，在 Renewlet 的设置里创建。\n密码只加密保存在你的服务器上，用来在登录到期后自动重新登录，手机里不留。"
+
+private const val KOMARI_NOTE = "密码加密保存在你的服务器上，用来到期后自动重新登录，手机里不留。开了两步验证时，下一步输入验证码，以后大约每 30 天要再输一次。"
 
 private const val TOKEN_NOTE = "粘贴已有的 Token，服务器会换成 30 天有效的，并每天自动续期。加密保存在你的服务器上，手机里不留。"
 

@@ -40,7 +40,6 @@ import app.clawemail.data.text
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.ZoneId
 import java.util.UUID
 
 private val PROVIDERS = listOf("frankfurter" to "Frankfurter", "floatrates" to "FloatRates", "exchange-api" to "Exchange API")
@@ -116,7 +115,7 @@ private fun BasicForm(model: AppModel, home: RenewletHome, settings: JSONObject)
                 Field(draft.text("notificationReminderDays"), { draft["notificationReminderDays"] = it.filter(Char::isDigit).take(4) }, "3", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number), suffix = "天")
             }
             draft.Text("每天几点提醒", "notificationTimeLocal", "08:00", KeyboardType.Text, max = 5)
-            Choose("时区", remember { ZoneId.getAvailableZoneIds().filter { '/' in it && !it.startsWith("Etc/") && !it.startsWith("SystemV/") }.sorted().map { it to it } }, draft.text("timezone"), Glyph.Globe) { draft["timezone"] = it }
+            Choose("时区", rememberZones(), draft.text("timezone"), Glyph.Globe) { draft["timezone"] = it }
             Card { draft.Switch("过期的也提醒", "showExpired") }
         }
         val body = JSONObject().apply { BASIC.forEach { name -> if (settings.has(name) && draft[name].toString() != settings.get(name).toString()) put(name, if (name == "notificationReminderDays") draft.number(name) ?: 0 else draft[name]) } }

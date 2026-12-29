@@ -107,6 +107,7 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
         press("从今天重新算")
         submit("确认", "下次续费：2027 年 12 月 28 日")
         assertEquals("restart 2026-12-28", sent("POST subscriptions/late/renew").let { it.getString("mode") + " " + it.getString("startDate") })
+        gone("确认")
         press("删除")
         waitFor("记录会保留")
         shot("rl-delete")

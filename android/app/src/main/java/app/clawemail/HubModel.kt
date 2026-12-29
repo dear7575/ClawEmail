@@ -42,6 +42,9 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         private set
 
     val komari by derivedStateOf { services?.filter { it.isKomari } }
+
+    /** 用管理员账号登录了的 Komari，可以管理节点；登录失效时只能查看。 */
+    val admins by derivedStateOf { komari.orEmpty().filter { it.signed && !it.needsLogin } }
     val nodes by derivedStateOf { services.orEmpty().flatMap { it.nodes.orEmpty() } }
 
     // 节点列表的筛选。
@@ -190,9 +193,9 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         return count to error
     }
 
-    /** [secret] 为空时，修改保留原来的密钥，新建按公开站点处理。 */
+    /** [secret] 为空时，修改保留原来的密钥，新建按公开站点处理；从登录改成只查看时也当作公开站点。 */
     suspend fun saveService(old: HubService?, name: String, url: String, secret: String): String? = model.action { api ->
-        val saved = api.saveService(old?.id, name, url, secret.ifBlank { null } ?: if (old == null) "" else null)
+        val saved = api.saveService(old?.id, name, url, secret.ifBlank { null } ?: if (old == null || old.signed) "" else null)
         val others = services.orEmpty()
         services = if (old == null) others + saved else others.map { if (it.id == saved.id) saved else it }
         refresh()
@@ -213,7 +216,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         // 概况要等下一次读取，先显示为正在读取。
         services = services.orEmpty().filter { it.id != saved.id } + saved
         refresh()
-        model.show(if (old == null) "已接入 ${saved.name}" else "已重新登录 ${saved.name}")
+        model.show(if (old == null) "已接入 ${saved.name}" else if (old.isKomari && !old.signed) "已登录 ${saved.name}" else "已重新登录 ${saved.name}")
     }
 
     /** 在服务里做了修改后，重新读取它的概况。 */
