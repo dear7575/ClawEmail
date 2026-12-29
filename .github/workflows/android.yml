@@ -79,7 +79,7 @@ jobs:
                       problem = case.find("error")
                   if problem is not None:
                       lines = (problem.text or "").splitlines()
-                      own = [line.strip() for line in lines if "app.clawemail" in line][:4]
+                      own = [line.strip() for line in lines if "com.norhaven.app" in line][:4]
                       show(case.get("name", "").replace(",", "，").replace(":", "："), "\n".join(lines[:6] + own))
           for path in glob.glob("app/build/reports/lint-results-*.xml"):
               for issue in ET.parse(path).iter("issue"):
@@ -108,10 +108,10 @@ jobs:
       - name: 打包（正式签名）
         if: steps.signing.outputs.ready == 'true'
         env:
-          CLAWEMAIL_KEYSTORE: ${{ runner.temp }}/release.keystore
-          CLAWEMAIL_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          CLAWEMAIL_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          CLAWEMAIL_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NORHAVEN_KEYSTORE: ${{ runner.temp }}/release.keystore
+          NORHAVEN_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NORHAVEN_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NORHAVEN_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: bash ../.github/scripts/gradle.sh assembleRelease
       # 签名和手机上已装的版本不同就无法覆盖安装，这里提前拦下。
       - name: 核对签名

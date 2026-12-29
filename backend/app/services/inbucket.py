@@ -134,10 +134,20 @@ class InbucketClient:
             )
         response.raise_for_status()
 
+    def _keep_unread(self, message_id: str) -> None:
+        """Mailpit 读取一封邮件时会标为已读；同步不是用户在看，要改回未读。"""
+
+        try:
+            with self.client_factory(**self._client_options()) as client:
+                client.put(f"{self.settings_service.get().base_url}/api/v1/messages", json={"IDs": [message_id], "Read": False}).raise_for_status()
+        except httpx.HTTPError as exc:
+            logger.info("Mailpit 邮件没有改回未读：message=%s error=%s", message_id, type(exc).__name__)
+
     def read_message(self, mailbox: str, message_id: str) -> dict:
         payload = self._get(f"message/{quote(message_id, safe='')}")
         if not isinstance(payload, dict):
             raise RuntimeError(f"Mailpit 邮件详情格式无效：{mailbox}/{message_id}")
+        self._keep_unread(message_id)
         frm = payload.get("From") or {}
         to_list = payload.get("To") or payload.get("Bcc") or []
         return {

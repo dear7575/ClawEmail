@@ -2,11 +2,13 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from app.services.inbucket import CONNECTION_ID
 from app.services.mailboxes import (
     CommunicationSettingsUpdate,
     MailboxCreate,
     mailbox_service,
 )
+from app.services.mailpit import covers_sync
 
 router = APIRouter(tags=["mailboxes"])
 logger = logging.getLogger(__name__)
@@ -16,11 +18,15 @@ logger = logging.getLogger(__name__)
 def list_mailboxes(
     connectionId: str | None = Query(default=None),
     sync: str | None = Query(default=None),
+    apart: bool = Query(default=False),
 ) -> dict[str, list[dict]]:
-    """列出本地邮箱，可按参数触发 Claw Dashboard 同步。"""
+    """列出本地邮箱，可按参数触发 Claw Dashboard 同步；apart 为真且 Mailpit 已单独接入时，不包括它的邮箱。"""
 
     logger.info("API 查询邮箱列表：connection=%s sync=%s", connectionId or "all", sync == "true")
-    return {"items": mailbox_service.list(connection_id=connectionId, sync=sync == "true")}
+    items = mailbox_service.list(connection_id=connectionId, sync=sync == "true")
+    if apart and covers_sync():
+        items = [item for item in items if item.get("connection_id") != CONNECTION_ID]
+    return {"items": items}
 
 
 @router.post("/api/mailboxes", status_code=status.HTTP_201_CREATED)

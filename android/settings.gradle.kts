@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ClawEmail"
+rootProject.name = "Norhaven"
 include(":app")

@@ -16,11 +16,13 @@ ACTION_KEEP_DAYS = 90
 SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu", "enabled"}
 # 后来增加的列，旧数据库启动时补上。
 ADDED_COLUMNS = {
-    "hub_services": {"enabled": "INTEGER NOT NULL DEFAULT 1"},
+    # seen 只用于 Mailpit：早于这个时间的邮件不再提醒。
+    "hub_services": {"enabled": "INTEGER NOT NULL DEFAULT 1", "seen": "TEXT NOT NULL DEFAULT ''"},
     "notice_sources": {
         "chat_id": "TEXT NOT NULL DEFAULT ''", "menu": "INTEGER NOT NULL DEFAULT 0", "enabled": "INTEGER NOT NULL DEFAULT 1",
     },
-    "notices": {"page": "TEXT"},
+    # mail 不为空的是 Mailpit 的新邮件，只用来提醒，不显示在通知列表里。
+    "notices": {"page": "TEXT", "mail": "TEXT"},
 }
 
 
@@ -143,7 +145,8 @@ class HubRepository:
 
         with self.engine.begin() as connection:
             connection.execute(text(
-                "UPDATE hub_services SET name = :name, base_url = :base_url, secret = :secret WHERE id = :id"
+                "UPDATE hub_services SET name = :name, secret = :secret, "
+                "seen = CASE WHEN base_url = :base_url THEN seen ELSE '' END, base_url = :base_url WHERE id = :id"
             ), {"id": service_id, "name": name, "base_url": base_url, "secret": encrypt_credential(secret) or ""})
             connection.execute(text("UPDATE notice_sources SET name = :name WHERE id = :id"),
                                {"id": service_source_id(service_id), "name": name})
@@ -159,7 +162,14 @@ class HubRepository:
         """启用或停用服务，登录信息保留。"""
 
         with self.engine.begin() as connection:
-            connection.execute(text("UPDATE hub_services SET enabled = :enabled WHERE id = :id"), {"id": service_id, "enabled": int(enabled)})
+            connection.execute(text("UPDATE hub_services SET enabled = :enabled, seen = '' WHERE id = :id"), {"id": service_id, "enabled": int(enabled)})
+
+    def set_seen(self, service_id: str, base_url: str, seen: str) -> None:
+        """记下邮件提醒到了哪里；期间换了地址时不更新。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("UPDATE hub_services SET seen = :seen WHERE id = :id AND base_url = :base_url"),
+                               {"id": service_id, "base_url": base_url, "seen": seen})
 
     def delete_service(self, service_id: str) -> None:
         """删除服务及其通知来源，已收到的通知和操作记录保留。"""
@@ -266,18 +276,22 @@ class HubRepository:
     # ---------- 通知 ----------
 
     def add_notice(
-        self, source: dict[str, Any], title: str, body: str, alert: bool, silent: bool, page: dict[str, Any] | None = None
+        self, source: dict[str, Any], title: str, body: str, alert: bool, silent: bool, page: dict[str, Any] | None = None,
+        mail: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """保存一条通知并返回完整记录；[page] 为带表格或按钮的原始排版。"""
+        """保存一条通知并返回完整记录；[page] 为带表格或按钮的原始排版，[mail] 说明提醒的是哪封邮件。"""
 
         with self.engine.begin() as connection:
             notice_id = connection.execute(text("""
-                INSERT INTO notices (source_id, source_name, title, body, alert, silent, page)
-                VALUES (:source_id, :source_name, :title, :body, :alert, :silent, :page)
+                INSERT INTO notices (source_id, source_name, title, body, alert, silent, page, mail)
+                VALUES (:source_id, :source_name, :title, :body, :alert, :silent, :page, :mail)
             """), {"source_id": source["id"], "source_name": source["name"], "title": title, "body": body,
                    "alert": int(alert), "silent": int(silent),
-                   "page": json.dumps(page, ensure_ascii=False) if page else None}).lastrowid
-            connection.execute(text("UPDATE notice_sources SET last_at = CURRENT_TIMESTAMP WHERE id = :id"), {"id": source["id"]})
+                   "page": json.dumps(page, ensure_ascii=False) if page else None,
+                   "mail": json.dumps(mail, ensure_ascii=False) if mail else None}).lastrowid
+            # 新邮件不进通知列表，也就不算这个来源发过通知。
+            if not mail:
+                connection.execute(text("UPDATE notice_sources SET last_at = CURRENT_TIMESTAMP WHERE id = :id"), {"id": source["id"]})
         return self._all("SELECT * FROM notices WHERE id = :id", id=notice_id)[0]
 
     def notices(
@@ -289,10 +303,11 @@ class HubRepository:
         alert: bool = False,
         source_id: str | None = None,
         keyword: str = "",
+        mails: bool = False,
     ) -> tuple[list[dict[str, Any]], int]:
-        """查询通知，新的在前；返回当前页和总数。"""
+        """查询通知，新的在前；返回当前页和总数。[mails] 为真时包括 Mailpit 的新邮件。"""
 
-        conditions, values = ["1 = 1"], {}
+        conditions, values = ["1 = 1" if mails else "n.mail IS NULL"], {}
         if after is not None:
             conditions.append("n.id > :after")
             values["after"] = after
@@ -338,7 +353,7 @@ class HubRepository:
     def unread_count(self) -> int:
         """未读通知数。"""
 
-        return self._all("SELECT COUNT(*) AS total FROM notices WHERE read_at IS NULL")[0]["total"]
+        return self._all("SELECT COUNT(*) AS total FROM notices WHERE read_at IS NULL AND mail IS NULL")[0]["total"]
 
     def mark_read(self, notice_id: int | None = None, source_id: str | None = None) -> int:
         """标记已读；不指定时标记全部，返回标记条数。"""
@@ -347,6 +362,8 @@ class HubRepository:
         if notice_id is not None:
             conditions.append("id = :id")
             values["id"] = notice_id
+        else:
+            conditions.append("mail IS NULL")
         if source_id:
             conditions.append("source_id = :source_id")
             values["source_id"] = source_id
@@ -354,6 +371,18 @@ class HubRepository:
             return connection.execute(text(
                 f"UPDATE notices SET read_at = CURRENT_TIMESTAMP WHERE {' AND '.join(conditions)}"
             ), values).rowcount
+
+    def has_mail_notice(self, source_id: str, mail_id: str) -> bool:
+        """这封邮件是不是已经提醒过。"""
+
+        return bool(self._all("SELECT 1 FROM notices WHERE source_id = :id AND json_extract(mail, '$.id') = :mail_id LIMIT 1", id=source_id, mail_id=mail_id))
+
+    def mark_mails_read(self, source_id: str, mail_ids: list[str] | None = None) -> list[int]:
+        """把邮件的提醒标为已读；不指定时是这个来源的全部，返回通知编号。"""
+
+        rows = self._all("SELECT id, mail FROM notices WHERE source_id = :id AND mail IS NOT NULL AND read_at IS NULL", id=source_id)
+        found = [row["id"] for row in rows if mail_ids is None or json.loads(row["mail"]).get("id") in mail_ids]
+        return [notice_id for notice_id in found if self.mark_read(notice_id)]
 
     def delete_notice(self, notice_id: int) -> None:
         """删除一条通知。"""

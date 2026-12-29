@@ -20,7 +20,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Norhaven"
         android:supportsRtl="false"
-        android:theme="@style/Theme.ClawEmail">
+        android:theme="@style/Theme.Norhaven">
 
         <activity
             android:name=".MainActivity"

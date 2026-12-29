@@ -153,7 +153,7 @@ class Outside:
             raise LookupError("App 不支持这个操作")
         return found
 
-    def http(self, method: str, path: str, timeout: float = TIMEOUT_SECONDS, **options: Any) -> httpx.Response:
+    def http(self, method: str, path: str, timeout: float = TIMEOUT_SECONDS, limit: int = MAX_RESPONSE_BYTES, **options: Any) -> httpx.Response:
         """发送请求，把连接问题转成能看懂的说明；状态码由调用方判断。"""
 
         try:
@@ -165,7 +165,7 @@ class Outside:
                 content = bytearray()
                 for chunk in stream.iter_bytes():
                     content += chunk
-                    if len(content) > MAX_RESPONSE_BYTES:
+                    if len(content) > limit:
                         raise ServiceError(f"{self.label} 返回的内容太大")
                 headers = httpx.Headers([(key, value) for key, value in stream.headers.multi_items()
                                          if key.lower() not in {"content-encoding", "content-length", "transfer-encoding"}])

@@ -125,6 +125,8 @@ def ensure_mail_sort_time(connection: Connection) -> None:
         ])
 
 
+# 不带 skip_connection 时不排除任何邮件。
+SKIP_FILTER_SQL = "(:skip_connection IS NULL OR connection_id IS NULL OR connection_id != :skip_connection)"
 KEYWORD_FILTER_SQL = """(
     mailbox_email LIKE :keyword
     OR source LIKE :keyword
@@ -381,11 +383,15 @@ class MailRepository:
         offset: int = 0,
         keyword: str | None = None,
         unread_only: bool = False,
+        skip_connection: str | None = None,
     ) -> dict[str, Any]:
-        """分页查询本地邮件列表。"""
+        """分页查询本地邮件列表；skip_connection 的邮件不列出。"""
 
         where: list[str] = []
         params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if skip_connection:
+            where.append(SKIP_FILTER_SQL)
+            params["skip_connection"] = skip_connection
         if connection_id:
             where.append("connection_id = :connection_id")
             params["connection_id"] = connection_id
@@ -414,16 +420,16 @@ class MailRepository:
         total = count["count"] if count else 0
         return {"items": items, "count": total, "total": total, "limit": limit, "offset": offset}
 
-    def count_mails(self) -> dict[str, int]:
+    def count_mails(self, skip_connection: str | None = None) -> dict[str, int]:
         """统计全部本地邮件数量和未读数量。"""
 
         with self.engine.connect() as connection:
             row = connection.execute(text(
-                "SELECT COUNT(*) AS total, COUNT(*) - COUNT(read_at) AS unread FROM mails"
-            )).mappings().one()
+                f"SELECT COUNT(*) AS total, COUNT(*) - COUNT(read_at) AS unread FROM mails WHERE {SKIP_FILTER_SQL}"
+            ), {"skip_connection": skip_connection}).mappings().one()
         return {"total": row["total"], "unread": row["unread"]}
 
-    def count_mails_by_day(self, since: str, utc_offset_minutes: int = 0) -> dict[str, int]:
+    def count_mails_by_day(self, since: str, utc_offset_minutes: int = 0, skip_connection: str | None = None) -> dict[str, int]:
         """按指定时区的日期统计收信数量，只返回有邮件的日期。
 
         参数:
@@ -432,12 +438,12 @@ class MailRepository:
         """
 
         with self.engine.connect() as connection:
-            rows = connection.execute(text("""
+            rows = connection.execute(text(f"""
                 SELECT date(sort_at, :shift) AS day, COUNT(*) AS count
                 FROM mails
-                WHERE sort_at >= :since
+                WHERE sort_at >= :since AND {SKIP_FILTER_SQL}
                 GROUP BY day
-            """), {"shift": f"{utc_offset_minutes:+d} minutes", "since": since}).mappings().all()
+            """), {"shift": f"{utc_offset_minutes:+d} minutes", "since": since, "skip_connection": skip_connection}).mappings().all()
         return {row["day"]: row["count"] for row in rows}
 
     def summarize_mailboxes(self, connection_id: str, mailbox_emails: list[str]) -> list[dict[str, Any]]:
@@ -507,6 +513,17 @@ class MailRepository:
         with self.engine.connect() as connection:
             row = connection.execute(text(f"SELECT * FROM mails WHERE {where}"), params).mappings().first()
         return dict(row) if row else None
+
+    def has_provider_mail(self, connection_id: str, provider_ids: list[str]) -> bool:
+        """这些编号的邮件里，有没有已经保存过的。"""
+
+        if not provider_ids:
+            return False
+        with self.engine.connect() as connection:
+            return connection.execute(
+                text("SELECT 1 FROM mails WHERE connection_id = :connection_id AND provider_mail_id IN :ids LIMIT 1").bindparams(bindparam("ids", expanding=True)),
+                {"connection_id": connection_id, "ids": provider_ids},
+            ).first() is not None
 
     def delete_mails_by_provider_ids(
         self,
@@ -605,11 +622,15 @@ class MailRepository:
         connection_id: str | None = None,
         mailbox_email: str | None = None,
         keyword: str | None = None,
+        skip_connection: str | None = None,
     ) -> list[dict[str, Any]]:
         """列出准备执行远端删除的本地邮件，筛选条件与列表查询一致。"""
 
         where: list[str] = []
         params: dict[str, Any] = {}
+        if skip_connection:
+            where.append(SKIP_FILTER_SQL)
+            params["skip_connection"] = skip_connection
         if keyword:
             where.append(KEYWORD_FILTER_SQL)
             params["keyword"] = f"%{keyword}%"
@@ -650,11 +671,15 @@ class MailRepository:
         connection_id: str | None = None,
         mailbox_email: str | None = None,
         keyword: str | None = None,
+        skip_connection: str | None = None,
     ) -> int:
         """批量将匹配范围内的未读邮件标记为已读。"""
 
         where = ["read_at IS NULL"]
         params: dict[str, Any] = {}
+        if skip_connection:
+            where.append(SKIP_FILTER_SQL)
+            params["skip_connection"] = skip_connection
         if keyword:
             where.append(KEYWORD_FILTER_SQL)
             params["keyword"] = f"%{keyword}%"

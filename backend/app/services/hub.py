@@ -13,6 +13,7 @@ from app.db.hub_repository import HubRepository, hub_repository, service_source_
 from app.services.bot_menu import BotMenus, bot_menus
 from app.services.komari import KomariClient
 from app.services.komari_admin import KomariAdmin
+from app.services.mailpit import MailpitClient
 from app.services.notices import NoticeRateError, NoticeService, notice_service
 from app.services.npm import NpmClient
 from app.services.outside import CodeRequired, Jobs, LoginRequired, Outside, ServiceError
@@ -27,7 +28,7 @@ STATUS_SECONDS = 60
 # 输入两步验证码的时限和次数。
 TICKET_SECONDS = 300
 TICKET_TRIES = 5
-CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient, SubStoreClient, RenewletClient, KomariAdmin)}
+CLIENTS: dict[str, type[Outside]] = {client.kind: client for client in (NpmClient, SubStoreClient, RenewletClient, MailpitClient, KomariAdmin)}
 
 
 def normalize_url(value: str) -> str:
@@ -83,8 +84,11 @@ class HubService:
         client: Callable[[str, str], KomariClient] = KomariClient,
         clock: Callable[[], float] = time.monotonic,
         kinds: dict[str, type[Outside]] | None = None,
+        notices: NoticeService = notice_service,
     ) -> None:
         """初始化服务管理；[kinds] 为用账号接入的服务。"""
+
+        self.notices = notices
 
         self.repository = repository
         self.client = client
@@ -177,7 +181,11 @@ class HubService:
         if service_id and (not current or current["kind"] != kind):
             raise LookupError("这个服务已被删除")
         form = {**form, "share": normalize_url(form["share"]) if form.get("share") else ""}
-        client = self.kinds[kind](normalize_url(linked_address(base_url)))
+        base_url = linked_address(base_url)
+        if kind == MailpitClient.kind and base_url and "://" not in base_url:
+            # Mailpit 一般在内网，没有证书。
+            base_url = f"http://{base_url}"
+        client = self.kinds[kind](normalize_url(base_url))
         if current:
             client.previous = {**(account_of(current) or {}), "base_url": current["base_url"]}
         target = {"id": service_id, "kind": kind, "name": name.strip(), "client": client}
@@ -261,7 +269,7 @@ class HubService:
 
         def work() -> Any:
             if not rule.label:
-                return client.send(rule, segments, params, body)
+                return self._after_mail(service, segments, body, client.send(rule, segments, params, body))
             target = ""
             try:
                 target = client.guard(rule, segments, body, hosts)
@@ -273,9 +281,33 @@ class HubService:
                 self.statuses.pop(service_id, None)
                 self.cache.pop(service_id, None)
             self.repository.add_action(service_id, rule.label, target)
-            return result
+            return self._after_mail(service, segments, body, result)
 
         return self.jobs.run(work) if rule.slow else {"data": work()}
+
+    def _after_mail(self, service: dict[str, Any], segments: list[str], body: Any, result: Any) -> Any:
+        """在 Mailpit 里读过或删除了邮件：未读数要重新读取，手机上的提醒也收起。"""
+
+        if service["kind"] != MailpitClient.kind or segments[0] not in {"message", "messages"} or segments == ["messages"]:
+            return result
+        self.statuses.pop(service["id"], None)
+        if segments[0] == "message":
+            ids = [segments[1]]
+        elif segments[1] == "clear":
+            # 按地址清空时，客户端会说明删了哪些。
+            ids = result.pop("ids")
+        else:
+            ids = None if body.get("all") is True else body["ids"]
+        self.notices.read_mails(service_source_id(service["id"]), ids)
+        return result
+
+    def file(self, service_id: str, message_id: str, part: str) -> tuple[str, bytes]:
+        """下载 Mailpit 邮件里的附件。"""
+
+        service = self.repository.service(service_id)
+        if not service or service["kind"] != MailpitClient.kind:
+            raise LookupError("这个服务已被删除")
+        return self.outside(service).file(message_id, part)
 
     def enable(self, service_id: str, enabled: bool) -> dict[str, Any]:
         """启用或停用服务；停用后不再连接它，登录信息保留。"""
