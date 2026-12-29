@@ -7,9 +7,10 @@
 - **反向代理**：登录 Nginx Proxy Manager，在 App 里管理站点、证书和访问控制，证书快到期或站点出错时提醒。
 - **订阅管理**：接入 Sub-Store，在 App 里管理订阅、组合订阅和文件，预览节点、复制链接，流量快用完或快到期时提醒。
 - **续费提醒**：登录 Renewlet，在 App 里管理各种订阅和续费日期，查看日历和花费统计，快到期时提醒。
+- **Mailpit**：直接连接自建的 Mailpit，在 App 里按地址查看邮件、复制验证码，新邮件即时提醒。
 - **通知**：接收脚本和其他软件的通知，兼容 Telegram Bot 接口，可以按来源设置提醒方式。
 
-项目原名 ClawEmail。旧镜像 `ghcr.io/dear7575/clawemail` 已停止发布，还在使用的服务器要把镜像换成 `ghcr.io/dear7575/norhaven:latest`。App 包名沿用 `app.clawemail`，可以直接升级。
+项目原名 ClawEmail。旧镜像 `ghcr.io/dear7575/clawemail` 已停止发布，还在使用的服务器要把镜像换成 `ghcr.io/dear7575/norhaven:latest`。App 从 2.7.1 起包名由 `app.clawemail` 改为 `com.norhaven.app`，手机会当作另一个 App：装好新版后重新登录，再卸载旧版，否则同一封邮件会提醒两次。各项服务和脚本保存在服务器上，不用重新添加；总览排列、图标等手机上的设置要重新选。
 
 Claw 邮箱通过 Web UI 验证码登录 Claw，自动派生 Dashboard Cookie 与 API Key，为每个子邮箱维持长连接监听，新邮件实时入库并经 SSE 推送给前端，可在线发件、回复、删除（远端 + 本地双删）、下载附件。
 
@@ -57,7 +58,7 @@ scripts/
 | Duck 邮箱 | 保存 DuckDuckGo Email Protection Bearer Token；调用非官方邮箱生成接口；记录已生成 `@duck.com` 邮箱、备注和预期转发目标 | `backend/app/api/duck.py`、`backend/app/services/duck.py`、`frontend/app/App.tsx` |
 | 消息通知 | 支持 Telegram HTML/纯文本邮件通知（邮箱接入前的历史邮件不通知，失败后约 24 小时内重试）、收件箱跳转按钮，以及 `/latest`、`/unread`、`/help` 命令 | `backend/app/api/telegram.py`、`backend/app/services/telegram.py`、`backend/app/services/telegram_bot.py` |
 | 桌面应用与系统通知 | 可从浏览器安装到手机或电脑桌面；收到新邮件时弹出系统通知，标题直接显示验证码，点击打开对应邮件 | `frontend/app/manifest.ts`、`frontend/public/sw.js`、`backend/app/services/web_push.py` |
-| 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线，登录后管理节点、流量、延迟监测和站点设置；登录 Nginx Proxy Manager 管理站点、证书、访问控制和用户；接入 Sub-Store 管理订阅、组合订阅、文件、分享链接和同步任务；登录 Renewlet 管理续费项目、日历、花费统计和提醒；接收脚本和软件的通知，兼容 Telegram Bot 接口和普通 Webhook，可按来源设置响铃、静音或只进列表；打开脚本自带的机器人菜单并操作按钮 | `backend/app/api/hub.py`、`backend/app/services/npm.py`、`backend/app/services/substore.py`、`backend/app/api/notices.py`、`backend/app/services/bot_menu.py` |
+| 管理中心（安卓 App） | 接入 Komari 查看服务器状态和历史曲线，登录后管理节点、流量、延迟监测和站点设置；登录 Nginx Proxy Manager 管理站点、证书、访问控制和用户；接入 Sub-Store 管理订阅、组合订阅、文件、分享链接和同步任务；登录 Renewlet 管理续费项目、日历、花费统计和提醒；连接 Mailpit 查看、搜索和清空邮件；接收脚本和软件的通知，兼容 Telegram Bot 接口和普通 Webhook，可按来源设置响铃、静音或只进列表；打开脚本自带的机器人菜单并操作按钮 | `backend/app/api/hub.py`、`backend/app/services/npm.py`、`backend/app/services/substore.py`、`backend/app/services/mailpit.py`、`backend/app/api/notices.py`、`backend/app/services/bot_menu.py` |
 | 前端体验 | 暗亮主题、拖拽栏宽（侧边栏 / 邮件列表）、登录态 localStorage 记忆 | `frontend/app/i18n.tsx`、`frontend/app/hooks/` |
 
 ## 2. Claw 验证码登录链
@@ -341,13 +342,18 @@ DATABASE_PATH=./data/app.db
   - 多种货币按当天汇率换算，由服务器从 Frankfurter、FloatRates 或 Exchange API 读取，请求里不带你的任何内容。
   - 快到期的提醒按 Renewlet 里设置的提前天数发送，不需要在 Renewlet 里另外配置渠道。
   - 通行密钥、单点登录、AI 识别、导入和云备份、账号和用户管理、程序更新要到网页上操作。
+- 接入 Mailpit（需要 2.7.1 以上的服务器）：同样要先设置 `CREDENTIAL_ENCRYPTION_KEY`，再填写 Norhaven 服务器能访问的内网地址，例如 `http://mailpit:8025`；设置了访问验证时再填用户名和密码。不需要把 Mailpit 开放到公网。
+  - 不用先建邮箱，发到哪个地址，“地址”页里就会出现哪个地址。可以按地址、未读和验证码筛选，搜索，下载附件，删除一封或清空。删除和清空的是 Mailpit 里的原邮件，无法恢复。
+  - 新邮件由服务器即时发现并推送，提醒方式在模块设置里改。
+  - 网页版同步的是同一个 Mailpit 时，这些邮件在 App 里只由 Mailpit 模块显示和提醒，不会在“邮件”里再出现一次；网页版和 Telegram 通知不变。没有添加这个模块时，仍然显示在“邮件”里。
+  - 地址列表和验证码筛选只统计最近 500 封邮件。
 - 接收其他通知：在“添加模块”里添加脚本。原来用 Telegram Bot 的脚本，把 `https://api.telegram.org` 换成 `https://<你的域名>/api/tg`，再换掉 Token 即可，Chat ID 不用改。其他软件可以把 JSON 发到 `https://<你的域名>/api/notify/<Token>`，例如 `{"title":"备份完成","message":"1.2 GB"}`，加上 `"alert": true` 按告警处理。
 - 使用脚本的菜单：脚本如果带 Telegram 机器人菜单，并用长轮询（`getUpdates`）收指令，改好上面的接口地址和 Token 后，菜单会作为一个模块出现在 App 左上角的切换列表里，脚本不用另外开端口。打开时 App 发送 `/start`，再把脚本返回的标题、表格和按钮排成原生页面；内容和按钮都由脚本决定，改了脚本不用更新 App。支持 `sendMessage`、`sendRichMessage`、`editMessageText`、`editMessageReplyMarkup` 和 `answerCallbackQuery`，不支持 Webhook 方式的机器人。脚本没有连上时操作不会排队，恢复后也不会补执行。
 - 新邮件通知默认走系统推送（谷歌服务），没有常驻通知。手机需要有谷歌服务，手机和服务器都要能连接 `fcm.googleapis.com`；服务器会使用“系统设置”里的代理地址。内容端到端加密。推送不可用时，设置里会显示原因，并改为每 15 分钟检查一次。“设置 → 推送记录”列出最近收到的推送，可与服务器日志里的 `mailId` 对照。
 - 没有谷歌服务的手机可在“设置 → 接收方式”改为“常驻连接”：通过与服务器的长连接（`/api/events`）送达，但通知栏会一直有一条常驻通知，并需要允许后台运行和自启动。
 - “验证码上岛”使用安卓 16 的实时通知，显示在哪里、是否显示由手机系统决定；可在邮件模块的“设置 → 提醒和验证码”发送示例通知试一下。
 - 同一台手机如果还开着网页版的通知，会收到两次提醒，关掉其中一个即可。
-- 服务器需要更新到包含 `/api/mails?codes=true` 的版本，否则列表和通知里不显示验证码；Komari 和通知中心需要 2.0 以上的服务器，登录 Komari 需要 2.6 以上，停用模块需要 2.7 以上。
+- 服务器需要更新到包含 `/api/mails?codes=true` 的版本，否则列表和通知里不显示验证码；Komari 和通知中心需要 2.0 以上的服务器，登录 Komari 需要 2.6 以上，停用模块需要 2.7 以上，Mailpit 模块需要 2.7.1 以上。
 
 构建需要 JDK 17 和 Android SDK：
 
@@ -358,7 +364,7 @@ cd android
 
 合并到 main 后，GitHub 会自动构建并把新版本的安装包放到 [Releases](https://github.com/dear7575/Norhaven/releases)。
 
-自己构建时，安装包在 `android/app/build/outputs/apk/release/`。默认使用本机调试签名；正式签名通过环境变量 `CLAWEMAIL_KEYSTORE`、`CLAWEMAIL_KEYSTORE_PASSWORD`、`CLAWEMAIL_KEY_ALIAS`、`CLAWEMAIL_KEY_PASSWORD` 提供。换签名后需要先卸载旧版才能安装。
+自己构建时，安装包在 `android/app/build/outputs/apk/release/`。默认使用本机调试签名；正式签名通过环境变量 `NORHAVEN_KEYSTORE`、`NORHAVEN_KEYSTORE_PASSWORD`、`NORHAVEN_KEY_ALIAS`、`NORHAVEN_KEY_PASSWORD` 提供。换签名后需要先卸载旧版才能安装。
 
 也可以让 GitHub 打包：合并到 `main` 且改动了 `android/` 时自动构建，或在 Actions 的 Android 里手动运行，完成后在运行页面底部下载 `norhaven-android`。需要先在仓库的 Settings → Secrets and variables → Actions 填写：
 

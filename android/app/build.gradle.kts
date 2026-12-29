@@ -4,10 +4,10 @@ plugins {
 }
 
 // 正式签名从环境变量读取，密钥不进仓库；未提供时用本机调试签名，便于直接安装试用。
-val releaseKeystore: String? = System.getenv("CLAWEMAIL_KEYSTORE")
+val releaseKeystore: String? = System.getenv("NORHAVEN_KEYSTORE")
 
 android {
-    namespace = "app.clawemail"
+    namespace = "com.norhaven.app"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -15,21 +15,21 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.clawemail"
+        applicationId = "com.norhaven.app"
         minSdk = 29
         // 目标版本 37 起访问局域网需要额外授权，自建服务器常解析到内网地址，因此保持 36。
         targetSdk = 36
-        versionCode = 15
-        versionName = "2.7.0"
+        versionCode = 16
+        versionName = "2.7.1"
     }
 
     signingConfigs {
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("CLAWEMAIL_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("CLAWEMAIL_KEY_ALIAS")
-                keyPassword = System.getenv("CLAWEMAIL_KEY_PASSWORD")
+                storePassword = System.getenv("NORHAVEN_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("NORHAVEN_KEY_ALIAS")
+                keyPassword = System.getenv("NORHAVEN_KEY_PASSWORD")
             }
         }
     }
