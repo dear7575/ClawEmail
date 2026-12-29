@@ -2,10 +2,10 @@ name: Android
 
 on:
   pull_request:
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", ".github/workflows/android.yml", ".github/scripts/gradle.sh"]
   push:
     branches: ["main"]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", ".github/workflows/android.yml", ".github/scripts/gradle.sh"]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,23 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+      # 改了版本号或依赖后先用最近一次的缓存，只补下载缺的；全部重新下载容易被 Maven 仓库限流。
+      # 路径写全，才能用上以前由 setup-java 存的缓存。
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /home/runner/.gradle/caches
+            /home/runner/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+            setup-java-Linux-x64-gradle-
+      # 界面测试用的安卓系统组件由测试自己下载，不在 Gradle 的缓存里。
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.m2/repository
+          key: robolectric-${{ runner.os }}-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - run: chmod +x gradlew
       # 拉取请求只检查能否构建，不接触签名文件。
       - name: 准备签名
@@ -41,9 +57,7 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: 测试并构建
-        # 指定 bash 才会在前面的命令失败时让这一步失败。
-        shell: bash
-        run: ./gradlew testDebugUnitTest lintRelease 2>&1 | tee "$RUNNER_TEMP/build.log"
+        run: bash ../.github/scripts/gradle.sh testDebugUnitTest lintRelease
       # 失败原因直接显示在检查结果里，不用翻日志。
       - name: 列出失败原因
         if: failure()
@@ -90,7 +104,7 @@ jobs:
           PY
       - name: 打包（测试签名，仅检查）
         if: steps.signing.outputs.ready != 'true'
-        run: ./gradlew assembleRelease
+        run: bash ../.github/scripts/gradle.sh assembleRelease
       - name: 打包（正式签名）
         if: steps.signing.outputs.ready == 'true'
         env:
@@ -98,7 +112,7 @@ jobs:
           CLAWEMAIL_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           CLAWEMAIL_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           CLAWEMAIL_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: ./gradlew assembleRelease
+        run: bash ../.github/scripts/gradle.sh assembleRelease
       # 签名和手机上已装的版本不同就无法覆盖安装，这里提前拦下。
       - name: 核对签名
         if: steps.signing.outputs.ready == 'true'
