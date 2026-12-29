@@ -62,10 +62,11 @@ fun InboxScreen(model: AppModel, list: LazyListState, top: Dp, onDelete: (Mail) 
 
 /** 固定在顶栏下方的筛选。 */
 @Composable
-fun FilterChips(model: AppModel) = Row(
+fun FilterChips(model: AppModel, onPick: () -> Unit) = Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
+    PickChip(model.scope?.email ?: "全部邮箱", onPick)
     model.filters.forEach { filter ->
         Chip(filter.label, filter == model.filter, if (filter.kind == FilterKind.UNREAD) model.scopeUnread.takeIf { it > 0 } else null) { model.chooseFilter(filter) }
     }
@@ -90,7 +91,7 @@ fun PullList(model: AppModel, list: LazyListState, top: Dp, extra: Dp = 0.dp, co
         indicator = {
             PullToRefreshDefaults.Indicator(pull, model.refreshing, Modifier.align(Alignment.TopCenter).padding(top = top), containerColor = palette.raised, color = palette.text2)
         },
-    ) { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = top, bottom = dockSpace() + extra), content = content) }
+    ) { LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = top, bottom = dockSpace(hasDock(model.tab)) + extra), content = content) }
 }
 
 /** 快滑到底时加载下一页。 */

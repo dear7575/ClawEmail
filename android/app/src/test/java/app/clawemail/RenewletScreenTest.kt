@@ -72,9 +72,12 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("$20.99 ＋ ¥133，按当天汇率换算")
         waitFor("过期 3 天")
         shot("rl-home")
-        find("导出")
-        shot("rl-home-more")
-        press("搜索")
+        dock(Tab.RENEW_MORE)
+        waitFor("导出")
+        assertTrue(rule.onAllNodesWithContentDescription("新增续费项目").fetchSemanticsNodes().isEmpty())
+        shot("rl-more")
+        dock(Tab.RENEWALS)
+        rule.onNodeWithContentDescription("搜索").performClick()
         waitFor("全部分类")
         type("搜索名称、备注或标签", "备份")
         gone("音乐会员")
@@ -136,7 +139,7 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `新增项目，选择日期和周期`() {
         open("香港 VPS")
-        rule.onNodeWithContentDescription("新增").performClick()
+        rule.onNodeWithContentDescription("新增续费项目").performClick()
         waitFor("下次续费")
         find("保存")
         rule.onAllNodesWithText("保存").onLast().performClick()
@@ -160,14 +163,16 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `日历和统计`() {
-        open("2026 年 12 月", Spot("calendar"))
+        open("香港 VPS")
+        dock(Tab.CALENDAR)
+        waitFor("2026 年 12 月")
         waitFor("香港 VPS")
         rule.onNodeWithContentDescription("下个月").performClick()
         waitFor("1 月 12 日")
         rule.onNodeWithContentDescription("1 月 1 日，1 项要付").performClick()
         gone("音乐会员")
         shot("rl-calendar")
-        rule.runOnIdle { model.panel.go("stats") }
+        dock(Tab.STATS)
         waitFor("平均每月")
         waitFor("超出 ¥15.91")
         rule.onNodeWithContentDescription("2027 年 1 月", substring = true).performClick()
@@ -271,12 +276,12 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
         renewlet.readonly("login", "登录已到期，需要输入验证码")
         start()
         waitFor("香港 VPS 明天到期")
-        rule.onNodeWithContentDescription(Tab.SERVICES.label).performClick()
         rule.runOnIdle { model.enter(model.hub.services!!.first { it.kind == "renewlet" }) }
         waitFor("暂时只能查看")
-        assertTrue(rule.onAllNodesWithContentDescription("新增").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithContentDescription("新增续费项目").fetchSemanticsNodes().isEmpty())
         shot("rl-readonly")
-        find("花费统计")
+        dock(Tab.RENEW_MORE)
+        waitFor("暂时只能查看")
         assertFalse(rule.onAllNodesWithText("设置和提醒渠道").fetchSemanticsNodes().isNotEmpty())
         rule.runOnIdle { model.panel.go("item", "vps") }
         waitFor("打开官网")

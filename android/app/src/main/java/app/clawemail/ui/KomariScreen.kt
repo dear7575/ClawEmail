@@ -63,7 +63,7 @@ fun NodeTile(node: Node, size: Dp = 38.dp) =
     LetterTile(node.region.uppercase().ifEmpty { node.name.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "?" }, node.region.ifEmpty { node.name }, size, if (node.online) palette.good else palette.danger)
 
 @Composable
-fun KomariScreen(model: AppModel, list: LazyListState, top: Dp) {
+fun KomariScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Unit) {
     val hub = model.hub
     val services = hub.komari
     val down = services.orEmpty().filter { it.error != null }
@@ -76,7 +76,7 @@ fun KomariScreen(model: AppModel, list: LazyListState, top: Dp) {
             else -> {
                 item(key = "summary") { NodeSummary(hub) }
                 items(down, key = { "down-${it.id}" }) { Label("${it.name}：${it.error}", Type.facts, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), palette.danger, lines = 3) }
-                if (hub.nodes.size > 1) item(key = "chips") { NodeChips(hub) }
+                if (hub.nodes.size > 1) item(key = "chips") { NodeChips(hub, onPick) }
                 items(hub.shownNodes, key = { it.key }) { NodeRow(it, Modifier.animateItem()) { hub.openNode = it } }
                 if (hub.shownNodes.isEmpty() && down.isEmpty()) item { EmptyState(if (hub.nodes.isEmpty()) "Komari 里还没有节点" else "没有找到节点") }
             }
@@ -98,11 +98,12 @@ private fun NodeSummary(hub: HubModel) = Column(Modifier.fillMaxWidth().padding(
 }
 
 @Composable
-private fun NodeChips(hub: HubModel) = Row(
+private fun NodeChips(hub: HubModel, onPick: () -> Unit) = Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     val offline = hub.groupNodes.count { !it.online }
+    if (hub.nodeGroups.size > 1) PickChip(hub.group ?: "全部节点", onPick)
     Chip("全部", hub.area == null && !hub.onlyOffline) { hub.showArea(null) }
     if (offline > 0) Chip("离线", hub.onlyOffline, offline) { hub.showOffline() }
     if (hub.areas.size > 1) hub.areas.forEach { (area, count) -> Chip(area, hub.area == area, count) { hub.showArea(area) } }

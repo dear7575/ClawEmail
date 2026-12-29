@@ -58,13 +58,12 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
-/** Renewlet 的页面；[spot] 为空时是主页。 */
+/** Renewlet 的下级页面。 */
 @Composable
-fun RenewletPage(model: AppModel, spot: Spot?) {
+fun RenewletPage(model: AppModel, spot: Spot) {
     val panel = model.panel
     val back = panel::back
-    val id = spot?.id.orEmpty()
-    if (spot == null) return RenewletHomePage(model)
+    val id = spot.id.orEmpty()
     val home = panel.renewlet.home
     // 从提醒直接进来时主页还在读取。
     if (home == null) return PageFrame(panel.service?.name.orEmpty(), back) {
@@ -74,8 +73,6 @@ fun RenewletPage(model: AppModel, spot: Spot?) {
         "item" -> RenewalPage(model, home, id, back)
         "edit" -> RenewalForm(model, home, id, back)
         "list" -> RenewalList(model, home, id, back)
-        "calendar" -> CalendarPage(model, home, back)
-        "stats" -> StatsPage(model, home, back)
         "lists" -> ListsPage(model, home, back)
         "settings" -> RenewletSettings(model, home, back)
         "channel" -> ChannelPage(model, id, back)
@@ -86,7 +83,7 @@ fun RenewletPage(model: AppModel, spot: Spot?) {
     }
 }
 
-// ---------- 主页 ----------
+// ---------- 底栏页面 ----------
 
 private const val WEEK = 7L
 private const val MONTH = 30L
@@ -97,75 +94,80 @@ private val FILTERS = listOf(
 )
 
 @Composable
-private fun RenewletHomePage(model: AppModel) {
+fun RenewalsPage(root: Root) {
+    val model = root.model
     val panel = model.panel
     val renewlet = panel.renewlet
-    val service = panel.service
-    Repeat(service?.id, panel.version, everyMs = 120_000) { renewlet.load() }
-    val home = renewlet.home
-    PageFrame(service?.name.orEmpty(), panel::close, action = if (home?.editable == true) ({ RoundButton(Glyph.Plus, "新增") { panel.go("edit") } }) else null) {
-        if (home == null) {
-            item { renewlet.error?.let { EmptyState("读取失败", it, "重试", panel::reload) } ?: Loading() }
-            return@PageFrame
-        }
-        renewlet.error?.let { block(14.dp) { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 3) } }
+    RootPage(root) {
+        if (!state(renewlet.home != null, renewlet.error, panel)) return@RootPage
+        val home = renewlet.home ?: return@RootPage
         if (!home.editable) block(14.dp) { ReadonlyCard(model, home) }
         if (home.items.isEmpty()) {
-            item { EmptyState("还没有续费项目", if (home.editable) "点右上角的加号，添加域名、服务器或会员。" else null) }
-        } else {
-            block(14.dp) { DueCard(home) }
-            val coming = home.items.filter { it.due != null && (it.running || it.status == "expired") }.sortedBy { it.due }
-            val late = coming.filter { it.due!!.isBefore(home.today) }
-            val soon = coming.filter { ChronoUnit.DAYS.between(home.today, it.due) in 0 until WEEK }
-            val later = coming.filter { ChronoUnit.DAYS.between(home.today, it.due) in WEEK..MONTH }
-            listOf("已过期" to late, "7 天内" to soon, "之后" to later).forEach { (title, list) -> if (list.isNotEmpty()) rows(model, home, title, list) }
-            if (late.isEmpty() && soon.isEmpty() && later.isEmpty()) block(18.dp) { Label("未来 30 天没有要续费的。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3) }
+            item { EmptyState("还没有续费项目", if (home.editable) "点右下角的加号，添加域名、服务器或会员。" else null) }
+            return@RootPage
         }
-        block {
-            Group("全部") {
-                FILTERS.map { (id, title, states) -> Triple(id, title, home.items.count { it.status in states }) }.filter { it.third > 0 || it.first == "active" }.forEach { (id, title, count) ->
-                    SettingRow(title, value = "$count", go = Go.NEXT) { panel.go("list", id) }
-                    Divider(14.dp)
-                }
-                SettingRow("搜索", go = Go.NEXT) { panel.go("list") }
-            }
+        block(14.dp) { DueCard(home) }
+        val coming = home.items.filter { it.due != null && (it.running || it.status == "expired") }.sortedBy { it.due }
+        val late = coming.filter { it.due!!.isBefore(home.today) }
+        val soon = coming.filter { ChronoUnit.DAYS.between(home.today, it.due) in 0 until WEEK }
+        val later = coming.filter { ChronoUnit.DAYS.between(home.today, it.due) in WEEK..MONTH }
+        listOf("已过期" to late, "7 天内" to soon, "之后" to later).forEach { (title, list) -> if (list.isNotEmpty()) rows(model, home, title, list) }
+        if (late.isEmpty() && soon.isEmpty() && later.isEmpty()) block(18.dp) { Label("未来 30 天没有要续费的。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3) }
+        block { Group { SettingRow("全部项目", value = "${home.items.size}", go = Go.NEXT) { panel.go("list") } } }
+    }
+}
+
+@Composable
+fun RenewletMorePage(root: Root) = RootPage(root) {
+    val model = root.model
+    val panel = model.panel
+    if (!state(panel.renewlet.home != null, panel.renewlet.error, panel)) return@RootPage
+    val home = panel.renewlet.home ?: return@RootPage
+    // 只读 Token 读不到下面这些。
+    if (!home.editable) return@RootPage block(14.dp) { ReadonlyCard(model, home) }
+    block(14.dp) {
+        Group("内容") { SettingRow("分类、付款方式和货币", Glyph.Tag, go = Go.NEXT) { panel.go("lists") } }
+    }
+    block {
+        Group("提醒") {
+            SettingRow("设置和提醒渠道", Glyph.Tune, go = Go.NEXT) { panel.go("settings") }
+            Divider()
+            SettingRow("提醒记录", Glyph.History, go = Go.NEXT) { panel.go("history") }
         }
-        block {
-            Group {
-                SettingRow("日历", Glyph.Calendar, note = "以后 12 个月每天要付的", go = Go.NEXT) { panel.go("calendar") }
-                Divider()
-                SettingRow("花费统计", Glyph.Chart, value = "每月 ${money(home.stats.optJSONObject("total")?.optDouble("monthly") ?: 0.0, home.currency)}", go = Go.NEXT) { panel.go("stats") }
-            }
+    }
+    block {
+        Group("分享") {
+            SettingRow("日历订阅", Glyph.Link, note = "让手机日历显示续费日期", go = Go.NEXT) { panel.go("feeds") }
+            Divider()
+            SettingRow("公开状态页", Glyph.Globe, go = Go.NEXT) { panel.go("public") }
+            Divider()
+            SettingRow("只读 Token", Glyph.Key, go = Go.NEXT) { panel.go("tokens") }
         }
-        // 只读 Token 读不到下面这些。
-        if (home.editable) {
-            block {
-                Group {
-                    SettingRow("分类、付款方式和货币", Glyph.Tag, go = Go.NEXT) { panel.go("lists") }
-                    Divider()
-                    SettingRow("设置和提醒渠道", Glyph.Tune, go = Go.NEXT) { panel.go("settings") }
-                    Divider()
-                    SettingRow("提醒记录", Glyph.History, go = Go.NEXT) { panel.go("history") }
-                }
-            }
-            block {
-                Group {
-                    SettingRow("日历订阅", Glyph.Link, note = "让手机日历显示续费日期", go = Go.NEXT) { panel.go("feeds") }
-                    Divider()
-                    SettingRow("公开状态页", Glyph.Globe, go = Go.NEXT) { panel.go("public") }
-                    Divider()
-                    SettingRow("只读 Token", Glyph.Key, go = Go.NEXT) { panel.go("tokens") }
-                    Divider()
-                    SettingRow("导出", Glyph.Download, note = "把全部项目存成 JSON 文件") {
-                        model.saveFile("renewlet-${home.today}.json", "application/json") { out ->
-                            out.write((panel.read("subscriptions/export") as JSONObject).toString(2).encodeToByteArray())
-                        }
-                    }
+    }
+    block {
+        Group {
+            SettingRow("导出", Glyph.Download, note = "把全部项目存成 JSON 文件") {
+                model.saveFile("renewlet-${home.today}.json", "application/json") { out ->
+                    out.write((panel.read("subscriptions/export") as JSONObject).toString(2).encodeToByteArray())
                 }
             }
         }
     }
 }
+
+/** 日历和统计都要先读到项目。 */
+@Composable
+private fun WithHome(root: Root, content: @Composable (RenewletHome) -> Unit) {
+    val panel = root.model.panel
+    val home = panel.renewlet.home
+    if (home != null) content(home) else RootPage(root) { state(false, panel.renewlet.error, panel) }
+}
+
+@Composable
+fun CalendarPage(root: Root) = WithHome(root) { RenewalCalendar(root, it) }
+
+@Composable
+fun SpendingPage(root: Root) = WithHome(root) { RenewalStats(root, it) }
 
 @Composable
 private fun ReadonlyCard(model: AppModel, home: RenewletHome) = Card {
@@ -181,7 +183,6 @@ private fun ReadonlyCard(model: AppModel, home: RenewletHome) = Card {
         Box(Modifier.fillMaxWidth(), Alignment.Center) {
             TextAction(if (home.readonly == "login") "重新登录" else "改用账号登录") {
                 model.hub.editingService = model.panel.service?.id
-                model.panel.close()
                 model.settings = SettingsPage.SERVICES
             }
         }
@@ -266,7 +267,7 @@ private fun RenewalList(model: AppModel, home: RenewletHome, start: String, onBa
 /** 可以左右滑动的一排筛选。 */
 fun LazyListScope.chips(options: List<Pair<String, String>>, picked: String, top: Int = 12, onPick: (String) -> Unit) = item {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = top.dp), Arrangement.spacedBy(8.dp)) {
-        options.forEach { (id, text) -> Chip(text, picked == id) { onPick(id) } }
+        options.forEach { (id, text) -> Chip(text, picked == id, fill = palette.card) { onPick(id) } }
     }
 }
 
@@ -386,13 +387,14 @@ private fun RenewSheet(model: AppModel, home: RenewletHome, item: Renewal, onDis
 // ---------- 日历 ----------
 
 @Composable
-private fun CalendarPage(model: AppModel, home: RenewletHome, onBack: () -> Unit) {
+private fun RenewalCalendar(root: Root, home: RenewletHome) {
+    val model = root.model
     val first = YearMonth.from(home.today)
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var picked by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val month = first.plusMonths(offset.toLong())
     val dates = remember(home, month) { monthDates(home.items, month) }
-    PageFrame("日历", onBack) {
+    RootPage(root) {
         block(14.dp) {
             Card {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -447,14 +449,15 @@ private fun DayCell(date: LocalDate, count: Int, today: Boolean, picked: Boolean
 // ---------- 统计 ----------
 
 @Composable
-private fun StatsPage(model: AppModel, home: RenewletHome, onBack: () -> Unit) {
+private fun RenewalStats(root: Root, home: RenewletHome) {
+    val model = root.model
     val shared = home.items.any { it.sharing != null }
     var scope by rememberSaveable { mutableStateOf("total") }
     var kind by rememberSaveable { mutableStateOf("cash") }
     var picked by rememberSaveable { mutableIntStateOf(0) }
     val stats = home.stats.optJSONObject(scope) ?: JSONObject()
     fun cost(name: String) = money(stats.optDouble(name, 0.0), home.currency)
-    PageFrame("花费统计", onBack) {
+    RootPage(root) {
         if (shared) block(14.dp) { Segments(listOf("total" to "全部价格", "personal" to "只算自己的"), scope) { scope = it } }
         block(14.dp) {
             Card {

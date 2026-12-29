@@ -113,7 +113,7 @@ fun SettingsScreen(
                 Divider()
                 SettingRow("通知来源", Glyph.Bell, value = model.hub.sources?.let { "${it.size}" }, go = Go.NEXT) { model.settings = SettingsPage.SOURCES }
                 Divider()
-                SettingRow("底栏图标", Glyph.Dock, value = "${model.dock.size}", go = Go.NEXT) { model.settings = SettingsPage.DOCK }
+                SettingRow("模块", Glyph.Layers, go = Go.NEXT) { model.settings = SettingsPage.MODULES }
             }
         }
         block {
@@ -186,7 +186,7 @@ fun SettingsScreen(
             SettingsPage.ACCOUNT -> AccountPage(model, back)
             SettingsPage.SERVICES -> HubServicesPage(model, back)
             SettingsPage.SOURCES -> SourcesPage(model, back)
-            SettingsPage.DOCK -> DockPage(model, back)
+            SettingsPage.MODULES -> ModulesPage(model, back)
             SettingsPage.CLAW -> MailboxPage(model, false, back)
             SettingsPage.MAILPIT -> MailboxPage(model, true, back)
             SettingsPage.DUCK -> DuckAccountsPage(model, back)

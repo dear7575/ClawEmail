@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,6 +14,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -65,7 +66,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -75,7 +75,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -100,6 +99,7 @@ import app.clawemail.NoticeFilter
 import app.clawemail.SettingsPage
 import app.clawemail.Tab
 import app.clawemail.data.Mail
+import app.clawemail.data.StoreKind
 import app.clawemail.data.prettyCode
 import app.clawemail.data.shortTime
 import app.clawemail.notify.Push
@@ -157,114 +157,123 @@ private fun LockScreen(onUnlock: () -> Unit) = Column(
     AppButton("解锁", Modifier.widthIn(min = 160.dp), ButtonKind.SOLID, onClick = onUnlock)
 }
 
-private enum class Creating { MENU, MAIL, DUCK, MAILBOX }
+private enum class Creating { MAIL, DUCK, MAILBOX, SITE, SUB }
+
+/** 只有一个页面的模块不需要底栏。 */
+fun hasDock(tab: Tab) = Tab.of(tab.kind).size > 1
 
 @Composable
 private fun Main(model: AppModel, system: SystemState, settings: @Composable () -> Unit) {
     var creating by rememberSaveable { mutableStateOf<Creating?>(null) }
     var managing by rememberSaveable { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf(false) }
-    var searching by rememberSaveable { mutableStateOf(false) }
+    var switching by rememberSaveable { mutableStateOf(false) }
+    // 正在哪个页面里搜索；换到别的页面就结束。
+    var searchIn by rememberSaveable { mutableStateOf<Tab?>(null) }
+    val searching = searchIn != null
     var deleting by remember { mutableStateOf<Mail?>(null) }
     val lists = remember { Tab.entries.associateWith { LazyListState() } }
-    val duckList = remember { LazyListState() }
-    val duck = model.tab == Tab.MAIL && model.duckOpen
-    val list = if (duck) duckList else lists.getValue(model.tab)
+    val tab = model.tab
+    val list = lists.getValue(tab)
     val work = rememberCoroutineScope()
 
     val hub = model.hub
     // 换了查看范围就回到顶部；只切换页面时保留原来的位置。
-    LaunchedEffect(model.scope, model.filter, model.keyword) { lists.getValue(Tab.MAIL).requestScrollToItem(0) }
-    LaunchedEffect(model.duckAccount, model.duckKeyword) { duckList.requestScrollToItem(0) }
+    LaunchedEffect(model.scope, model.filter, model.keyword) { lists.getValue(Tab.INBOX).requestScrollToItem(0) }
+    LaunchedEffect(model.duckAccount, model.duckKeyword) { lists.getValue(Tab.DUCK).requestScrollToItem(0) }
     LaunchedEffect(hub.group, hub.area, hub.onlyOffline, hub.sort, hub.nodeKeyword) { lists.getValue(Tab.KOMARI).requestScrollToItem(0) }
     LaunchedEffect(hub.filter, hub.keyword) { lists.getValue(Tab.NOTICES).requestScrollToItem(0) }
+    LaunchedEffect(model.panel.service?.id) { lists.forEach { (tab, list) -> if (tab.outside) list.requestScrollToItem(0) } }
     // 看节点时跟着实时变化，其他页面隔久一些。
-    val watching = model.tab == Tab.KOMARI || hub.openNode != null
+    val watching = tab == Tab.KOMARI || hub.openNode != null
     Repeat(watching, everyMs = if (watching) 5_000 else 30_000) { hub.loadServices() }
-    LaunchedEffect(model.tab) { if (model.tab == Tab.NOTICES && !hub.notices.loaded && !hub.notices.loading) hub.loadNotices(reset = true) }
+    LaunchedEffect(tab) {
+        if (tab == Tab.NOTICES && !hub.notices.loaded && !hub.notices.loading) hub.loadNotices(reset = true)
+        if (tab == Tab.DUCK && !model.duck.loaded && !model.duck.loading) model.loadDuck(reset = true)
+        if (tab == Tab.DUCK) model.loadDuckAccounts()
+    }
 
     fun stopSearch() {
-        searching = false
+        searchIn = null
         if (model.keyword.isNotEmpty()) model.search("")
         if (model.duckKeyword.isNotEmpty()) model.searchDuck("")
         if (hub.keyword.isNotEmpty()) hub.search("")
         hub.nodeKeyword = ""
+        model.boxKeyword = ""
+        model.panel.npm.keyword = ""
+        model.panel.store.keyword = ""
     }
 
-    fun show(tab: Tab) {
-        if (searching) stopSearch()
-        model.tab = tab
-    }
+    LaunchedEffect(tab) { if (searching && searchIn != tab) stopSearch() }
 
     LaunchedEffect(model.closeSearch) {
         if (model.closeSearch && searching) stopSearch()
         model.closeSearch = false
     }
 
-    BackHandler(model.tab != Tab.HOME) { show(Tab.HOME) }
+    // 先回到这个模块的第一页，再回到总览。
+    BackHandler(tab != Tab.HOME) { model.tab = Tab.of(tab.kind).first().takeIf { it != tab } ?: Tab.HOME }
     BackHandler(searching) { stopSearch() }
 
     val reading = model.detail != null
     val setting = model.settings != null
     val node = hub.openNode
     val script = model.menu.source
-    val panel = model.panel.service
+    val panel = model.panel.pages.isNotEmpty()
     val detailPush = rememberPush(reading)
     val nodePush = rememberPush(node != null)
     val menuPush = rememberPush(script != null)
-    val panelPush = rememberPush(panel != null)
+    val panelPush = rememberPush(panel)
     val settingsPush = rememberPush(setting)
     val glass = rememberHazeState()
 
     CompositionLocalProvider(LocalGlass provides glass) {
-        Box(Modifier.fillMaxSize().beneath(detailPush, settingsPush, nodePush, menuPush, panelPush).then(if (reading || setting || node != null || script != null || panel != null) Modifier.clearAndSetSemantics {} else Modifier)) {
+        Box(Modifier.fillMaxSize().beneath(detailPush, settingsPush, nodePush, menuPush, panelPush).then(if (reading || setting || node != null || script != null || panel) Modifier.clearAndSetSemantics {} else Modifier)) {
             // 顶栏浮在内容上面，内容从顶栏高度以下开始。
             val density = LocalDensity.current
             val status = WindowInsets.statusBars.getTop(density)
             var measured by remember { mutableIntStateOf(0) }
             val top = with(density) { if (measured > 0) measured.toDp() else status.toDp() + BAR_HEIGHT }
-            PageEnter(model.tab, Modifier.fillMaxSize().behindGlass().background(palette.page)) {
+            // 服务的内容放在卡片里，底色深一档。
+            val back = if (tab.outside) palette.desk else palette.page
+            PageEnter(tab, Modifier.fillMaxSize().behindGlass().background(back)) {
                 CloseRowOnScroll(list)
-                when (model.tab) {
+                when (tab) {
                     Tab.HOME -> HomeScreen(model, list, top)
-                    Tab.MAIL -> if (duck) DuckScreen(model, list, top) else InboxScreen(model, list, top, onDelete = { deleting = it })
-                    Tab.KOMARI -> KomariScreen(model, list, top)
                     Tab.NOTICES -> NoticeScreen(model, list, top)
-                    Tab.SERVICES -> ServicesScreen(model, list, top)
+                    Tab.INBOX -> InboxScreen(model, list, top, onDelete = { deleting = it })
+                    Tab.DUCK -> DuckScreen(model, list, top)
+                    Tab.BOXES -> MailboxScreen(model, list, top)
+                    Tab.KOMARI -> KomariScreen(model, list, top) { picking = true }
+                    else -> PanelRoot(Root(model, list, top))
                 }
             }
-            val filters = model.tab == Tab.MAIL || model.tab == Tab.NOTICES
+            val filters = tab == Tab.INBOX || tab == Tab.NOTICES || (tab == Tab.DUCK && model.duckAccounts.size > 1)
             Box(Modifier.fillMaxWidth().onSizeChanged { measured = it.height }) {
-                BarVeil(list.canScrollBackward || searching, fade = !filters && !searching)
+                BarVeil(list.canScrollBackward || searching, back, fade = !filters && !searching)
                 Column(Modifier.fillMaxWidth().statusBarsPadding().pointerInput(Unit) { detectTapGestures {} }) {
-                    if (searching) SearchBar(model, ::stopSearch) { managing = true } else TopBar(model, system, { picking = true }, { managing = true }) {
-                        // 总览里搜的是邮件。
-                        if (model.tab == Tab.HOME) model.openInbox()
-                        searching = true
+                    if (searching) SearchBar(model, ::stopSearch) { managing = true } else TopBar(model, system, { switching = true }, { managing = true }) {
+                        // 总览里搜的是邮件；续费项目有单独的搜索页。
+                        if (tab == Tab.HOME) model.openInbox()
+                        if (tab == Tab.RENEWALS) model.panel.go("list") else searchIn = model.tab
                     }
-                    if (model.tab == Tab.MAIL && !searching) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)) {
-                        Segments(listOf("inbox" to "收件", "duck" to "Duck 地址"), if (duck) "duck" else "inbox") { if (it == "duck") model.openDuck() else model.openInbox() }
-                    }
-                    if (model.tab == Tab.MAIL && !duck) FilterChips(model)
-                    if (model.tab == Tab.NOTICES) NoticeChips(hub)
+                    if (tab == Tab.INBOX) FilterChips(model) { picking = true }
+                    if (tab == Tab.NOTICES) NoticeChips(hub) { picking = true }
+                    if (tab == Tab.DUCK && filters) DuckChips(model)
                 }
             }
             if (!searching) {
-                NavBar(
-                    tabs = model.dock,
-                    current = model.tab,
-                    badges = mapOf(Tab.MAIL to model.home.unreadTotal, Tab.NOTICES to hub.unread),
-                    duck = duck,
-                    onSelect = { if (it != model.tab) show(it) else work.launch { list.animateScrollToItem(0) } },
-                    onCreate = {
-                        model.loadDuckAccounts()
-                        creating = if (duck) Creating.DUCK else Creating.MENU
-                    },
+                if (hasDock(tab)) NavBar(
+                    tabs = Tab.of(tab.kind),
+                    current = tab,
+                    badges = mapOf(Tab.INBOX to model.home.unreadTotal, Tab.NOTICES to hub.unread, Tab.CERTS to model.panel.npm.dueCerts.size),
+                    create = createAction(model) { creating = it },
+                    onSelect = { if (it != tab) model.tab = it else work.launch { list.animateScrollToItem(0) } },
                 )
                 val code = model.home.codes.firstOrNull()
                 val passed by remember(list, code?.id) { derivedStateOf { list.firstVisibleItemIndex > 0 && list.layoutInfo.visibleItemsInfo.none { it.key == "hero" || it.key == code?.id } } }
                 FloatingCode(
-                    code?.takeIf { passed && (model.tab == Tab.HOME || (model.tab == Tab.MAIL && !duck)) },
+                    code?.takeIf { passed && (tab == Tab.HOME || tab == Tab.INBOX) },
                     onOpen = { model.open(it.id) },
                 ) { model.copy(it.code.orEmpty(), "已复制 ${it.code}", secret = true) }
             }
@@ -287,11 +296,7 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     }
 
     // 接入的服务：每一级页面都单独推入，返回时逐级退回。
-    var lastPanel by remember { mutableStateOf(panel) }
-    if (panel != null) lastPanel = panel
-    PushLayer(panel != null, panelPush, model.panel::close, Modifier.beneath(detailPush, settingsPush).then(if (reading || setting) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting) {
-        lastPanel?.let { PanelStack(model, it, backEnabled = !reading && !setting) }
-    }
+    PanelLayer(model, panelPush, Modifier.beneath(detailPush, settingsPush).then(if (reading || setting) Modifier.clearAndSetSemantics {} else Modifier), backEnabled = !reading && !setting)
 
     PushLayer(setting, settingsPush, { model.settings = null }, Modifier.beneath(detailPush).then(if (reading) Modifier.clearAndSetSemantics {} else Modifier)) { settings() }
 
@@ -303,13 +308,15 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     }
 
     when (creating) {
-        Creating.MENU -> CreateMenu({ creating = null }, { creating = Creating.MAIL }, { creating = Creating.DUCK }) { creating = Creating.MAILBOX }
         Creating.MAIL -> ComposeSheet(model) { creating = null }
         Creating.DUCK -> CreateDuckSheet(model) { creating = null }
         Creating.MAILBOX -> CreateMailboxSheet(model) { creating = null }
+        Creating.SITE -> NewSiteSheet(model) { creating = null }
+        Creating.SUB -> NewSubSheet(model) { creating = null }
         null -> Unit
     }
     if (managing) InboxMenu(model) { managing = false }
+    if (switching) ModuleSheet(model) { switching = false }
     if (picking) ScopeSheet(model) { picking = false }
     hub.opened?.let { NoticeSheet(model, it) { hub.opened = null } }
     hub.source(model.levelOf)?.let { LevelSheet(model, it) { model.levelOf = null } }
@@ -323,9 +330,29 @@ private fun Main(model: AppModel, system: SystemState, settings: @Composable () 
     }
 }
 
-/** 头像进入设置，旁边切换查看范围，右侧是未读和搜索。 */
+/** 加号按当前页面新增对应的内容；没有可新增的页面返回 null。 */
+private fun createAction(model: AppModel, open: (Creating) -> Unit): Pair<String, () -> Unit>? {
+    val panel = model.panel
+    fun sheet(name: String, kind: Creating) = name to { open(kind) }
+    fun page(name: String, page: String, id: String? = null) = name to { panel.go(page, id) }
+    return when (model.tab) {
+        Tab.INBOX -> sheet("写邮件", Creating.MAIL)
+        Tab.DUCK -> sheet("生成 Duck 地址", Creating.DUCK)
+        Tab.BOXES -> sheet("新建邮箱", Creating.MAILBOX)
+        Tab.SITES -> sheet("新增站点", Creating.SITE)
+        Tab.CERTS -> page("新增证书", "new-certificate")
+        Tab.ACCESS -> page("新增访问控制", "access-lists", "new")
+        Tab.SUBS -> sheet("新增订阅", Creating.SUB)
+        Tab.FILES -> page("新增文件", "edit", "file/")
+        // 只读 Token 不能新增。
+        Tab.RENEWALS, Tab.CALENDAR, Tab.STATS -> if (panel.renewlet.home?.editable == true) page("新增续费项目", "edit") else null
+        else -> null
+    }
+}
+
+/** 头像进入设置，旁边切换模块，右侧是当前页面的操作。 */
 @Composable
-private fun TopBar(model: AppModel, system: SystemState, onPick: () -> Unit, onMore: () -> Unit, onSearch: () -> Unit) = Row(
+private fun TopBar(model: AppModel, system: SystemState, onSwitch: () -> Unit, onMore: () -> Unit, onSearch: () -> Unit) = Row(
     Modifier.fillMaxWidth().height(BAR_HEIGHT).padding(horizontal = 11.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -344,35 +371,41 @@ private fun TopBar(model: AppModel, system: SystemState, onPick: () -> Unit, onM
         }
     }
     val hub = model.hub
-    val duck = model.tab == Tab.MAIL && model.duckOpen
-    val picker: Pair<ImageVector, String>? = when (model.tab) {
-        Tab.MAIL -> Glyph.Layers to if (duck) model.duckAccounts.firstOrNull { it.id == model.duckAccount }?.label ?: "全部账号" else model.scope?.email ?: "全部邮箱"
-        // 没有分组时不需要选。
-        Tab.KOMARI -> if (hub.nodeGroups.size > 1) Glyph.Server to (hub.group ?: "全部节点") else null
-        Tab.NOTICES -> if (hub.sources.orEmpty().isNotEmpty()) Glyph.Layers to (hub.source(hub.filter.sourceId)?.name ?: "全部来源") else null
-        else -> null
-    }
+    val tab = model.tab
     Box(Modifier.weight(1f)) {
-        if (picker == null) return@Box
         val press = rememberPress()
+        val module = model.module
         Row(
-            press.shrink.height(38.dp).glass(CircleShape).tap(press, role = Role.DropdownList, onClick = onPick).padding(start = 11.dp, end = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            press.shrink.height(38.dp).glass(CircleShape).tap(press, role = Role.DropdownList, onClick = onSwitch).semantics { contentDescription = "切换模块，现在是${module.name}" }.padding(start = 8.dp, end = 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(picker.first, 16.dp)
-            Label(picker.second, Type.buttonSmall.copy(fontSize = 14.5.sp), Modifier.weight(1f, fill = false))
+            val (icon, hue) = module.look
+            IconTile(icon, hue, 23.dp)
+            Label(module.name, Type.buttonSmall.copy(fontSize = 14.5.sp), Modifier.weight(1f, fill = false))
             Glyph(Glyph.Down, 13.dp, tint = palette.text3)
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (model.tab == Tab.NOTICES) {
-            val work = rememberCoroutineScope()
-            RoundButton(Glyph.Check, "全部标为已读", enabled = hub.unread > 0) { work.launch { hub.markAllRead()?.let(model::show) } }
+        val work = rememberCoroutineScope()
+        val store = model.panel.store
+        if (tab == Tab.NOTICES) RoundButton(Glyph.Check, "全部标为已读", enabled = hub.unread > 0) { work.launch { hub.markAllRead()?.let(model::show) } }
+        val search = when (tab) {
+            Tab.HOME, Tab.NOTICES, Tab.INBOX, Tab.DUCK -> true
+            Tab.BOXES -> model.mailboxes.size > 1
+            Tab.KOMARI -> hub.nodes.size > 1
+            Tab.SITES -> model.panel.npm.sites.orEmpty().size > 1
+            Tab.SUBS -> store.items != null
+            Tab.FILES -> store.of(StoreKind.FILE).size > 1
+            Tab.RENEWALS -> model.panel.renewlet.home?.items.orEmpty().isNotEmpty()
+            else -> false
         }
-        if (model.tab != Tab.SERVICES && (model.tab != Tab.KOMARI || hub.nodes.size > 1)) RoundButton(Glyph.Search, "搜索", onClick = onSearch)
-        if (model.tab == Tab.KOMARI && hub.nodes.size > 1) NodeOrder(hub)
-        if (model.tab == Tab.MAIL && !duck) RoundButton(Glyph.More, "更多操作", onClick = onMore)
+        if (search) RoundButton(Glyph.Search, "搜索", onClick = onSearch)
+        if (tab == Tab.KOMARI && hub.nodes.size > 1) NodeOrder(hub)
+        if (tab == Tab.INBOX) RoundButton(Glyph.More, "更多操作", onClick = onMore)
+        if (tab == Tab.SUBS && store.of(StoreKind.SUB).isNotEmpty()) RoundButton(Glyph.Sync, if (store.flowBusy) "正在刷新流量" else "刷新流量", enabled = !store.flowBusy) {
+            work.launch { model.show(store.loadFlows(fresh = true) ?: "流量已更新") }
+        }
     }
 }
 
@@ -393,11 +426,15 @@ private fun SearchBar(model: AppModel, onStop: () -> Unit, onMore: () -> Unit) =
     verticalAlignment = Alignment.CenterVertically,
 ) {
     val hub = model.hub
-    val inbox = model.tab == Tab.MAIL && !model.duckOpen
-    val (value, change, hint) = when {
-        inbox -> Triple(model.keyword, model::search, "搜索主题、发件人或内容")
-        model.tab == Tab.MAIL -> Triple(model.duckKeyword, model::searchDuck, "搜索地址或备注")
-        model.tab == Tab.NOTICES -> Triple(hub.keyword, hub::search, "搜索标题或内容")
+    val panel = model.panel
+    val inbox = model.tab == Tab.INBOX
+    val (value, change, hint) = when (model.tab) {
+        Tab.INBOX -> Triple(model.keyword, model::search, "搜索主题、发件人或内容")
+        Tab.DUCK -> Triple(model.duckKeyword, model::searchDuck, "搜索地址或备注")
+        Tab.BOXES -> Triple(model.boxKeyword, { text: String -> model.boxKeyword = text }, "搜索邮箱地址")
+        Tab.NOTICES -> Triple(hub.keyword, hub::search, "搜索标题或内容")
+        Tab.SITES -> Triple(panel.npm.keyword, { text: String -> panel.npm.keyword = text }, "搜索域名或转发地址")
+        Tab.SUBS, Tab.FILES -> Triple(panel.store.keyword, { text: String -> panel.store.keyword = text }, "搜索名称")
         else -> Triple(hub.nodeKeyword, { text: String -> hub.nodeKeyword = text }, "搜索名称、地区或分组")
     }
     val focus = remember { FocusRequester() }
@@ -412,7 +449,7 @@ private fun SearchBar(model: AppModel, onStop: () -> Unit, onMore: () -> Unit) =
     TextAction("取消", palette.text, onClick = onStop)
 }
 
-/** 选择查看范围：邮箱、Duck 账号、节点分组或通知来源。 */
+/** 选择查看范围：邮箱、节点分组或通知来源。 */
 @Composable
 private fun ScopeSheet(model: AppModel, onDismiss: () -> Unit) {
     val hub = model.hub
@@ -425,15 +462,21 @@ private fun ScopeSheet(model: AppModel, onDismiss: () -> Unit) {
             hub.choose(hub.source(picked)?.let { NoticeFilter(it.name, sourceId = it.id) } ?: HubModel.ALL)
             onDismiss()
         }
-        model.duckOpen -> ChoiceSheet("Duck 账号", "全部账号", Glyph.Shield, model.duckAccounts.map { Choice(it.id, it.label, null) }, model.duckAccount, onDismiss) {
-            model.chooseDuckAccount(it)
-            onDismiss()
-        }
         else -> MailboxSheet("邮箱", "全部邮箱", model.mailboxes, model.scope, onDismiss) {
             model.chooseScope(it)
             onDismiss()
         }
     }
+}
+
+/** 有几个 Duck 账号时，选择看哪个的地址。 */
+@Composable
+private fun DuckChips(model: AppModel) = Row(
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Chip("全部账号", model.duckAccount == null) { model.chooseDuckAccount(null) }
+    model.duckAccounts.forEach { account -> Chip(account.label, model.duckAccount == account.id) { model.chooseDuckAccount(account.id) } }
 }
 
 /** 切换页面时新页面淡入，并从切换方向轻轻滑入；旧页面立即移除，不会在动画期间被误触。 */
@@ -466,46 +509,52 @@ private fun Modifier.aboveEdge() = windowInsetsPadding(WindowInsets.navigationBa
 
 /** 列表底部留白，最后一行可以滚到底部栏上方。 */
 @Composable
-fun dockSpace(): Dp = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), 10.dp) + 80.dp
+fun dockSpace(dock: Boolean = true): Dp = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), 10.dp) + if (dock) 84.dp else 14.dp
 
 /** 浮在内容上的底部栏；四周留有不响应的边，点偏时不会打开后面的邮件。 */
 @Composable
-fun BoxScope.Dock(content: @Composable RowScope.() -> Unit) {
-    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().pointerInput(Unit) { detectTapGestures {} }.aboveEdge().height(68.dp))
+fun BoxScope.Dock(height: Dp = 54.dp, modifier: Modifier = Modifier.fillMaxWidth(), content: @Composable RowScope.() -> Unit) {
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().pointerInput(Unit) { detectTapGestures {} }.aboveEdge().height(height + 14.dp))
     Row(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().aboveEdge().padding(start = 16.dp, end = 16.dp, bottom = 2.dp).height(54.dp),
+        Modifier.align(Alignment.BottomCenter).then(modifier).aboveEdge().padding(start = 16.dp, end = 16.dp, bottom = 2.dp).height(height),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
 }
 
+/** 当前模块的页面和加号；只有两个页面时收窄放在中间。 */
 @Composable
-private fun BoxScope.NavBar(tabs: List<Tab>, current: Tab, badges: Map<Tab, Int>, duck: Boolean, onSelect: (Tab) -> Unit, onCreate: () -> Unit) = Dock {
-    DockTabs(tabs, current, badges, onSelect)
-    val press = rememberPress(0.91f)
-    Box(press.shrink.size(54.dp).glass(CircleShape, 10.dp).tap(press, onClick = onCreate), Alignment.Center) { Glyph(Glyph.Plus, 22.dp, if (duck) "生成 Duck 地址" else "新建", palette.text) }
-}
+private fun BoxScope.NavBar(tabs: List<Tab>, current: Tab, badges: Map<Tab, Int>, create: Pair<String, () -> Unit>?, onSelect: (Tab) -> Unit) =
+    Dock(DOCK_HEIGHT, if (tabs.size > 2) Modifier.fillMaxWidth() else Modifier.width(222.dp)) {
+        DockTabs(tabs, current, badges, onSelect)
+        if (create != null) {
+            val press = rememberPress(0.91f)
+            Box(press.shrink.size(DOCK_HEIGHT).glass(CircleShape, 10.dp).tap(press, onClick = create.second), Alignment.Center) { Glyph(Glyph.Plus, 22.dp, create.first, palette.text) }
+        }
+    }
 
-/** 只放图标，各格等宽；切换时底色块滑到新位置。正在看的页面不在底部栏上时没有选中项。 */
+private val DOCK_HEIGHT = 58.dp
+
+/** 图标和名称，各格等宽；切换时底色块滑到新位置。 */
 @Composable
-fun RowScope.DockTabs(tabs: List<Tab>, current: Tab, badges: Map<Tab, Int> = emptyMap(), onSelect: (Tab) -> Unit) {
+private fun RowScope.DockTabs(tabs: List<Tab>, current: Tab, badges: Map<Tab, Int>, onSelect: (Tab) -> Unit) {
     val colors = palette
     val vibrate = rememberFeel()
     val latest by rememberUpdatedState(current)
     val choose by rememberUpdatedState(onSelect)
-    val index = tabs.indexOf(current)
-    val place by animateFloatAsState(index.coerceAtLeast(0).toFloat(), spring(0.78f, 420f), label = "nav")
-    val shown by animateFloatAsState(if (index >= 0) 1f else 0f, tween(160), label = "shown")
+    // 换了模块时直接到位，不从上一个模块的位置滑过来。
+    val place = remember(tabs) { Animatable(tabs.indexOf(current).toFloat()) }
+    LaunchedEffect(tabs, current) { place.animateTo(tabs.indexOf(current).toFloat(), spring(0.78f, 420f)) }
     Row(
         Modifier.weight(1f).fillMaxHeight().glass(CircleShape, 10.dp).padding(5.dp).drawBehind {
             val cell = Size(size.width / tabs.size, size.height)
-            val start = Offset(cell.width * place, 0f)
+            val start = Offset(cell.width * place.value, 0f)
             val corner = CornerRadius(cell.height / 2)
-            drawRoundRect(if (colors.dark) colors.raised.copy(alpha = 0.88f) else colors.field.copy(alpha = 0.92f), start, cell, corner, alpha = shown)
+            drawRoundRect(if (colors.dark) colors.raised.copy(alpha = 0.88f) else colors.field.copy(alpha = 0.92f), start, cell, corner)
             drawRoundRect(
                 Brush.verticalGradient(if (colors.dark) listOf(Color(0x2EFFFFFF), Color(0x0AFFFFFF)) else listOf(Color(0xBFFFFFFF), Color(0x12000000))),
-                start, cell, corner, alpha = shown, style = Stroke(0.75.dp.toPx()),
+                start, cell, corner, style = Stroke(0.75.dp.toPx()),
             )
         }.scrub(tabs.size, { tabs.indexOf(latest) }) {
             vibrate(Feel.SLIDE)
@@ -515,21 +564,21 @@ fun RowScope.DockTabs(tabs: List<Tab>, current: Tab, badges: Map<Tab, Int> = emp
         tabs.forEach { tab ->
             val on = tab == current
             val tint by animateColorAsState(if (on) colors.text else colors.text3, tween(180), label = "tint")
-            val size by animateFloatAsState(if (on) 1.06f else 1f, spring(0.72f, 520f), label = "size")
             val press = rememberPress(0.9f)
             val badge = badges[tab] ?: 0
-            Box(
+            Column(
                 Modifier.weight(1f).fillMaxHeight().tap(press, Feel.TICK, role = Role.Tab, shade = false) { onSelect(tab) }.semantics {
                     selected = on
-                    if (badge > 0) stateDescription = "$badge 条未读"
-                },
-                Alignment.Center,
+                    if (badge > 0) stateDescription = if (tab == Tab.CERTS) "$badge 项需要处理" else "$badge 条未读"
+                }.then(press.shrink),
+                Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
             ) {
-                Box(press.shrink.scale(size)) {
-                    Glyph(tab.icon, 21.dp, tab.label, tint)
+                Box {
+                    Glyph(tab.icon, 20.dp, tint = tint)
                     // 正在看的页面不再标数量。
                     if (badge > 0 && !on) Badge(badge, Modifier.align(Alignment.TopEnd))
                 }
+                Label(tab.label, Type.tag.copy(fontSize = 10.5.sp, lineHeight = 13.sp), color = tint)
             }
         }
     }
@@ -542,7 +591,7 @@ private fun BoxScope.FloatingCode(mail: Mail?, onOpen: (Mail) -> Unit, onCopy: (
     if (mail != null) last = mail
     AnimatedVisibility(
         mail != null,
-        Modifier.align(Alignment.BottomCenter).aboveEdge().padding(start = 12.dp, end = 12.dp, bottom = 64.dp),
+        Modifier.align(Alignment.BottomCenter).aboveEdge().padding(start = 12.dp, end = 12.dp, bottom = 68.dp),
         enter = fadeIn(tween(160)) + slideInVertically(spring(0.75f, 420f)) { it / 2 },
         exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
     ) {

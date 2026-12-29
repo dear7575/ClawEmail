@@ -114,10 +114,23 @@ class DataTest {
     }
 
     @Test
-    fun `底部栏固定总览和服务，中间按保存的顺序`() {
-        assertEquals(Tab.entries, AppModel.dockOf(null))
-        assertEquals(listOf(Tab.HOME, Tab.NOTICES, Tab.MAIL, Tab.SERVICES), AppModel.dockOf("NOTICES,MAIL,NOTICES,OLD,HOME"))
-        assertEquals("可以全部移除", listOf(Tab.HOME, Tab.SERVICES), AppModel.dockOf(""))
+    fun `模块按保存的顺序排，没排过的在最后，没读到的不丢`() {
+        val modules = listOf("home", "mail", "komari", "svc-a", "svc-b").map { Module(it, it, it) }
+        fun keys(saved: String?) = ModuleOrder.of(saved).sort(modules).map { it.key }
+        assertEquals(modules.map { it.key }, keys(null))
+        assertEquals(listOf("home", "svc-b", "mail", "komari", "svc-a"), keys("svc-b,gone,-mail,svc-b,,-"))
+        val order = ModuleOrder.of("svc-b,gone,-mail")
+        assertEquals(setOf("mail"), order.hidden)
+        assertEquals("mail 换到前面后仍是隐藏的，gone 还留着", "-mail,svc-b,gone", order.arrange(listOf("mail", "svc-b")).save())
+        assertEquals("svc-b,gone,mail,-komari", order.show("mail", true).show("komari", false).save())
+    }
+
+    @Test
+    fun `每个底栏页面都归在一种模块下`() {
+        assertEquals(PanelModel.KINDS, Tab.entries.filter { it.outside }.map { it.kind }.toSet())
+        assertEquals(listOf(Tab.CERTS, Tab.SITES, Tab.FILES, Tab.SUBS, Tab.RENEWALS), listOf("npm" to "certificates", "npm" to "proxy-hosts", "substore" to "file", "substore" to "sub", "renewlet" to "item").map { (kind, page) -> Tab.under(kind, page) })
+        assertEquals(StartModule("svc-1", "npm", "反向\n代理"), StartModule.of(StartModule("svc-1", "npm", "反向\n代理").save()))
+        assertEquals("旧版或写坏的设置当作没有", listOf(null, null, null), listOf(null, "mail", "x\ny\nz").map(StartModule::of))
     }
 
     @Test

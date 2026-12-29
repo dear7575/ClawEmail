@@ -42,6 +42,7 @@ class SubStoreModel(private val model: AppModel, private val panel: PanelModel) 
     var error by mutableStateOf<String?>(null)
         private set
     var tag by mutableStateOf<String?>(null)
+    var keyword by mutableStateOf("")
     var preview by mutableStateOf<Preview?>(null)
 
     fun clear() {
@@ -53,6 +54,7 @@ class SubStoreModel(private val model: AppModel, private val panel: PanelModel) 
         flowBusy = false
         error = null
         tag = null
+        keyword = ""
         preview = null
     }
 
@@ -111,7 +113,10 @@ class SubStoreModel(private val model: AppModel, private val panel: PanelModel) 
 
     /** 订阅、组合订阅和文件用到的标签。 */
     val tags: List<String> get() = items.orEmpty().values.flatten().flatMap { it.tags }.distinct()
-    fun shown(kind: StoreKind) = of(kind).filter { tag == null || tag in it.tags }
+    fun shown(kind: StoreKind): List<StoreItem> {
+        val word = keyword.trim()
+        return of(kind).filter { (tag == null || tag in it.tags) && (word.isEmpty() || it.title.contains(word, true) || it.name.contains(word, true)) }
+    }
 
     fun link(share: Share, client: String): String = shareLink(panel.service?.shareUrl.orEmpty(), share.kind, share.name, share.token, client)
 

@@ -52,13 +52,10 @@ import java.io.OutputStream
 import java.time.Duration
 import java.time.Instant
 
-/** 主要页面，顺序就是底部栏的默认顺序。[MAIL] 里再分收件和 Duck 地址。 */
-enum class Tab(val label: String) { HOME("总览"), MAIL("邮件"), KOMARI("Komari"), NOTICES("通知"), SERVICES("服务") }
-
 /** 从头像进入的设置；[MAIN] 为总览，其余为下一级页面。 */
 enum class SettingsPage {
     MAIN, ACCOUNT, CLAW, MAILPIT, DUCK, STATS, CLAW_LINK, MAILPIT_LINK, SYNC, NETWORK, TELEGRAM,
-    SERVICES, SOURCES, DOCK, NOTIFY, LOOK, ICON, FEEL, LOCK, CONNECT, DEVICES, LOG, ABOUT,
+    SERVICES, SOURCES, MODULES, NOTIFY, LOOK, ICON, FEEL, LOCK, CONNECT, DEVICES, LOG, ABOUT,
 }
 
 enum class FilterKind { ALL, UNREAD, CODE, CONNECTION }
@@ -128,12 +125,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var tab by mutableStateOf(Tab.HOME)
 
-    /** “邮件”页正在看 Duck 地址，而不是收件。 */
-    var duckOpen by mutableStateOf(false)
+    /** 模块的顺序和隐藏了哪些。 */
+    var order by mutableStateOf(ModuleOrder.of(store.modules))
         private set
 
-    /** 底部栏上的页面。 */
-    var dock by mutableStateOf(dockOf(store.dock))
+    /** 打开 App 时先显示的模块，为空时是总览。 */
+    var start by mutableStateOf(StartModule.of(store.start))
         private set
 
     val hub = HubModel(this, viewModelScope)
@@ -173,6 +170,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private set
     var duckKeyword by mutableStateOf("")
         private set
+
+    /** “邮箱”页的搜索。 */
+    var boxKeyword by mutableStateOf("")
     var duck by mutableStateOf(ListState<DuckAddress>())
         private set
 
@@ -187,6 +187,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var serverJob: Job? = null
 
     init {
+        if (session != null) openStart()
         viewModelScope.launch { Hub.changes.debounce(400).collect { reload() } }
         reload()
     }
@@ -242,7 +243,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         menu.close()
         panel.close()
         levelOf = null
-        duckOpen = false
+        tab = Tab.HOME
         scopeUnread = 0
         home = HomeState()
         inbox = ListState()
@@ -265,7 +266,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loadHome()
         loadInbox(reset = false)
         if (mailboxes.isEmpty()) loadMailboxes()
-        if (duck.loaded || (tab == Tab.MAIL && duckOpen)) loadDuck(reset = false)
+        if (duck.loaded || tab == Tab.DUCK) loadDuck(reset = false)
         loadConnections()
         hub.reload()
     }
@@ -283,8 +284,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (refreshing) return
         refreshing = true
         viewModelScope.launch {
-            attempt { if (tab == Tab.HOME || (tab == Tab.MAIL && !duckOpen)) api.mails(limit = 1, connectionId = scope?.connectionId, mailbox = scope?.email, sync = true) }
+            attempt { if (tab == Tab.HOME || tab == Tab.INBOX) api.mails(limit = 1, connectionId = scope?.connectionId, mailbox = scope?.email, sync = true) }
             reload()
+            if (tab.outside) panel.reload()
             loadMailboxes()
             listOf(homeJob, inboxJob, duckJob).forEach { it?.join() }
             hub.join()
@@ -299,8 +301,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loadInbox(reset = true)
     }
 
-    /** 从设置里打开某个邮箱，清掉原来的筛选和搜索。 */
-    fun showMailbox(box: Mailbox) {
+    /** 只看某个邮箱的邮件，清掉原来的筛选和搜索。 */
+    fun showMailbox(box: Mailbox?) {
         keyword = ""
         filter = ALL
         chooseScope(box)
@@ -310,8 +312,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun openInbox(next: Filter = filter) {
         if (next != filter) chooseFilter(next)
-        duckOpen = false
-        tab = Tab.MAIL
+        tab = Tab.INBOX
     }
 
     /** 从桌面图标菜单进来时，先关掉正在进行的搜索。 */
@@ -324,7 +325,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         hub.openNode = null
         hub.opened = null
         menu.close()
-        panel.close()
+        panel.backTo(0)
         closeSearch = true
         when (shortcut) {
             Shortcut.CODE -> {
@@ -540,16 +541,74 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 从总览或服务页进入一个服务；登录失效时先去重新登录。 */
-    fun enter(service: HubService) {
+    // ---------- 模块 ----------
+
+    /** 全部模块，按设置的顺序。 */
+    val modules: List<Module> get() = order.sort(Module.all(hub.services.orEmpty(), hub.menus))
+
+    /** 切换列表和总览里显示的模块。 */
+    val shownModules: List<Module> get() = modules.filter { it.key !in order.hidden }
+
+    /** 正在看的模块。 */
+    val moduleKey: String get() = if (tab.outside) panel.service?.sourceId.orEmpty() else tab.kind
+
+    /** 切换到一个模块的第一页；脚本的菜单直接打开。 */
+    fun enter(module: Module) {
+        when {
+            module.menu != null -> menu.open(module.menu)
+            module.service != null -> enter(module.service)
+            else -> tab = Tab.of(module.kind).first()
+        }
+    }
+
+    /** 进入一个服务，[target] 是它里面的某个页面；登录失效时先去重新登录。 */
+    fun enter(service: HubService, target: String = "") {
         when {
             service.isKomari -> tab = Tab.KOMARI
             !service.viewable || service.kind !in PanelModel.KINDS -> {
                 hub.editingService = service.id
                 settings = SettingsPage.SERVICES
             }
-            else -> panel.open(service)
+            else -> {
+                panel.open(service, target)
+                tab = Tab.under(service.kind, target.substringBefore('/'))
+            }
         }
+    }
+
+    fun arrangeModules(keys: List<String>) = keepOrder(order.arrange(keys))
+
+    fun showModule(key: String, on: Boolean) {
+        keepOrder(order.show(key, on))
+        if (!on && start?.key == key) startWith(null)
+    }
+
+    private fun keepOrder(next: ModuleOrder) {
+        order = next
+        store.modules = next.save()
+    }
+
+    fun startWith(module: Module?) {
+        start = module?.takeIf { it.key != Module.HOME }?.let { StartModule(it.key, it.kind, it.name) }
+        store.start = start?.save()
+    }
+
+    /** 打开 App 时进入选好的模块；这时服务列表还没读到。 */
+    private fun openStart() {
+        val first = start ?: return
+        val page = Tab.of(first.kind).firstOrNull() ?: return
+        if (page.outside) panel.open(HubService(first.key.removePrefix("svc-"), first.kind, first.name, "", true))
+        tab = page
+    }
+
+    /** 正在看的服务被移除或登录失效时回到总览，否则换成最新的内容。 */
+    fun followService(services: List<HubService>) {
+        val current = panel.service ?: return
+        val latest = services.firstOrNull { it.id == current.id }
+        if (latest != null && latest.viewable) return panel.follow(latest)
+        val watching = tab.outside
+        panel.close()
+        if (watching) tab = Tab.HOME
     }
 
     fun copy(text: String, message: String, secret: Boolean = false) {
@@ -558,12 +617,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- Duck ----------
-
-    fun openDuck() {
-        tab = Tab.MAIL
-        duckOpen = true
-        if (!duck.loaded && !duck.loading) loadDuck(reset = true)
-    }
 
     fun chooseDuckAccount(id: String?) {
         duckAccount = id
@@ -611,7 +664,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun createDuck(accountId: String, forwardTo: String?, note: String): String? = action { api ->
         val created = api.createDuckAddress(accountId, forwardTo, note)
         copy(created.address, "已生成并复制 ${created.address}")
-        openDuck()
+        tab = Tab.DUCK
         loadDuck(reset = true)
     }
 
@@ -815,11 +868,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** [middle] 为总览和服务之间的页面。 */
-    fun arrangeDock(middle: List<Tab>) {
-        store.dock = middle.joinToString(",") { it.name }
-        dock = dockOf(store.dock)
-    }
-
     /** 选择系统推送或常驻连接。 */
     fun setKeepConnected(on: Boolean) {
         store.keepConnected = on
@@ -916,17 +964,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             unreadTotal = unreadTotal,
             loaded = true,
         )
-
-        /** 能换上底部栏中间的页面；总览和服务固定在两头。 */
-        val MOVABLE = listOf(Tab.MAIL, Tab.KOMARI, Tab.NOTICES)
-
-        /** 底部栏最多放几个图标。 */
-        const val DOCK_MAX = 5
-
-        fun dockOf(saved: String?): List<Tab> {
-            val middle = saved?.split(',')?.mapNotNull { name -> MOVABLE.firstOrNull { it.name == name } }?.distinct() ?: MOVABLE
-            return listOf(Tab.HOME) + middle.take(DOCK_MAX - 2) + Tab.SERVICES
-        }
 
         /** 用最新一页替换列表开头，保留已加载的更早内容；开头范围内已消失的邮件会去掉。 */
         fun mergeHead(head: List<Mail>, old: List<Mail>): List<Mail> {

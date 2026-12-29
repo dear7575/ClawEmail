@@ -55,7 +55,7 @@ fun HubServicesPage(model: AppModel, onBack: () -> Unit) {
             when {
                 services == null -> item { hub.servicesError?.let { EmptyState("读取失败", it, "重试", hub::loadServices) } ?: Loading() }
                 services.isNotEmpty() -> block {
-                    Group("已接入", "这里显示能不能连上，节点离线、证书到期等情况在“服务”页查看。") {
+                    Group("已接入", "这里显示能不能连上，节点离线、证书到期等情况在总览和各自的模块里查看。") {
                         services.forEachIndexed { index, service ->
                             if (index > 0) Divider(64.dp)
                             val (text, color) = when {

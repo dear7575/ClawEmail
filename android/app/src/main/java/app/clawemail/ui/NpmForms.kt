@@ -341,9 +341,10 @@ private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
 // ---------- 访问控制 ----------
 
 @Composable
-fun AccessPage(model: AppModel, npm: NpmModel, onBack: () -> Unit) {
-    val panel = model.panel
-    PageFrame("访问控制", onBack, action = { RoundButton(Glyph.Plus, "新增访问控制") { panel.go("access-lists", "new") } }) {
+fun AccessPage(root: Root, npm: NpmModel) {
+    val panel = root.model.panel
+    RootPage(root) {
+        if (!state(npm.sites != null, npm.error, panel)) return@RootPage
         if (npm.lists.isEmpty()) item { EmptyState("还没有访问控制", "可以给站点加上账号密码，或只允许某些 IP 访问。", "新增") { panel.go("access-lists", "new") } }
         else block(14.dp) {
             Group(note = "在站点的“访问限制”里选用。") {

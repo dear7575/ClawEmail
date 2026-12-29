@@ -338,10 +338,10 @@ fun SectionBar(text: String, count: Int? = null, top: Dp = 18.dp, action: String
 }
 
 @Composable
-fun Chip(text: String, selected: Boolean, count: Int? = null, onClick: () -> Unit) {
+fun Chip(text: String, selected: Boolean, count: Int? = null, fill: Color = palette.field, onClick: () -> Unit) {
     val colors = palette
     val press = rememberPress(0.94f)
-    val back by animateColorAsState(if (selected) colors.solid else colors.field, tween(140), label = "chip")
+    val back by animateColorAsState(if (selected) colors.solid else fill, tween(140), label = "chip")
     Row(
         press.shrink.heightIn(min = 28.dp).clip(CircleShape).background(back).tap(press, Feel.TICK, role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }.padding(horizontal = 12.dp),
@@ -350,6 +350,20 @@ fun Chip(text: String, selected: Boolean, count: Int? = null, onClick: () -> Uni
     ) {
         Label(text, Type.pill, color = if (selected) colors.solidText else colors.text2)
         if (count != null) Label("$count", Type.tag.digits, color = if (selected) colors.solidText.copy(alpha = 0.78f) else colors.text3)
+    }
+}
+
+/** 筛选行最前面的范围选择，点开后从列表里选。 */
+@Composable
+fun PickChip(text: String, onClick: () -> Unit) {
+    val press = rememberPress(0.94f)
+    Row(
+        press.shrink.heightIn(min = 28.dp).widthIn(max = 220.dp).clip(CircleShape).background(palette.primary).tap(press, role = Role.DropdownList, onClick = onClick).padding(start = 12.dp, end = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label(text, Type.pill, Modifier.weight(1f, fill = false), palette.primaryText)
+        Glyph(Glyph.Down, 12.dp, tint = palette.primaryText)
     }
 }
 
@@ -374,6 +388,7 @@ fun SettingRow(
     title: String,
     icon: ImageVector? = null,
     note: String? = null,
+    noteColor: Color? = null,
     value: String? = null,
     valueColor: Color = palette.text2,
     dot: Color? = null,
@@ -395,7 +410,7 @@ fun SettingRow(
     // 右侧的值较短时完整显示，过长时最多占一半多一点。
     Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
         Label(title, Type.row, color = tint ?: palette.text)
-        if (note != null) Label(note, Type.facts, color = palette.text3, lines = 3)
+        if (note != null) Label(note, Type.facts, color = noteColor ?: palette.text3, lines = 3)
     }
     if (dot != null || value != null || trailing != null) {
         Row(Modifier.widthIn(max = 200.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
@@ -436,7 +451,7 @@ fun SwitchRow(title: String, checked: Boolean, icon: ImageVector? = null, note: 
 
 /** 圆角方形开关，按住时滑块变宽。 */
 @Composable
-private fun SquareSwitch(checked: Boolean, source: InteractionSource) {
+internal fun SquareSwitch(checked: Boolean, source: InteractionSource) {
     val colors = palette
     val held by source.collectIsPressedAsState()
     val place by animateFloatAsState(if (checked) 1f else 0f, spring(0.68f, 460f), label = "switch")

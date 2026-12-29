@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.clawemail.AppModel
+import app.clawemail.Module
 import app.clawemail.SettingsPage
 import app.clawemail.Tab
 import app.clawemail.data.Connection
@@ -88,7 +89,7 @@ fun HomeScreen(model: AppModel, list: LazyListState, top: Dp) {
                 CodeRow(mail, onOpen = { model.open(mail.id) }) { model.copy(mail.code.orEmpty(), "已复制 ${mail.code}", secret = true) }
             }
         }
-        item(key = "services") { ServiceStrip(model) }
+        item(key = "modules") { ModuleStrip(model) }
         if (hub.recent.isNotEmpty()) {
             item(key = "recent") { SectionBar("最近通知", action = "查看全部") { model.tab = Tab.NOTICES } }
             items(hub.recent, key = { "notice-${it.id}" }) { NoticeRow(model, it, Modifier.animateItem()) }
@@ -145,7 +146,7 @@ private fun TroubleRow(model: AppModel, trouble: Trouble) {
             FactRow(
                 trouble.issue.title, listOf(service.name, trouble.issue.note.lines().first()).filter { it.isNotEmpty() }.joinToString(" · "), "",
                 if (trouble.issue.bad) colors.danger else colors.text, lead = { IconTile(service.look.icon, service.look.hue, dot = if (trouble.issue.bad) colors.danger else colors.warning) },
-                modifier = Modifier.clickable { model.panel.open(service, trouble.issue.target) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.clickable { model.enter(service, trouble.issue.target) }.padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
         is Trouble.Unbound -> row("Claw 账号需要重新绑定", trouble.connection.name, "", { model.settings = SettingsPage.CLAW_LINK }) { IconTile(Glyph.Mail, Hue.BLUE, dot = colors.danger) }
@@ -176,24 +177,27 @@ private fun CodeRow(mail: Mail, onOpen: () -> Unit, onCopy: () -> Unit) = Row(
     AppButton("复制", compact = true, feel = Feel.DONE, description = "复制验证码 ${mail.code}", onClick = onCopy)
 }
 
-/** 横排的服务，点一下进入对应页面。 */
+/** 横排的模块，点一下进入。 */
 @Composable
-private fun ServiceStrip(model: AppModel) = Column {
-    val services = model.hub.services.orEmpty()
-    SectionBar("服务", services.size + model.hub.menus.size + 1, 14.dp, "全部服务") { model.tab = Tab.SERVICES }
+private fun ModuleStrip(model: AppModel) = Column {
+    SectionBar("模块", top = 14.dp)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), Arrangement.spacedBy(4.dp)) {
         val lost = model.server.connections.orEmpty().any { !it.online && !it.disconnected }
-        ServiceIcon("邮件", Glyph.Mail, Hue.BLUE, if (lost) palette.danger else palette.good) { model.openInbox() }
-        services.forEach { service -> ServiceIcon(service.name, service.look.icon, service.look.hue, service.dot()) { model.enter(service) } }
-        model.hub.menus.forEach { source ->
-            val (icon, hue) = noticeIcon(source.kind, source.name)
-            ServiceIcon(source.name, icon, hue, source.menuDot()) { model.menu.open(source) }
+        model.shownModules.filter { it.key != Module.HOME }.forEach { module ->
+            val (icon, hue) = module.look
+            val dot = when {
+                module.menu != null -> module.menu.menuDot()
+                module.service != null -> module.service.dot()
+                module.key == Module.MAIL -> if (lost) palette.danger else palette.good
+                else -> model.hub.komari.orEmpty().map { it.dot() }.let { dots -> dots.firstOrNull { it == palette.danger } ?: dots.firstOrNull { it == palette.warning } ?: dots.firstOrNull() }
+            }
+            ModuleIcon(module.name, icon, hue, dot) { model.enter(module) }
         }
     }
 }
 
 @Composable
-private fun ServiceIcon(name: String, icon: ImageVector, hue: Hue, dot: Color?, onClick: () -> Unit) {
+private fun ModuleIcon(name: String, icon: ImageVector, hue: Hue, dot: Color?, onClick: () -> Unit) {
     val press = rememberPress(0.94f)
     Column(
         press.shrink.width(70.dp).tap(press, shade = false, onClick = onClick).semantics(mergeDescendants = true) {}.padding(vertical = 4.dp),

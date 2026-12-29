@@ -28,7 +28,7 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
 
     private fun open(text: String, vararg spots: Spot) {
         fake.hub.addNpm()
-        openPanel("npm", "项需要留意", *spots)
+        openPanel("npm", "blog.example.net", *spots)
         find(text)
         waitFor(text)
     }
@@ -113,17 +113,15 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
         start()
         waitFor("示例主证书 证书还剩 3 天")
         shot("npm-attention")
-        rule.onNodeWithContentDescription(Tab.SERVICES.label).performClick()
-        waitFor("8 个站点")
-        shot("npm-in-services")
-        tap("反向代理")
-        waitFor("2 项需要留意")
+        switchTo("反向代理")
         waitFor("blog.example.net")
+        waitFor("需要处理")
         shot("npm-home")
         press("出错")
         waitUntil { model.panel.npm.shown.map { it.title } == listOf("git.example.com") }
         rule.runOnIdle { model.panel.npm.filter = SiteFilter.All }
-        rule.runOnIdle { model.panel.npm.keyword = "10.0.0.6" }
+        rule.onNodeWithContentDescription("搜索").performClick()
+        type("搜索域名或转发地址", "10.0.0.6")
         waitUntil { model.panel.npm.shown.map { it.title } == listOf("music.example.com") }
         press("music.example.com")
         waitFor("运行中")
@@ -142,8 +140,8 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
         rule.onAllNodesWithText("删除").onLast().performClick()
         waitUntil { model.panel.pages.isEmpty() }
         assertTrue("DELETE nginx/proxy-hosts/6" in npm.requests)
-        back()
-        waitUntil { model.panel.service == null }
+        tap("取消")
+        waitFor("blog.example.net")
     }
 
     @Test
@@ -183,7 +181,7 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `新增各种站点后直接打开`() {
         open("blog.example.net")
-        rule.onNodeWithContentDescription("新增").performClick()
+        rule.onNodeWithContentDescription("新增站点").performClick()
         waitFor("把域名转发到内网的服务")
         shot("npm-new")
         rule.onAllNodesWithText("代理站点").onLast().performClick()
@@ -221,7 +219,9 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `查看、续期和申请证书`() {
-        open("需要处理", Spot("certificates"))
+        open("blog.example.net")
+        dock(Tab.CERTS)
+        waitFor("需要处理")
         shot("npm-certs")
         press("示例主证书")
         waitFor("DNS（cloudflare）")
@@ -254,7 +254,8 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `访问控制、用户、默认站点和日志`() {
-        open("仅自己", Spot("access-lists"))
+        open("blog.example.net")
+        dock(Tab.ACCESS)
         press("仅自己")
         waitFor("密码不变")
         shot("npm-access")
@@ -270,7 +271,7 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
         assertFalse(items.getJSONObject(0).has("hint"))
         assertEquals("friend", items.getJSONObject(1).getString("username"))
 
-        rule.runOnIdle { model.panel.backTo(0); model.panel.go("more") }
+        rule.runOnIdle { model.panel.backTo(0); model.tab = Tab.NPM_MORE }
         waitFor("用户和权限")
         shot("npm-more")
         press("用户和权限")

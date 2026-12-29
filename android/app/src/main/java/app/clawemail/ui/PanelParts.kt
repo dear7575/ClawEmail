@@ -1,14 +1,17 @@
 package app.clawemail.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -31,34 +34,81 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import android.content.Intent
 import app.clawemail.AppModel
-import app.clawemail.Spot
-import app.clawemail.data.HubService
+import app.clawemail.PanelModel
+import app.clawemail.Tab
 import app.clawemail.data.readable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 
-/** 服务的主页和依次打开的页面，一层盖一层。 */
-@Composable
-fun PanelStack(model: AppModel, service: HubService, backEnabled: Boolean) = Layer(model, service, null, 0, backEnabled)
+/** 底栏上的一个页面：顶栏和底栏由外壳显示，这里只有内容。 */
+class Root(val model: AppModel, val list: LazyListState, val top: Dp)
 
 @Composable
-private fun Layer(model: AppModel, service: HubService, spot: Spot?, depth: Int, backEnabled: Boolean) {
-    val panel = model.panel
-    val next = panel.pages.getOrNull(depth)
-    // 关闭动画期间仍显示刚才的页面。
-    var last by remember { mutableStateOf(next) }
-    if (next != null) last = next
-    val push = rememberPush(next != null)
-    androidx.compose.foundation.layout.Box(Modifier.beneath(push).then(if (next != null) Modifier.clearAndSetSemantics {} else Modifier)) {
-        when (service.kind) {
-            "npm" -> NpmPage(model, spot)
-            "substore" -> SubStorePage(model, spot)
-            "renewlet" -> RenewletPage(model, spot)
+fun RootPage(root: Root, content: LazyListScope.() -> Unit) = PullList(root.model, root.list, root.top, content = content)
+
+/** 服务在底栏上的页面。 */
+@Composable
+fun PanelRoot(root: Root) {
+    val panel = root.model.panel
+    val npm = panel.npm
+    val store = panel.store
+    val renewlet = panel.renewlet
+    // 几个页面共用一份内容，切换时不重新读取。
+    when (root.model.tab.kind) {
+        "npm" -> Repeat(panel.service?.id, panel.version, everyMs = 60_000) { npm.load() }
+        "substore" -> {
+            Repeat(panel.service?.id, panel.version, everyMs = 60_000) { store.load() }
+            LaunchedEffect(panel.service?.id, panel.version) { store.loadFlows() }
         }
+        "renewlet" -> Repeat(panel.service?.id, panel.version, everyMs = 120_000) { renewlet.load() }
     }
-    PushLayer(next != null, push, { panel.backTo(depth) }, backEnabled = backEnabled && panel.pages.size == depth + 1) {
-        last?.let { androidx.compose.runtime.key(it) { Layer(model, service, it, depth + 1, backEnabled) } }
+    when (root.model.tab) {
+        Tab.SITES -> SitesPage(root, npm)
+        Tab.CERTS -> CertsPage(root, npm)
+        Tab.ACCESS -> AccessPage(root, npm)
+        Tab.NPM_MORE -> NpmMorePage(root)
+        Tab.SUBS -> SubsPage(root, store)
+        Tab.FILES -> FilesPage(root, store)
+        Tab.SHARES -> SharesPage(root, store)
+        Tab.STORE_MORE -> StoreMorePage(root, store)
+        Tab.RENEWALS -> RenewalsPage(root)
+        Tab.CALENDAR -> CalendarPage(root)
+        Tab.STATS -> SpendingPage(root)
+        Tab.RENEW_MORE -> RenewletMorePage(root)
+        else -> Unit
+    }
+}
+
+/** 内容还没读到时显示进度或失败原因；读到以后又出错的，把原因放在最上面。 */
+fun LazyListScope.state(ready: Boolean, error: String?, panel: PanelModel): Boolean {
+    if (!ready) item(key = "state") { error?.let { EmptyState("读取失败", it, "重试", panel::reload) } ?: Loading() }
+    else if (error != null) block(14.dp) { Label(error, Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 3) }
+    return ready
+}
+
+/** 从底栏页面依次打开的页面，一层盖一层；[depth] 是第几层。 */
+@Composable
+fun PanelLayer(model: AppModel, push: PushMotion, modifier: Modifier = Modifier, backEnabled: Boolean, depth: Int = 0) {
+    val panel = model.panel
+    val spot = panel.pages.getOrNull(depth)
+    // 关闭动画期间仍显示刚才的页面。
+    var last by remember { mutableStateOf(spot) }
+    if (spot != null) last = spot
+    PushLayer(spot != null, push, { panel.backTo(depth) }, modifier, backEnabled = backEnabled && panel.pages.size == depth + 1) {
+        val shown = last ?: return@PushLayer
+        key(shown) {
+            val covered = panel.pages.size > depth + 1
+            val above = rememberPush(covered)
+            Box(Modifier.beneath(above).then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) {
+                when (panel.service?.kind) {
+                    "npm" -> NpmPage(model, shown)
+                    "substore" -> SubStorePage(model, shown)
+                    "renewlet" -> RenewletPage(model, shown)
+                }
+            }
+            PanelLayer(model, above, backEnabled = backEnabled, depth = depth + 1)
+        }
     }
 }
 

@@ -131,6 +131,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
                 services = overview.services
                 encryption = overview.encryption
                 servicesError = null
+                model.followService(overview.services)
                 if (!recentLoaded) loadRecent()
                 openNode = openNode?.let { old -> nodes.firstOrNull { it.key == old.key } ?: old }
                 if (group != null && nodes.none { it.group == group }) group = null

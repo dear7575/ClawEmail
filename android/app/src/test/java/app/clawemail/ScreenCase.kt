@@ -1,6 +1,8 @@
 package app.clawemail
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
@@ -82,10 +84,30 @@ abstract class ScreenCase(private val theme: String) {
         rule.waitForIdle()
     }
 
-    protected fun openDuck() {
-        rule.onNodeWithContentDescription("邮件").performClick()
+    /** 从左上角切换到某个模块。 */
+    protected fun switchTo(name: String) {
+        waitUntil { model.shownModules.any { it.name == name } }
+        rule.onNodeWithContentDescription("切换模块", substring = true).performClick()
+        waitFor("调整顺序和隐藏")
+        rule.onAllNodesWithText(name).onLast().performClick()
+        gone("调整顺序和隐藏")
+    }
+
+    /** 点底栏上的页面。 */
+    protected fun dock(tab: Tab) {
+        rule.onAllNodes(hasText(tab.label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).onLast().performClick()
+        waitUntil { model.tab == tab }
         rule.waitForIdle()
-        tap("Duck 地址")
+    }
+
+    protected fun openMail() {
+        switchTo("邮件")
+        waitUntil { model.tab == Tab.INBOX }
+    }
+
+    protected fun openDuck() {
+        openMail()
+        dock(Tab.DUCK)
     }
 
     protected fun shot(name: String) {
@@ -116,12 +138,12 @@ abstract class ScreenCase(private val theme: String) {
 
     // ---------- 服务的页面 ----------
 
-    /** 打开服务，等主页出现 [home]，再依次进入 [spots] 这些页面。 */
+    /** 打开服务，等第一页出现 [home]，再依次进入 [spots] 这些页面。 */
     protected fun openPanel(kind: String, home: String, vararg spots: Spot) {
         start()
         waitFor("个新验证码")
         waitUntil { model.hub.services?.any { it.kind == kind && it.nodes != null } == true }
-        rule.runOnIdle { model.panel.open(model.hub.services!!.first { it.kind == kind }) }
+        rule.runOnIdle { model.enter(model.hub.services!!.first { it.kind == kind }) }
         waitFor(home)
         spots.forEach { spot ->
             rule.runOnIdle { model.panel.go(spot.page, spot.id) }

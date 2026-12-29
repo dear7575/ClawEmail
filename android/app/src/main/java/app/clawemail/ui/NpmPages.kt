@@ -38,20 +38,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneOffset
 
-/** Nginx Proxy Manager 的页面；[spot] 为空时是主页。 */
+/** Nginx Proxy Manager 的下级页面。 */
 @Composable
-fun NpmPage(model: AppModel, spot: Spot?) {
+fun NpmPage(model: AppModel, spot: Spot) {
     val panel = model.panel
     val npm = panel.npm
     val back = panel::back
-    val id = spot?.id
-    when (spot?.page) {
-        null -> NpmHome(model, npm)
-        "certificates" -> if (id == null) CertsPage(model, npm, back) else CertPage(model, npm, id.toIntOrNull() ?: 0, back)
+    val id = spot.id
+    when (spot.page) {
+        "certificates" -> CertPage(model, npm, id?.toIntOrNull() ?: 0, back)
         "new-certificate" -> CertForm(model, back)
         "edit" -> SiteForm(model, npm, id.orEmpty(), back)
-        "access-lists" -> if (id == null) AccessPage(model, npm, back) else AccessForm(model, npm, id, back)
-        "more" -> MorePage(model, back)
+        "access-lists" -> AccessForm(model, npm, id.orEmpty(), back)
         "users" -> if (id == null) UsersPage(model, back) else UserForm(model, id, back)
         "default-site" -> DefaultSitePage(model, back)
         "audit-log" -> AuditPage(model, back)
@@ -60,75 +58,55 @@ fun NpmPage(model: AppModel, spot: Spot?) {
     }
 }
 
-// ---------- 主页 ----------
+// ---------- 站点列表 ----------
 
 @Composable
-private fun NpmHome(model: AppModel, npm: NpmModel) {
-    val panel = model.panel
-    val service = panel.service
-    Repeat(service?.id, panel.version, everyMs = 60_000) { npm.load() }
-    var adding by remember { mutableStateOf(false) }
-    PageFrame(service?.name.orEmpty(), panel::close, action = { RoundButton(Glyph.Plus, "新增") { adding = true } }) {
-        val sites = npm.sites
-        if (sites == null) {
-            item { npm.error?.let { EmptyState("读取失败", it, "重试", panel::reload) } ?: Loading() }
-            return@PageFrame
+fun SitesPage(root: Root, npm: NpmModel) {
+    val panel = root.model.panel
+    RootPage(root) {
+        if (!state(npm.sites != null, npm.error, panel)) return@RootPage
+        val sites = npm.sites.orEmpty()
+        if (sites.isEmpty()) {
+            item { EmptyState("还没有站点", "点右下角的加号，添加第一个代理站点。") }
+            return@RootPage
         }
-        // 概况每分钟更新一次，用它的提醒，和总览里显示的保持一致。
-        val issues = model.hub.services.orEmpty().firstOrNull { it.id == service?.id }?.issues.orEmpty()
-        npm.error?.let { block(14.dp) { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 3) } }
-        block(14.dp) {
-            LeadCard(
-                Glyph.Globe, if (issues.isEmpty()) Hue.PURPLE else if (issues.any { it.bad }) Hue.RED else Hue.AMBER,
-                if (issues.isEmpty()) "全部正常" else "${issues.size} 项需要留意", "${sites.size} 个站点 · ${npm.certs.size} 张证书",
-            ) {
-                issues.forEach { issue ->
-                    Divider(14.dp)
-                    SettingRow(issue.title, note = issue.note.lines().first().ifEmpty { null }, go = Go.NEXT, tint = if (issue.bad) palette.danger else null) {
-                        panel.go(issue.target.substringBefore('/'), issue.target.substringAfter('/'))
+        item(key = "chips") { SiteChips(npm, sites) }
+        val shown = npm.shown
+        if (shown.isEmpty()) item { EmptyState("没有找到站点") }
+        fun section(title: String?, list: List<Site>, top: Int) {
+            if (list.isNotEmpty()) block(top.dp) {
+                Group(title) {
+                    list.forEachIndexed { index, site ->
+                        if (index > 0) Divider(14.dp)
+                        val state = siteState(site)
+                        // 出错的直接写原因，不用点进去看。
+                        val reason = site.failure?.takeIf { site.enabled }?.lines()?.firstOrNull { it.isNotBlank() }?.trim()
+                        SettingRow(
+                            site.title, note = reason ?: site.target, noteColor = if (reason != null) palette.danger else null,
+                            value = if (site.running) null else state.first, valueColor = state.second, dot = state.second, go = Go.NEXT,
+                        ) { panel.go(site.kind.path, "${site.id}") }
                     }
                 }
             }
         }
-        block(12.dp) {
-            Group {
-                SettingRow("证书", Glyph.Lock, value = "${npm.certs.size} 张", go = Go.NEXT) { panel.go("certificates") }
-                Divider()
-                SettingRow("访问控制", Glyph.Shield, value = if (npm.lists.isEmpty()) "未使用" else "${npm.lists.size} 个", go = Go.NEXT) { panel.go("access-lists") }
-                Divider()
-                SettingRow("用户、默认站点和日志", Glyph.Tune, go = Go.NEXT) { panel.go("more") }
-            }
-        }
-        if (sites.isEmpty()) {
-            item { EmptyState("还没有站点", "点右上角的加号，添加第一个代理站点。") }
-            return@PageFrame
-        }
-        item { SiteChips(npm, sites) }
-        if (sites.size > 8) block(4.dp) { Field(npm.keyword, { npm.keyword = it }, "搜索域名或转发地址", minHeight = 42.dp, leading = Glyph.Search, clearable = true) }
-        val shown = npm.shown
-        if (shown.isEmpty()) item { EmptyState("没有找到站点") } else block(10.dp) {
-            Group {
-                shown.forEachIndexed { index, site ->
-                    if (index > 0) Divider(14.dp)
-                    val state = siteState(site)
-                    SettingRow(site.title, note = site.target, value = if (site.running) null else state.first, valueColor = state.second, dot = state.second, go = Go.NEXT) { panel.go(site.kind.path, "${site.id}") }
-                }
-            }
+        val (broken, fine) = shown.partition { it.enabled && it.failure != null }
+        section("需要处理", broken, 14)
+        val kinds = fine.groupBy { it.kind }
+        kinds.entries.forEachIndexed { index, (kind, list) ->
+            section(if (kinds.size > 1 || broken.isNotEmpty()) kind.label else null, list, if (index == 0 && broken.isEmpty()) 14 else 20)
         }
     }
-    if (adding) Sheet("新增", { adding = false }) {
-        Card(radius = 16.dp) {
-            val rows = SiteKind.entries.map { it to siteIcon(it) }
-            rows.forEach { (kind, icon) ->
-                SettingRow(kind.label, icon, note = siteNote(kind)) {
-                    adding = false
-                    panel.go("edit", "${kind.path}/new")
-                }
-                Divider()
-            }
-            SettingRow("证书", Glyph.Lock, note = "申请 Let's Encrypt 证书，或上传自己的") {
-                adding = false
-                panel.go("new-certificate")
+}
+
+/** 选择新增哪种站点。 */
+@Composable
+fun NewSiteSheet(model: AppModel, onDismiss: () -> Unit) = Sheet("新增站点", onDismiss) {
+    Card(radius = 16.dp) {
+        SiteKind.entries.forEachIndexed { index, kind ->
+            if (index > 0) Divider()
+            SettingRow(kind.label, siteIcon(kind), note = siteNote(kind)) {
+                onDismiss()
+                model.panel.go("edit", "${kind.path}/new")
             }
         }
     }
@@ -157,12 +135,12 @@ private fun siteState(site: Site) = when {
 
 @Composable
 private fun SiteChips(npm: NpmModel, sites: List<Site>) = Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp),
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp),
 ) {
     @Composable
     fun chip(text: String, filter: SiteFilter, always: Boolean = false) {
         val count = sites.count { npm.matches(it, filter) }
-        if (always || count > 0) Chip(text, npm.filter == filter, count) { npm.filter = filter }
+        if (always || count > 0) Chip(text, npm.filter == filter, count, palette.card) { npm.filter = filter }
     }
     chip("全部", SiteFilter.All, always = true)
     chip("运行中", SiteFilter.Running)
@@ -276,6 +254,9 @@ private fun secureFacts(model: AppModel, npm: NpmModel, site: Site): List<Fact> 
 
 private const val WARN_DAYS = 14
 
+/** 快到期或已过期，需要留意的证书。 */
+val NpmModel.dueCerts get() = certs.filter { (it.daysLeft() ?: 999) <= WARN_DAYS }
+
 private fun leftText(cert: Cert): String {
     val days = cert.daysLeft() ?: return "时间未知"
     return if (days < 0) "已过期" else if (days == 0L) "今天到期" else "还剩 $days 天"
@@ -289,14 +270,15 @@ private fun leftColor(cert: Cert) = when (cert.daysLeft() ?: 999) {
 }
 
 @Composable
-private fun CertsPage(model: AppModel, npm: NpmModel, onBack: () -> Unit) {
-    val panel = model.panel
-    PageFrame("证书", onBack, action = { RoundButton(Glyph.Plus, "新增证书") { panel.go("new-certificate") } }) {
+fun CertsPage(root: Root, npm: NpmModel) {
+    val panel = root.model.panel
+    RootPage(root) {
+        if (!state(npm.sites != null, npm.error, panel)) return@RootPage
         if (npm.certs.isEmpty()) {
             item { EmptyState("还没有证书", "可以申请免费的 Let's Encrypt 证书，或上传自己的。", "新增证书") { panel.go("new-certificate") } }
-            return@PageFrame
+            return@RootPage
         }
-        val due = npm.certs.filter { (it.daysLeft() ?: 999) <= WARN_DAYS }
+        val due = npm.dueCerts
         val rest = npm.certs - due.toSet()
         fun section(title: String, certs: List<Cert>, note: String? = null, top: Int = 20) {
             if (certs.isNotEmpty()) block(top.dp) {
@@ -359,8 +341,8 @@ private fun CertPage(model: AppModel, npm: NpmModel, id: Int, onBack: () -> Unit
 // ---------- 更多 ----------
 
 @Composable
-private fun MorePage(model: AppModel, onBack: () -> Unit) = PageFrame("更多", onBack) {
-    val panel = model.panel
+fun NpmMorePage(root: Root) = RootPage(root) {
+    val panel = root.model.panel
     block(14.dp) {
         Group {
             SettingRow("用户和权限", Glyph.User, go = Go.NEXT) { panel.go("users") }

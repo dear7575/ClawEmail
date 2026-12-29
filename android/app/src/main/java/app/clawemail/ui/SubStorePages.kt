@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,9 +34,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.clawemail.AppModel
+import app.clawemail.PanelModel
 import app.clawemail.Preview
 import app.clawemail.Spot
 import app.clawemail.SubStoreModel
+import app.clawemail.Tab
 import app.clawemail.data.CLIENTS
 import app.clawemail.data.Flow
 import app.clawemail.data.Share
@@ -57,20 +58,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 
-/** Sub-Store 的页面；[spot] 为空时是主页。 */
+/** Sub-Store 的下级页面。 */
 @Composable
-fun SubStorePage(model: AppModel, spot: Spot?) {
+fun SubStorePage(model: AppModel, spot: Spot) {
     val panel = model.panel
     val store = panel.store
     val back = panel::back
-    val id = spot?.id.orEmpty()
-    when (spot?.page) {
-        null -> StoreHome(model, store)
+    val id = spot.id.orEmpty()
+    when (spot.page) {
         "edit" -> StoreForm(model, store, StoreKind.of(id.substringBefore('/')), id.substringAfter('/', ""), back)
         "preview" -> PreviewPage(model, store, back)
         "task" -> TaskPage(model, store, id, back)
         "edit-task" -> TaskForm(model, store, id, back)
-        "shares" -> SharesPage(model, store, back)
         "archives" -> ArchivesPage(model, back)
         "sort" -> SortPage(model, store, back)
         "tags" -> TagsPage(model, back)
@@ -86,89 +85,103 @@ fun storeIcon(kind: StoreKind) = when (kind) {
     StoreKind.FILE -> Glyph.File
 }
 
-// ---------- 主页 ----------
+// ---------- 底栏页面 ----------
+
+/** 按标签筛选；没有用到标签时不显示。 */
+private fun LazyListScope.tagChips(store: SubStoreModel) {
+    val tags = store.tags
+    if (tags.isNotEmpty()) item(key = "tags") {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
+            Chip("全部", store.tag == null, fill = palette.card) { store.tag = null }
+            tags.forEach { tag -> Chip(tag, store.tag == tag, fill = palette.card) { store.tag = tag } }
+        }
+    }
+}
+
+private fun LazyListScope.itemRows(panel: PanelModel, store: SubStoreModel, kind: StoreKind, title: String?, top: Int) {
+    val list = store.shown(kind)
+    if (list.isNotEmpty()) block(top.dp) {
+        Group(title) {
+            list.forEachIndexed { index, one ->
+                if (index > 0) Divider(60.dp)
+                TileRow(one.title, itemNote(store, one), { IconTile(storeIcon(kind), Hue.TEAL, 34.dp) }, "") { panel.go(kind.one, one.name) }
+            }
+        }
+    }
+}
 
 @Composable
-private fun StoreHome(model: AppModel, store: SubStoreModel) {
-    val panel = model.panel
-    val service = panel.service
-    val work = rememberCoroutineScope()
-    Repeat(service?.id, panel.version, everyMs = 60_000) { store.load() }
-    LaunchedEffect(service?.id, panel.version) { store.loadFlows() }
-    var adding by remember { mutableStateOf(false) }
-    PageFrame(service?.name.orEmpty(), panel::close, action = { RoundButton(Glyph.Plus, "新增") { adding = true } }) {
-        val items = store.items
-        if (items == null) {
-            item { store.error?.let { EmptyState("读取失败", it, "重试", panel::reload) } ?: Loading() }
-            return@PageFrame
+fun SubsPage(root: Root, store: SubStoreModel) {
+    val panel = root.model.panel
+    RootPage(root) {
+        if (!state(store.items != null, store.error, panel)) return@RootPage
+        if (store.of(StoreKind.SUB).isEmpty() && store.of(StoreKind.COLLECTION).isEmpty()) {
+            item { EmptyState("还没有订阅", "点右下角的加号，添加机场的订阅链接或自己的节点。") }
+            return@RootPage
         }
-        store.error?.let { block(14.dp) { Label(it, Type.facts, Modifier.padding(horizontal = 6.dp), palette.danger, lines = 3) } }
-        val tags = store.tags
-        if (tags.isNotEmpty()) item {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp), Arrangement.spacedBy(8.dp)) {
-                Chip("全部", store.tag == null) { store.tag = null }
-                tags.forEach { tag -> Chip(tag, store.tag == tag) { store.tag = tag } }
-            }
-        }
-        if (items.values.all { it.isEmpty() }) item { EmptyState("还没有订阅", "点右上角的加号，添加机场的订阅链接或自己的节点。") }
+        tagChips(store)
         val subs = store.shown(StoreKind.SUB)
-        if (subs.isNotEmpty()) {
-            item {
-                SectionBar("订阅", subs.size, top = 14.dp, action = if (store.flowBusy) "正在刷新" else "刷新流量") {
-                    if (!store.flowBusy) work.launch { model.show(store.loadFlows(fresh = true) ?: "流量已更新") }
-                }
-            }
-            block(0.dp) {
-                Group {
-                    subs.forEachIndexed { index, sub ->
-                        if (index > 0) Divider(14.dp)
-                        SubRow(sub, store.flows[sub.name], store.flowBusy) { panel.go("sub", sub.name) }
-                    }
+        if (subs.isNotEmpty()) block(14.dp) {
+            Group("订阅") {
+                subs.forEachIndexed { index, sub ->
+                    if (index > 0) Divider(14.dp)
+                    SubRow(sub, store.flows[sub.name], store.flowBusy) { panel.go("sub", sub.name) }
                 }
             }
         }
-        for (kind in listOf(StoreKind.COLLECTION, StoreKind.FILE)) {
-            val list = store.shown(kind)
-            if (list.isEmpty()) continue
-            item { SectionBar(kind.label, list.size) }
-            block(0.dp) {
-                Group {
-                    list.forEachIndexed { index, one ->
-                        if (index > 0) Divider(60.dp)
-                        TileRow(one.title, itemNote(store, one), { IconTile(storeIcon(kind), Hue.TEAL, 34.dp) }, "") { panel.go(kind.one, one.name) }
-                    }
+        itemRows(panel, store, StoreKind.COLLECTION, StoreKind.COLLECTION.label, if (subs.isEmpty()) 14 else 20)
+        if (subs.isEmpty() && store.shown(StoreKind.COLLECTION).isEmpty()) item { EmptyState("没有找到订阅") }
+    }
+}
+
+@Composable
+fun FilesPage(root: Root, store: SubStoreModel) = RootPage(root) {
+    if (!state(store.items != null, store.error, root.model.panel)) return@RootPage
+    if (store.of(StoreKind.FILE).isEmpty()) {
+        item { EmptyState("还没有文件", "可以放客户端配置、规则等文本，用链接直接引用。", "新增文件") { root.model.panel.go("edit", "file/") } }
+        return@RootPage
+    }
+    tagChips(store)
+    itemRows(root.model.panel, store, StoreKind.FILE, null, 14)
+    if (store.shown(StoreKind.FILE).isEmpty()) item { EmptyState("没有找到文件") }
+}
+
+@Composable
+fun StoreMorePage(root: Root, store: SubStoreModel) {
+    val model = root.model
+    val panel = model.panel
+    val work = rememberCoroutineScope()
+    RootPage(root) {
+        block(14.dp) {
+            Group("同步到 Gist", if (store.tasks.isEmpty()) "定时把订阅或文件上传到 GitHub Gist，客户端从那里读取。" else null) {
+                store.tasks.forEach { task ->
+                    TileRow(shownName(task), taskNote(store, task), { IconTile(Glyph.Upload, Hue.TEAL, 34.dp) }, shortTime(taskTime(task))) { panel.go("task", task.getString("name")) }
+                    Divider(14.dp)
                 }
+                if (store.tasks.isNotEmpty()) {
+                    SettingRow("全部同步", Glyph.Sync) {
+                        work.launch {
+                            model.show("正在同步")
+                            panel.send("GET", "sync/artifacts", done = "同步完成")?.let(model::show)
+                        }
+                    }
+                    Divider()
+                }
+                SettingRow("新增同步任务", Glyph.Plus, go = Go.NEXT) { panel.go("edit-task") }
             }
         }
-        if (store.tasks.isNotEmpty() && store.tag == null) {
-            item {
-                SectionBar("同步到 Gist", store.tasks.size, action = "全部同步") {
-                    work.launch {
-                        model.show("正在同步")
-                        panel.send("GET", "sync/artifacts", done = "同步完成")?.let(model::show)
-                    }
-                }
-            }
-            block(0.dp) {
-                Group {
-                    store.tasks.forEachIndexed { index, task ->
-                        if (index > 0) Divider(60.dp)
-                        TileRow(shownName(task), taskNote(store, task), { IconTile(Glyph.Upload, Hue.TEAL, 34.dp) }, shortTime(taskTime(task))) { panel.go("task", task.getString("name")) }
-                    }
-                }
-            }
-        }
-        block(22.dp) {
-            Group {
-                SettingRow("分享链接", Glyph.Link, value = if (store.shares.isEmpty()) "没有" else "${store.shares.size} 个", go = Go.NEXT) { panel.go("shares") }
-                Divider()
-                SettingRow("归档", Glyph.Archive, note = "删除时可以先放在这里", go = Go.NEXT) { panel.go("archives") }
-                Divider()
+        block {
+            Group("整理") {
                 SettingRow("调整顺序", Glyph.Handle, go = Go.NEXT) { panel.go("sort") }
                 Divider()
                 SettingRow("标签", Glyph.Tag, go = Go.NEXT) { panel.go("tags") }
                 Divider()
-                SettingRow("清除缓存", Glyph.Sync, note = "下次使用时重新下载订阅和脚本") {
+                SettingRow("归档", Glyph.Archive, note = "删除时可以先放在这里", go = Go.NEXT) { panel.go("archives") }
+            }
+        }
+        block {
+            Group("维护") {
+                SettingRow("清除缓存", Glyph.Trash, note = "下次使用时重新下载订阅和脚本") {
                     work.launch { panel.send("GET", "utils/refresh", done = "缓存已清除")?.let(model::show) }
                 }
                 Divider()
@@ -178,18 +191,17 @@ private fun StoreHome(model: AppModel, store: SubStoreModel) {
             }
         }
     }
-    if (adding) Sheet("新增", { adding = false }) {
-        Card(radius = 16.dp) {
-            StoreKind.entries.forEach { kind ->
-                SettingRow(kind.label, storeIcon(kind), note = kindNote(kind)) {
-                    adding = false
-                    panel.go("edit", "${kind.one}/")
-                }
-                Divider()
-            }
-            SettingRow("同步任务", Glyph.Upload, note = "定时把结果上传到 GitHub Gist") {
-                adding = false
-                panel.go("edit-task")
+}
+
+/** 选择新增订阅还是组合订阅。 */
+@Composable
+fun NewSubSheet(model: AppModel, onDismiss: () -> Unit) = Sheet("新增", onDismiss) {
+    Card(radius = 16.dp) {
+        listOf(StoreKind.SUB, StoreKind.COLLECTION).forEachIndexed { index, kind ->
+            if (index > 0) Divider()
+            SettingRow(kind.label, storeIcon(kind), note = kindNote(kind)) {
+                onDismiss()
+                model.panel.go("edit", "${kind.one}/")
             }
         }
     }
@@ -318,7 +330,7 @@ private fun ItemPage(model: AppModel, store: SubStoreModel, kind: StoreKind, nam
             Facts("用在", parents.map { Fact(it.title, "组合订阅") { panel.go("collection", it.name) } } + tasks.map { Fact(shownName(it), "同步任务") { panel.go("task", it.getString("name")) } })
         }
         val shares = store.shares.filter { it.kind == kind && it.name == name }
-        if (shares.isNotEmpty()) block { Facts(null, listOf(Fact("已分享的链接", "${shares.size} 个") { panel.go("shares") })) }
+        if (shares.isNotEmpty()) block { Facts(null, listOf(Fact("已分享的链接", "${shares.size} 个") { panel.backTo(0); model.tab = Tab.SHARES })) }
         block { AppButton("删除", Modifier.fillMaxWidth(), ButtonKind.DANGER, Glyph.Trash, feel = Feel.HEAVY) { deleting = true } }
     }
     if (item != null && sharing) ShareSheet(model, store, item) { sharing = false }
@@ -466,12 +478,14 @@ private fun NodeSheet(model: AppModel, node: JSONObject, onDismiss: () -> Unit) 
 // ---------- 分享 ----------
 
 @Composable
-private fun SharesPage(model: AppModel, store: SubStoreModel, onBack: () -> Unit) {
+fun SharesPage(root: Root, store: SubStoreModel) {
+    val model = root.model
     val panel = model.panel
     var opened by remember { mutableStateOf<Share?>(null) }
     var copying by remember { mutableStateOf<Share?>(null) }
     var deleting by remember { mutableStateOf<Share?>(null) }
-    PageFrame("分享链接", onBack) {
+    RootPage(root) {
+        if (!state(store.items != null, store.error, panel)) return@RootPage
         val (ended, valid) = store.shares.sortedByDescending { it.created }.partition { it.ended() }
         if (store.shares.isEmpty()) item { EmptyState("还没有分享链接", "在订阅的详情页点“复制链接”就会生成一个。") }
         listOf("可以使用" to valid, "已失效" to ended).forEach { (title, list) ->

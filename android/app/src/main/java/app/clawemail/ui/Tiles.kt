@@ -88,18 +88,21 @@ fun Repeat(vararg keys: Any?, everyMs: Long, action: suspend () -> Unit) {
 val Tab.icon
     get() = when (this) {
         Tab.HOME -> Glyph.Home
-        Tab.MAIL -> Glyph.Mail
-        Tab.KOMARI -> Glyph.Server
         Tab.NOTICES -> Glyph.Bell
-        Tab.SERVICES -> Glyph.Apps
-    }
-
-val Tab.hue
-    get() = when (this) {
-        Tab.HOME, Tab.MAIL -> Hue.BLUE
-        Tab.KOMARI -> Hue.GREEN
-        Tab.NOTICES -> Hue.RED
-        Tab.SERVICES -> Hue.GRAY
+        Tab.INBOX -> Glyph.Inbox
+        Tab.DUCK -> Glyph.Shield
+        Tab.BOXES -> Glyph.At
+        Tab.KOMARI -> Glyph.Server
+        Tab.SITES -> Glyph.Globe
+        Tab.CERTS -> Glyph.Lock
+        Tab.ACCESS -> Glyph.Shield
+        Tab.SUBS -> Glyph.Feed
+        Tab.FILES -> Glyph.File
+        Tab.SHARES -> Glyph.Link
+        Tab.RENEWALS -> Glyph.Sync
+        Tab.CALENDAR -> Glyph.Calendar
+        Tab.STATS -> Glyph.Chart
+        Tab.NPM_MORE, Tab.STORE_MORE, Tab.RENEW_MORE -> Glyph.More
     }
 
 /** 可以接入的服务；[short] 用在位置窄的地方。 */

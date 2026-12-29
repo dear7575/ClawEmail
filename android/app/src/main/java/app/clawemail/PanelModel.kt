@@ -13,11 +13,11 @@ data class Spot(val page: String, val id: String? = null)
 
 /** 正在查看的服务：打开了哪些页面，以及读取和修改它的内容。 */
 class PanelModel(private val model: AppModel) {
-    /** 为空时没有打开；[HubService] 用作凭据，内容不随定时刷新变化。 */
+    /** 正在看或刚看过的服务；切换到别的模块后内容还留着，回来时不用重新等。 */
     var service by mutableStateOf<HubService?>(null)
         private set
 
-    /** 主页上面依次打开的页面。 */
+    /** 底栏页面上面依次打开的页面。 */
     var pages by mutableStateOf<List<Spot>>(emptyList())
         private set
 
@@ -30,9 +30,7 @@ class PanelModel(private val model: AppModel) {
     val renewlet = RenewletModel(this)
 
     fun open(target: HubService, issue: String = "") {
-        npm.clear()
-        store.clear()
-        renewlet.clear()
+        if (service?.id != target.id) clear()
         service = target
         pages = if (issue.isEmpty()) emptyList() else listOf(Spot(issue.substringBefore('/'), issue.substringAfter('/', "").ifEmpty { null }))
     }
@@ -52,7 +50,12 @@ class PanelModel(private val model: AppModel) {
     }
 
     fun back() {
-        if (pages.isEmpty()) close() else pages = pages.dropLast(1)
+        pages = pages.dropLast(1)
+    }
+
+    /** 换成刚读到的内容，例如改了名称。 */
+    fun follow(latest: HubService) {
+        service = latest
     }
 
     /** 退回到第 [depth] 层。 */
@@ -61,8 +64,15 @@ class PanelModel(private val model: AppModel) {
     }
 
     fun close() {
+        clear()
         service = null
         pages = emptyList()
+    }
+
+    private fun clear() {
+        npm.clear()
+        store.clear()
+        renewlet.clear()
     }
 
     fun reload() {

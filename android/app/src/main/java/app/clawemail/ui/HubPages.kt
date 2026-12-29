@@ -3,16 +3,12 @@ package app.clawemail.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -26,14 +22,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.clawemail.AppIcon
 import app.clawemail.AppModel
 import app.clawemail.Logo
-import app.clawemail.Tab
 import app.clawemail.data.NoticeLevel
 import app.clawemail.data.NoticeSource
 import app.clawemail.data.shortTime
@@ -143,8 +137,8 @@ private fun SourcePage(model: AppModel, source: NoticeSource, onBack: () -> Unit
         if (source.fromScript) block {
             Group(
                 "菜单",
-                if (source.menu) "菜单在“服务”页里打开，内容和按钮由脚本决定。"
-                else "脚本如果带有 TG 机器人菜单，改好接口地址和 Token 并重启后，菜单会出现在“服务”页。",
+                if (source.menu) "菜单在左上角的模块列表里打开，内容和按钮由脚本决定。"
+                else "脚本如果带有 TG 机器人菜单，改好接口地址和 Token 并重启后，菜单会出现在左上角的模块列表里。",
             ) {
                 SettingRow("连接状态", Glyph.Link, value = if (source.online) "已连上" else if (source.menu) "没有连上" else "没有菜单", dot = if (source.menu) source.menuDot() else null)
                 Divider()
@@ -190,64 +184,6 @@ private fun CopyField(title: String, text: String, onCopy: () -> Unit) = FieldGr
         Label(text, Type.value.digits, Modifier.weight(1f), lines = 2)
         Glyph(Glyph.Copy, 17.dp, "复制$title", palette.text3)
     }
-}
-
-// ---------- 底栏图标 ----------
-
-private val DOCK_ROW = 58.dp
-
-/** 调整底部栏：上面是实际效果，按住右侧拖动换位置。 */
-@Composable
-fun DockPage(model: AppModel, onBack: () -> Unit) = PageFrame("底栏图标", onBack) {
-    val middle = model.dock.drop(1).dropLast(1)
-    block(14.dp) {
-        Row(Modifier.fillMaxWidth().height(54.dp).clearAndSetSemantics {}, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            DockTabs(model.dock, Tab.HOME) {}
-            Box(Modifier.size(54.dp).glass(CircleShape, 10.dp), Alignment.Center) { Glyph(Glyph.Plus, 22.dp, tint = palette.text) }
-        }
-    }
-    block {
-        Group("底栏显示", "按住右边的横线拖动可以换位置。移除后仍可以从“服务”页进入。") {
-            DockRow(Tab.HOME, null)
-            DockOrder({ model.dock.drop(1).dropLast(1) }, model::arrangeDock)
-            Divider(64.dp)
-            DockRow(Tab.SERVICES, null)
-        }
-    }
-    val rest = AppModel.MOVABLE - middle.toSet()
-    if (rest.isNotEmpty()) block {
-        Group("可以换上") {
-            rest.forEachIndexed { index, tab ->
-                if (index > 0) Divider(64.dp)
-                DockRow(tab, DockAction(Glyph.Plus, "添加", palette.good) { model.arrangeDock(middle + tab) })
-            }
-        }
-    }
-}
-
-private class DockAction(val icon: ImageVector, val name: String, val color: Color, val run: () -> Unit)
-
-@Composable
-private fun DockOrder(current: () -> List<Tab>, onChange: (List<Tab>) -> Unit) = Reorder(current, { it }, Tab::label, DOCK_ROW, onChange, 64.dp) { tab, handle ->
-    DockRow(tab, DockAction(Glyph.Minus, "移除", palette.danger) { onChange(current() - tab) }, handle)
-}
-
-@Composable
-private fun DockRow(tab: Tab, action: DockAction?, handle: (@Composable () -> Unit)? = null) = Row(
-    Modifier.fillMaxWidth().height(DOCK_ROW).padding(start = 6.dp, end = if (handle == null) 14.dp else 4.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    if (action == null) Box(Modifier.width(40.dp)) else {
-        val press = rememberPress(0.9f)
-        Box(Modifier.size(40.dp).tap(press, shade = false, label = "${action.name}${tab.label}", onClick = action.run), Alignment.Center) {
-            Box(press.shrink.size(20.dp).clip(CircleShape).background(action.color), Alignment.Center) { Glyph(action.icon, 14.dp, "${action.name}${tab.label}", Color.White) }
-        }
-    }
-    IconTile(tab.icon, tab.hue, 36.dp)
-    Label(tab.label, Type.row, Modifier.weight(1f).padding(start = 4.dp))
-    if (action == null) Label("固定", Type.value, color = palette.text3)
-    handle?.invoke()
 }
 
 // ---------- 图标 ----------

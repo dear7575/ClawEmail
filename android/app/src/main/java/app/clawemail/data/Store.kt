@@ -25,10 +25,15 @@ class Store(context: Context) {
         get() = prefs.getString("icon", null) ?: if (prefs.getBoolean("lightIcon", false)) "A-light" else "A-dark"
         set(value) = prefs.edit { putString("icon", value) }
 
-    /** 底部栏中间的图标，用逗号隔开；为 null 时使用默认的。 */
-    var dock: String?
-        get() = prefs.getString("dock", null)
-        set(value) = prefs.edit { putString("dock", value) }
+    /** 模块的顺序和隐藏了哪些，格式见 ModuleOrder。 */
+    var modules: String?
+        get() = prefs.getString("modules", null)
+        set(value) = prefs.edit { putString("modules", value) }
+
+    /** 打开 App 时先显示的模块，为 null 时是总览。 */
+    var start: String?
+        get() = prefs.getString("start", null)
+        set(value) = prefs.edit { putString("start", value) }
 
     /** 为真时与服务器保持连接（有常驻通知），为假时使用系统推送。 */
     var keepConnected by flag("keepConnected", false)
