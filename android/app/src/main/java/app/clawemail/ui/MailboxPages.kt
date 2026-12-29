@@ -1,17 +1,15 @@
 package app.clawemail.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,9 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.clawemail.AppModel
 import app.clawemail.SettingsPage
@@ -58,28 +58,30 @@ fun MailboxScreen(model: AppModel, list: LazyListState, top: Dp) {
     var opened by remember { mutableStateOf<Mailbox?>(null) }
     val work = rememberCoroutineScope()
     val summaries = remember { Summaries(model, work) }
-    val word = model.boxKeyword.trim()
-    val all = model.mailboxes
+    val word = model.mail.boxKeyword.trim()
+    val all = model.mail.mailboxes
     // 收到新邮件后重新读取数量。
-    LaunchedEffect(model.home) { summaries.refresh() }
+    LaunchedEffect(model.mail.home) { summaries.refresh() }
     PullList(model, list, top) {
         if (all.isEmpty()) {
-            item { if (model.home.loaded) EmptyState("还没有邮箱", "绑定 Claw 账号后会自动同步。", "添加账号") { model.settings = SettingsPage.CLAW_LINK } else Loading() }
+            item { if (model.mail.home.loaded) EmptyState("还没有邮箱", "绑定 Claw 账号后会自动同步。", "添加账号") { model.openSettings(SettingsPage.CLAW_LINK) } else Loading() }
             return@PullList
         }
         if (word.isEmpty()) item(key = "all") {
-            BoxRow("全部邮箱", "${all.size} 个邮箱", model.home.unreadTotal, model.scope == null, { IconTile(Glyph.Layers, Hue.BLUE) }, {}) { model.showMailbox(null) }
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                Card { BoxRow("全部邮箱", "${all.size} 个邮箱", model.mail.home.unreadTotal, model.mail.scope == null, { IconTile(Glyph.Layers, Hue.BLUE, 34.dp) }, {}) { model.mail.showMailbox(null) } }
+            }
         }
-        val connections = model.server.connections.orEmpty()
+        val connections = model.mail.server.connections.orEmpty()
         val shown = all.filter { word.isEmpty() || it.email.contains(word, ignoreCase = true) }
         listOf("Claw 邮箱" to shown.filter { !it.fromMailpit }.sortedByDescending { box -> connections.any { it.isRoot(box) } }, "Mailpit 邮箱" to shown.filter { it.fromMailpit }).forEach { (title, boxes) ->
             if (boxes.isEmpty()) return@forEach
             item(key = title) { SectionBar(title, boxes.size, 14.dp) }
-            items(boxes, key = { it.key }) { box ->
+            cardItems(boxes, { it.key }) { box ->
                 LaunchedEffect(box.key) { summaries.want(box) }
                 val summary = summaries.of(box)
                 val note = if (box.status != "active") "已停用" else summary?.let { it.subject ?: "还没有邮件" }
-                BoxRow(box.email, note.orEmpty(), summary?.unread ?: 0, model.scope?.key == box.key, { Avatar(box.email) }, { opened = box }) { model.showMailbox(box) }
+                BoxRow(box.email, note.orEmpty(), summary?.unread ?: 0, model.mail.scope?.key == box.key, { Avatar(box.email, 34.dp) }, { opened = box }) { model.mail.showMailbox(box) }
             }
         }
         if (shown.isEmpty()) item { EmptyState("没有找到相关邮箱", "换个关键词试试。") }
@@ -100,7 +102,7 @@ private fun BoxRow(name: String, note: String, unread: Int, current: Boolean, le
         ) {
             vibrate(Feel.TAP)
             onClick()
-        }.padding(horizontal = 16.dp, vertical = 10.dp),
+        }.padding(horizontal = 14.dp, vertical = 10.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         lead()
@@ -121,9 +123,9 @@ fun MailboxPage(model: AppModel, mailpit: Boolean, onBack: () -> Unit) {
     var creating by rememberSaveable { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
     val work = rememberCoroutineScope()
-    val connections = model.server.connections.orEmpty()
+    val connections = model.mail.server.connections.orEmpty()
     fun isRoot(box: Mailbox) = connections.any { it.isRoot(box) }
-    val all = model.mailboxes.filter { it.fromMailpit == mailpit }.sortedByDescending(::isRoot)
+    val all = model.mail.mailboxes.filter { it.fromMailpit == mailpit }.sortedByDescending(::isRoot)
     val shown = all.filter { keyword.isBlank() || it.email.contains(keyword.trim(), ignoreCase = true) }
     val summaries = remember { Summaries(model, work) }
 
@@ -135,7 +137,7 @@ fun MailboxPage(model: AppModel, mailpit: Boolean, onBack: () -> Unit) {
                 SettingRow("从 Claw 同步邮箱", Glyph.Sync, value = if (syncing) "正在同步" else null, enabled = !syncing) {
                     work.launch {
                         syncing = true
-                        model.syncMailboxes()?.let(model::show)
+                        model.mail.syncMailboxes()?.let(model::show)
                         syncing = false
                     }
                 }
@@ -145,8 +147,8 @@ fun MailboxPage(model: AppModel, mailpit: Boolean, onBack: () -> Unit) {
         if (shown.isEmpty()) item {
             when {
                 all.isNotEmpty() -> EmptyState("没有找到相关邮箱", "换个关键词试试。")
-                !mailpit -> EmptyState("还没有 Claw 邮箱", "绑定 Claw 账号后会自动同步。", "添加账号") { model.settings = SettingsPage.CLAW_LINK }
-                else -> EmptyState("还没有 Mailpit 邮箱", "Mailpit 收到邮件后，对应的邮箱会自动出现。", "设置 Mailpit") { model.settings = SettingsPage.MAILPIT_LINK }
+                !mailpit -> EmptyState("还没有 Claw 邮箱", "绑定 Claw 账号后会自动同步。", "添加账号") { model.openSettings(SettingsPage.CLAW_LINK) }
+                else -> EmptyState("还没有 Mailpit 邮箱", "Mailpit 收到邮件后，对应的邮箱会自动出现。", "设置 Mailpit") { model.openSettings(SettingsPage.MAILPIT_LINK) }
             }
         }
         itemsIndexed(shown, key = { _, it -> it.key }) { index, box ->
@@ -203,7 +205,7 @@ private class Summaries(private val model: AppModel, private val work: Coroutine
                 batch.groupBy { it.connectionId }.forEach { (connection, group) ->
                     if (connection == null) return@forEach
                     try {
-                        model.mailboxSummaries(connection, group.map { it.email }).forEach { known["$connection:${it.email.lowercase()}"] = it }
+                        model.mail.mailboxSummaries(connection, group.map { it.email }).forEach { known["$connection:${it.email.lowercase()}"] = it }
                     } catch (_: IOException) {
                         // 数量只是附加信息，读不到时留空。
                     }
@@ -217,12 +219,12 @@ private class Summaries(private val model: AppModel, private val work: Coroutine
 private fun MailboxActions(model: AppModel, box: Mailbox, onDismiss: () -> Unit) {
     var rules by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
-    val connections = model.server.connections
+    val connections = model.mail.server.connections
     val connection = connections?.firstOrNull { it.id == box.connectionId }
     Sheet(box.email, onDismiss) {
         Card(radius = 16.dp) {
             SettingRow("查看邮件", Glyph.Inbox) {
-                model.showMailbox(box)
+                model.mail.showMailbox(box)
                 onDismiss()
             }
             Divider()
@@ -249,7 +251,7 @@ private fun MailboxActions(model: AppModel, box: Mailbox, onDismiss: () -> Unit)
             if (box.fromMailpit) "移除这个邮箱？" else "删除这个邮箱？",
             if (box.fromMailpit) "不会删除 Mailpit 里的邮件，再次收到新邮件时会重新出现。" else "${box.email} 会从 Claw 删除，之后不能再收发邮件。",
             if (box.fromMailpit) "移除" else "删除", { deleting = false },
-        ) { model.deleteMailbox(box).also { if (it == null) onDismiss() } }
+        ) { model.mail.deleteMailbox(box).also { if (it == null) onDismiss() } }
     }
 }
 
@@ -273,21 +275,21 @@ private fun RulesSheet(model: AppModel, box: Mailbox, onDismiss: (saved: Boolean
         FieldGroup("可以收谁的邮件") { Segments(ranges, if (receiveAll) "all" else "trusted") { receiveAll = it == "all" } }
         FieldGroup("可以发给谁") { Segments(ranges, if (sendAll) "all" else "trusted") { sendAll = it == "all" } }
     }
-    SubmitButton("保存", busy = busy, onDone = { onDismiss(true) }) { model.saveRules(box, level, receiveAll, sendAll) }
+    SubmitButton("保存", busy = busy, onDone = { onDismiss(true) }) { model.mail.saveRules(box, level, receiveAll, sendAll) }
 }
 
 @Composable
 fun CreateMailboxSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("新建 Claw 邮箱", onDismiss) { busy ->
-    LaunchedEffect(Unit) { if (model.server.connections == null) model.loadServer() }
-    val connections = model.server.connections?.filter { it.online && it.manageable && it.rootEmail != null }
+    LaunchedEffect(Unit) { if (model.mail.server.connections == null) model.loadServer() }
+    val connections = model.mail.server.connections?.filter { it.online && it.manageable && it.rootEmail != null }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var picking by rememberSaveable { mutableStateOf(false) }
     var suffix by rememberSaveable { mutableStateOf("") }
-    val connection = connections?.firstOrNull { it.id == (chosen ?: model.scope?.connectionId) } ?: connections?.firstOrNull()
+    val connection = connections?.firstOrNull { it.id == (chosen ?: model.mail.scope?.connectionId) } ?: connections?.firstOrNull()
     when {
         connections == null -> model.server.error?.let { EmptyState("读取失败", it, "重试", model::loadServer) } ?: Loading()
         connection == null -> EmptyState("还没有可用的 Claw 账号", "绑定并在线后才能新建邮箱。", "查看 Claw 连接") {
-            model.settings = SettingsPage.CLAW_LINK
+            model.openSettings(SettingsPage.CLAW_LINK)
             onDismiss()
         }
         else -> {
@@ -296,7 +298,7 @@ fun CreateMailboxSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("新�
                 Field(suffix, { text -> suffix = text.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.take(32) }, "例如 shop", keyboard = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false))
             }
             Label("${connection.rootPrefix}.${suffix.ifEmpty { "…" }}@${connection.domain}", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text2, lines = 2)
-            SubmitButton("创建并复制", enabled = suffix.isNotEmpty(), busy = busy, onDone = onDismiss) { model.createMailbox(connection.id, suffix) }
+            SubmitButton("创建并复制", enabled = suffix.isNotEmpty(), busy = busy, onDone = onDismiss) { model.mail.createMailbox(connection.id, suffix) }
         }
     }
     if (picking) {
@@ -311,7 +313,7 @@ fun CreateMailboxSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("新�
 fun DuckAccountsPage(model: AppModel, onBack: () -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var opened by remember { mutableStateOf<DuckAccount?>(null) }
-    val accounts = model.duckAccounts.filter { it.usable }
+    val accounts = model.mail.duckAccounts.filter { it.usable }
     PageFrame("Duck 账号", onBack) {
         if (accounts.isNotEmpty()) block(14.dp) {
             Group("已添加的账号") {
@@ -346,7 +348,7 @@ private fun DuckAccountSheet(model: AppModel, account: DuckAccount, onDismiss: (
     }
     if (deleting) {
         ConfirmDialog("删除这个 Duck 账号？", "它的 Token 和生成记录会从服务器删除，无法恢复。已生成的地址仍会继续转发。", "删除", { deleting = false }) {
-            model.deleteDuckAccount(account).also { if (it == null) onDismiss() }
+            model.mail.deleteDuckAccount(account).also { if (it == null) onDismiss() }
         }
     }
 }
@@ -359,7 +361,7 @@ private fun TokenSheet(model: AppModel, account: DuckAccount?, onDismiss: () -> 
     if (account == null) FieldGroup("名称") { Field(label, { label = it.take(80) }, "例如主账号") }
     FieldGroup("Bearer Token") { SecretField(token, { token = it }, "从 DuckDuckGo 扩展的请求里复制") }
     SubmitButton("保存", enabled = token.trim().length >= 12 && (account != null || label.isNotBlank()), busy = busy, onDone = onDismiss) {
-        if (account == null) model.addDuckAccount(label, token) else model.updateDuckToken(account, token)
+        if (account == null) model.mail.addDuckAccount(label, token) else model.mail.updateDuckToken(account, token)
     }
 }
 
@@ -374,7 +376,7 @@ fun DuckEditor(model: AppModel, item: DuckAddress, onDismiss: () -> Unit) = Form
     var picking by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(item.id) {
         if (item.hasPassword) try {
-            password = model.duckPassword(item)
+            password = model.mail.duckPassword(item)
         } catch (error: IOException) {
             problem = "读取原密码失败：${error.readable()}"
         }
@@ -384,9 +386,9 @@ fun DuckEditor(model: AppModel, item: DuckAddress, onDismiss: () -> Unit) = Form
     FieldGroup("备注") { Field(note, { note = it.take(300) }, "例如注册用途") }
     FieldGroup("OpenAI 密码") { Field(password.orEmpty(), { password = it }, if (password == null) "正在读取" else "可选", enabled = password != null) }
     problem?.let { Label(it, Type.facts, color = palette.danger, lines = 4) }
-    SubmitButton("保存", enabled = password != null, busy = busy, onDone = onDismiss) { model.saveDuck(item, forward, note, password.orEmpty()) }
+    SubmitButton("保存", enabled = password != null, busy = busy, onDone = onDismiss) { model.mail.saveDuck(item, forward, note, password.orEmpty()) }
     if (picking) {
-        MailboxSheet("转发到哪个邮箱", "不指定", model.mailboxes, model.mailboxes.firstOrNull { it.email == forward }, { picking = false }) {
+        MailboxSheet("转发到哪个邮箱", "不指定", model.mail.mailboxes, model.mail.mailboxes.firstOrNull { it.email == forward }, { picking = false }) {
             forward = it?.email
             picking = false
         }

@@ -148,11 +148,16 @@ class Api(private val session: Session) {
     private fun range(keyword: String, connectionId: String?, mailbox: String?) =
         mapOf("keyword" to keyword.trim().ifEmpty { null }, "connectionId" to connectionId, "mailbox" to mailbox)
 
-    suspend fun stats(): MailStats {
+    /** 最近 [days] 天每天收到几封，最后一天是今天。 */
+    suspend fun daily(days: Int): List<DayCount> {
         val offset = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / 60
-        val days = call("GET", "/api/mails/daily", mapOf("days" to "14", "utcOffset" to "$offset")) { body ->
+        return call("GET", "/api/mails/daily", mapOf("days" to "$days", "utcOffset" to "$offset")) { body ->
             body.getJSONArray("items").mapObjects { DayCount(LocalDate.parse(it.getString("date")), it.optInt("count")) }
         }
+    }
+
+    suspend fun stats(): MailStats {
+        val days = daily(14)
         val duck = duckAddresses(null, "", 1, 0).total
         return call("GET", "/api/mails/stats") { MailStats(it.optInt("total"), it.optInt("unread"), duck, days) }
     }
@@ -333,6 +338,13 @@ class Api(private val session: Session) {
 
     private fun service(url: String, secret: String?) = JSONObject().put("baseUrl", url.trim()).apply { if (secret != null) put("secret", secret.trim()) }
 
+    /** 停用后服务器不再读取它，也不提醒；旧版服务器没有这个接口。 */
+    suspend fun enableService(id: String, on: Boolean): Boolean = try {
+        call("PATCH", "/api/hub/services/${segment(id)}", body = JSONObject().put("enabled", on)) { it.optBoolean("enabled", true) == on }
+    } catch (error: ApiException) {
+        if (error.code == 404 || error.code == 405) false else throw error
+    }
+
     suspend fun deleteService(id: String) {
         call("DELETE", "/api/hub/services/${segment(id)}") {}
     }
@@ -369,6 +381,10 @@ class Api(private val session: Session) {
         body = JSONObject().put("name", value.name).put("level", value.level.value).put("forwardTelegram", value.telegram).put("nightMute", value.nightMute)
             .apply { if (value.chatId != null) put("chatId", value.chatId) },
     ) { it.toNoticeSource() }
+
+    /** 停用后脚本照常能发，但服务器不保存也不提醒。 */
+    suspend fun enableSource(id: String, on: Boolean): NoticeSource =
+        call("PATCH", "/api/notice-sources/${segment(id)}", body = JSONObject().put("enabled", on)) { it.toNoticeSource() }
 
     /** 打开脚本的菜单首页。 */
     suspend fun openMenu(id: String): MenuReply = call("POST", "/api/notice-sources/${segment(id)}/menu", body = JSONObject()) { it.toMenuReply() }

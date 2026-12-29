@@ -4,27 +4,32 @@ import app.clawemail.data.HubService
 import app.clawemail.data.NoticeSource
 
 /**
- * 底栏上的页面，顺序就是底栏的顺序；[kind] 是它属于哪种模块。
+ * 模块里的一个页面，顺序就是底栏的顺序；[kind] 是它属于哪种模块。
  *
- * 一种模块只有一个页面时不显示底栏；Komari 登录后才有“监测”和“更多”。
+ * 总览和通知没有底栏；其他模块的最后一个都是它自己的设置。Komari 登录后才有“监测”。
  */
 enum class Tab(val kind: String, val label: String) {
-    HOME("home", "总览"), NOTICES("home", "通知"),
-    INBOX("mail", "收件"), DUCK("mail", "Duck"), BOXES("mail", "邮箱"),
-    KOMARI("komari", "节点"), PINGS("komari", "监测"), KOMARI_MORE("komari", "更多"),
-    SITES("npm", "站点"), CERTS("npm", "证书"), ACCESS("npm", "访问控制"), NPM_MORE("npm", "更多"),
-    SUBS("substore", "订阅"), FILES("substore", "文件"), SHARES("substore", "分享"), STORE_MORE("substore", "更多"),
-    RENEWALS("renewlet", "续费"), CALENDAR("renewlet", "日历"), STATS("renewlet", "统计"), RENEW_MORE("renewlet", "更多"),
+    HOME("home", "总览"), NOTICES("notices", "通知"),
+    INBOX("mail", "收件"), DUCK("mail", "Duck"), BOXES("mail", "邮箱"), MAIL_SET("mail", "设置"),
+    KOMARI("komari", "节点"), PINGS("komari", "监测"), KOMARI_SET("komari", "设置"),
+    SITES("npm", "站点"), CERTS("npm", "证书"), ACCESS("npm", "访问控制"), NPM_SET("npm", "设置"),
+    SUBS("substore", "订阅"), FILES("substore", "文件"), SHARES("substore", "分享"), SYNC("substore", "同步"), STORE_SET("substore", "设置"),
+    RENEWALS("renewlet", "续费"), CALENDAR("renewlet", "日历"), STATS("renewlet", "统计"), RENEW_SET("renewlet", "设置"),
     ;
 
     /** 属于用账号接入的服务，内容要从那个服务读取。 */
     val outside get() = kind in PanelModel.KINDS
 
-    /** 内容放在卡片里，底色深一档。 */
-    val desk get() = outside || this == PINGS || this == KOMARI_MORE
+    /** 内容由正在查看的服务提供。 */
+    val live get() = outside || this == PINGS || this == KOMARI_SET
+
+    /** 模块自己的设置。 */
+    val isSettings get() = this == settings(kind)
 
     companion object {
         fun of(kind: String): List<Tab> = entries.filter { it.kind == kind }
+
+        fun settings(kind: String): Tab? = of(kind).takeIf { it.size > 1 }?.last()
 
         /** 某个下级页面应当在哪个页面之上打开，例如证书详情在“证书”上面。 */
         fun under(kind: String, page: String): Tab = when (page) {
@@ -36,35 +41,41 @@ enum class Tab(val kind: String, val label: String) {
     }
 }
 
-/** 左上角可以切换的一项：总览、邮件、Komari、一个接入的服务，或一个脚本的菜单。 */
-class Module(val key: String, val kind: String, val name: String, val service: HubService? = null, val menu: NoticeSource? = null) {
+/** 可以单独添加、停用和移除的一项：邮件、Komari、一个接入的服务，或一个脚本；总览和通知固定都有。 */
+data class Module(val key: String, val kind: String, val name: String, val service: HubService? = null, val source: NoticeSource? = null, val enabled: Boolean = true) {
+    /** 带菜单的脚本。 */
+    val menu get() = source?.takeIf { it.menu }
+
     /** 有自己的页面，可以设为打开 App 时先显示。 */
     val hasPages get() = Tab.of(kind).isNotEmpty()
 
     companion object {
         const val HOME = "home"
+        const val NOTICES = "notices"
         const val MAIL = "mail"
         const val KOMARI = "komari"
+        const val SCRIPT = "script"
 
-        /** 几个 Komari 的节点放在一起显示，合成一项。 */
-        fun all(services: List<HubService>, menus: List<NoticeSource>): List<Module> = buildList {
-            add(Module(HOME, HOME, "总览"))
-            add(Module(MAIL, MAIL, "邮件"))
+        val home = Module(HOME, HOME, "总览")
+        val notices = Module(NOTICES, NOTICES, "通知")
+
+        /** 添加了的模块，包括停用的。几个 Komari 的节点放在一起显示，合成一项。 */
+        fun all(mail: MailUse, services: List<HubService>, scripts: List<NoticeSource>): List<Module> = buildList {
+            if (mail != MailUse.REMOVED) add(Module(MAIL, MAIL, "邮件", enabled = mail == MailUse.ON))
             val komari = services.filter { it.isKomari }
-            if (komari.isNotEmpty()) add(Module(KOMARI, KOMARI, komari.singleOrNull()?.name ?: "Komari"))
-            services.filter { !it.isKomari }.forEach { add(Module(it.sourceId, it.kind, it.name, service = it)) }
-            menus.forEach { add(Module("menu-${it.id}", "script", it.name, menu = it)) }
+            if (komari.isNotEmpty()) add(Module(KOMARI, KOMARI, komari.singleOrNull()?.name ?: "Komari", service = komari.singleOrNull(), enabled = komari.any { it.enabled }))
+            services.filter { !it.isKomari }.forEach { add(Module(it.sourceId, it.kind, it.name, service = it, enabled = it.enabled)) }
+            scripts.forEach { add(Module("menu-${it.id}", SCRIPT, it.name, source = it, enabled = it.enabled)) }
         }
     }
 }
 
-/** 模块的顺序和隐藏了哪些；存成用逗号隔开的一行，隐藏的前面带减号。 */
+/** 模块或总览卡片的顺序，以及隐藏了哪些；存成用逗号隔开的一行，隐藏的前面带减号。 */
 data class ModuleOrder(val keys: List<String> = emptyList(), val hidden: Set<String> = emptySet()) {
     fun save(): String = keys.joinToString(",") { if (it in hidden) "-$it" else it }
 
-    /** 总览固定在最前；没有排过的放在最后。 */
-    fun sort(modules: List<Module>): List<Module> =
-        modules.sortedBy { if (it.key == Module.HOME) -1 else keys.indexOf(it.key).let { at -> if (at < 0) keys.size else at } }
+    /** 没有排过的放在最后。 */
+    fun <T> sort(items: List<T>, key: (T) -> String): List<T> = items.sortedBy { keys.indexOf(key(it)).let { at -> if (at < 0) keys.size else at } }
 
     /** 换成新的顺序；这次没显示出来的（例如服务还没读到）保留原来的设置。 */
     fun arrange(next: List<String>) = copy(keys = next + keys.filter { it !in next })
@@ -76,6 +87,46 @@ data class ModuleOrder(val keys: List<String> = emptyList(), val hidden: Set<Str
             val parts = saved.orEmpty().split(',').filter { it.trimStart('-').isNotEmpty() }
             return ModuleOrder(parts.map { it.removePrefix("-") }.distinct(), parts.filter { it.startsWith("-") }.map { it.drop(1) }.toSet())
         }
+    }
+}
+
+/** 总览上的一张卡片；[counts] 是可以选择显示的条数，为空时不能选。 */
+data class BoardCard(val key: String, val name: String, val note: String, val module: Module?, val counts: List<Int>, val count: Int, val shown: Boolean) {
+    companion object {
+        const val ALERTS = "alerts"
+
+        /** 各种卡片默认显示几条、可以选几条，以及说明；说明里的 # 换成条数。 */
+        private class Kind(val count: Int, val counts: List<Int>, val note: String, val none: String = note)
+
+        private val KINDS = mapOf(
+            ALERTS to Kind(3, listOf(1, 2, 3, 5), "最要紧的 # 条"),
+            Module.MAIL to Kind(3, listOf(1, 2, 3, 5), "最近 # 封和验证码"),
+            Module.NOTICES to Kind(2, listOf(1, 2, 3, 5), "最近 # 条"),
+            Module.KOMARI to Kind(2, listOf(0, 1, 2, 3, 5), "在线数、网速和 # 台要留意的", "在线数和网速"),
+            "npm" to Kind(0, emptyList(), "站点和证书数量"),
+            "substore" to Kind(3, listOf(1, 2, 3, 5), "# 条订阅的流量"),
+            "renewlet" to Kind(2, listOf(1, 2, 3, 5), "最近要付的 # 项"),
+            Module.SCRIPT to Kind(1, emptyList(), "最近的通知和菜单"),
+        )
+
+        /** [modules] 是在用的模块，已按顺序排好；新添加的排在最后。 */
+        fun all(modules: List<Module>, order: ModuleOrder, sorted: Boolean, counts: Map<String, Int>): List<BoardCard> {
+            fun card(key: String, name: String, module: Module?): BoardCard {
+                val kind = KINDS[module?.kind ?: key] ?: Kind(0, emptyList(), "")
+                val count = counts[key]?.takeIf { it in kind.counts } ?: kind.count
+                return BoardCard(key, name, (if (count == 0) kind.none else kind.note).replace("#", "$count"), module, kind.counts, count, key !in order.hidden)
+            }
+            val cards = modules.map { card(it.key, it.name, it) }.toMutableList()
+            // 通知默认跟在邮件后面，没有邮件时在最前。
+            cards.add(cards.indexOfFirst { it.key == Module.MAIL } + 1, card(Module.NOTICES, "通知", null))
+            cards.add(0, card(ALERTS, "需要处理", null))
+            return if (sorted) order.sort(cards) { it.key } else cards
+        }
+
+        fun countsOf(saved: String?): Map<String, Int> =
+            saved.orEmpty().split(',').mapNotNull { part -> part.substringAfterLast('=', "").toIntOrNull()?.let { part.substringBeforeLast('=') to it } }.toMap()
+
+        fun save(counts: Map<String, Int>): String = counts.entries.joinToString(",") { "${it.key}=${it.value}" }
     }
 }
 

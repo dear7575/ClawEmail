@@ -108,21 +108,34 @@ class DataTest {
     fun `总览只放一小时内的验证码`() {
         val code = mail(3, now.minusSeconds(60), code = "123456")
         val old = mail(2, now.minusSeconds(7200), code = "654321")
-        val home = AppModel.buildHome(listOf(code, old, mail(1, now)), 2, now)
+        val home = MailModel.buildHome(listOf(code, old, mail(1, now)), 2, now)
         assertEquals(listOf(code), home.codes)
         assertEquals(2, home.unreadTotal)
     }
 
     @Test
     fun `模块按保存的顺序排，没排过的在最后，没读到的不丢`() {
-        val modules = listOf("home", "mail", "komari", "svc-a", "svc-b").map { Module(it, it, it) }
-        fun keys(saved: String?) = ModuleOrder.of(saved).sort(modules).map { it.key }
+        val modules = listOf("mail", "komari", "svc-a", "svc-b").map { Module(it, it, it) }
+        fun keys(saved: String?) = ModuleOrder.of(saved).sort(modules) { it.key }.map { it.key }
         assertEquals(modules.map { it.key }, keys(null))
-        assertEquals(listOf("home", "svc-b", "mail", "komari", "svc-a"), keys("svc-b,gone,-mail,svc-b,,-"))
+        assertEquals(listOf("svc-b", "mail", "komari", "svc-a"), keys("svc-b,gone,-mail,svc-b,,-"))
         val order = ModuleOrder.of("svc-b,gone,-mail")
         assertEquals(setOf("mail"), order.hidden)
         assertEquals("mail 换到前面后仍是隐藏的，gone 还留着", "-mail,svc-b,gone", order.arrange(listOf("mail", "svc-b")).save())
         assertEquals("svc-b,gone,mail,-komari", order.show("mail", true).show("komari", false).save())
+    }
+
+    @Test
+    fun `看板的卡片默认跟着模块的顺序，单独排过以后不再跟着变`() {
+        val modules = listOf(Module("mail", "mail", "邮件"), Module("svc-a", "npm", "反向代理"))
+        fun cards(list: List<Module>, saved: String? = null, counts: String? = null) = BoardCard.all(list, ModuleOrder.of(saved), saved != null, BoardCard.countsOf(counts))
+        assertEquals(listOf("alerts", "mail", "notices", "svc-a"), cards(modules).map { it.key })
+        assertEquals("没有邮件时通知在模块前面", listOf("alerts", "notices", "svc-a"), cards(modules.drop(1)).map { it.key })
+        val saved = cards(modules + Module("svc-new", "substore", "订阅"), "svc-a,-notices,alerts,mail", "mail=5,alerts=99,svc-new=1")
+        assertEquals("新添加的在最后", listOf("svc-a", "notices", "alerts", "mail", "svc-new"), saved.map { it.key })
+        assertEquals(listOf("notices"), saved.filter { !it.shown }.map { it.key })
+        assertEquals("不能选的条数按默认", listOf(5, 3, 1), listOf("mail", "alerts", "svc-new").map { key -> saved.first { it.key == key }.count })
+        assertEquals(mapOf("a=b" to 2, "mail" to 3), BoardCard.countsOf(BoardCard.save(mapOf("a=b" to 2, "mail" to 3))))
     }
 
     @Test
@@ -165,7 +178,7 @@ class DataTest {
     fun `刷新开头时保留已加载的更早邮件并去掉已删除的`() {
         val old = (1L..6L).map { mail(it, now.minusSeconds(it * 60)) }
         val head = listOf(mail(9, now), old[0], old[2])
-        assertEquals(listOf(9L, 1L, 3L, 4L, 5L, 6L), AppModel.mergeHead(head, old).map { it.id })
+        assertEquals(listOf(9L, 1L, 3L, 4L, 5L, 6L), MailModel.mergeHead(head, old).map { it.id })
     }
 
     @Test

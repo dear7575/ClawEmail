@@ -1,15 +1,16 @@
 package app.clawemail.notify
 
 import android.content.Context
+import app.clawemail.MailUse
 import app.clawemail.data.Api
 import app.clawemail.data.Mail
 import app.clawemail.data.Session
 import app.clawemail.data.Store
+import java.time.Duration
+import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.Duration
-import java.time.Instant
 
 /** 找出上次检查之后到达的邮件并提醒。每次连上服务器都会执行，断线期间的邮件不会漏掉。 */
 object MailWatcher {
@@ -17,18 +18,24 @@ object MailWatcher {
     private val mutex = Mutex()
 
     suspend fun check(context: Context, session: Session) {
+        if (!isOn(Store(context))) return
         // 联网查询不占用锁，否则网络慢时会拖住刚推送来的提醒。
         val mails = Api(session).mails(limit = 50).items
         mutex.withLock {
             val store = Store(context)
             val last = store.lastMailId
             val fresh = selectNew(mails, last, Instant.now())
+            // 查询期间可能刚停用。
+            if (!isOn(store)) return@withLock
             store.lastMailId = maxOf(last, mails.maxOfOrNull { it.id } ?: 0)
             // 在网页上读过的邮件，手机上的提醒也一起收起。
             Notifier.cancelRead(context, mails.filter { !it.unread }.mapTo(HashSet()) { it.id })
             show(context, store, fresh)
         }
     }
+
+    /** 停用或移除邮件模块后，不读取也不提醒。 */
+    fun isOn(store: Store) = MailUse.of(store.mail) == MailUse.ON
 
     /** 系统推送送来的邮件；与查询共用提醒记录，同一封只提醒一次。 */
     suspend fun pushed(context: Context, mail: Mail) {

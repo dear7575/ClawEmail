@@ -1,10 +1,12 @@
 package app.clawemail.ui
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,11 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.clawemail.AppModel
 import app.clawemail.data.GEO_PROVIDERS
-import app.clawemail.data.byteText
 import app.clawemail.data.deviceName
 import app.clawemail.data.logText
 import app.clawemail.data.objects
@@ -31,58 +33,12 @@ import app.clawemail.data.segment
 import app.clawemail.data.shortTime
 import app.clawemail.data.strings
 import app.clawemail.data.text
+import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.ZoneOffset
-
-@Composable
-fun KomariMorePage(root: Root) {
-    val model = root.model
-    val panel = model.panel
-    val id = panel.service?.id
-    val settings = rememberLoad(id, panel.version) { panel.read("settings") as JSONObject }
-    val sessions = rememberLoad(id, panel.version) { (panel.read("sessions") as? JSONArray)?.length() ?: 0 }
-    val database = rememberLoad(id, panel.version) { panel.read("database") as JSONObject }
-    var asking by remember { mutableStateOf<String?>(null) }
-    RootPage(root) {
-        adminChips(model)
-        block(14.dp) {
-            Group("站点") {
-                SettingRow("站点设置", Glyph.Globe, go = Go.NEXT) { panel.go("site") }
-                Divider()
-                SettingRow("节点排序", Glyph.Handle, go = Go.NEXT) { panel.go("sort", "nodes") }
-            }
-        }
-        block {
-            Group("通知") { SettingRow("Komari 自己的通知", Glyph.Bell, value = settings.data?.let { if (it.on("notification_enabled")) "已开启" else "已关闭" }, go = Go.NEXT) { panel.go("notifications") } }
-        }
-        block {
-            Group("安全") {
-                SettingRow("登录设备", Glyph.Phone, value = sessions.data?.let { "$it" }, go = Go.NEXT) { panel.go("sessions") }
-                Divider()
-                SettingRow("操作日志", Glyph.History, go = Go.NEXT) { panel.go("logs") }
-            }
-        }
-        block {
-            Group("维护", "终端、远程执行命令、文件管理、插件和主题要到网页上操作。") {
-                SettingRow("数据库", Glyph.Database, note = "整理后释放不用的空间", value = database.data?.let { data -> data.optDouble("size", 0.0).takeIf { it > 0 }?.let(::byteText) }, go = Go.NEXT) { asking = "vacuum" }
-                Divider()
-                SettingRow("清理监控记录", Glyph.Trash, go = Go.NEXT) { asking = "records" }
-            }
-        }
-    }
-    when (asking) {
-        "vacuum" -> ConfirmDialog("整理数据库？", "把删除内容后空出来的空间还给系统，不会删除数据。可能要一两分钟，期间 Komari 会变慢。", "整理", { asking = null }) {
-            panel.send("POST", "database/vacuum", done = "整理好了")
-        }
-        "records" -> ConfirmDialog("清理全部监控记录？", "所有节点的历史负载和延迟都会删除，图表从现在重新开始，不能恢复。节点和设置不受影响。", "清理", { asking = null }) {
-            panel.send("DELETE", "records", done = "已清理")
-        }
-    }
-}
 
 // ---------- 设置 ----------
 

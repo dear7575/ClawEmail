@@ -151,7 +151,7 @@ class HubService:
 
         shown = {
             "id": service["id"], "kind": service["kind"], "name": service["name"],
-            "baseUrl": service["base_url"], "hasSecret": bool(service["secret"]),
+            "baseUrl": service["base_url"], "hasSecret": bool(service["secret"]), "enabled": bool(service["enabled"]),
         }
         secret = account_of(service)
         if secret is None:
@@ -277,6 +277,17 @@ class HubService:
 
         return self.jobs.run(work) if rule.slow else {"data": work()}
 
+    def enable(self, service_id: str, enabled: bool) -> dict[str, Any]:
+        """启用或停用服务；停用后不再连接它，登录信息保留。"""
+
+        if not self.repository.service(service_id):
+            raise LookupError("这个服务已被删除")
+        self.repository.enable_service(service_id, enabled)
+        self.cache.pop(service_id, None)
+        self.statuses.pop(service_id, None)
+        logger.info("服务已%s：id=%s", "启用" if enabled else "停用", service_id)
+        return self.public(self.repository.service(service_id) or {})
+
     def delete(self, service_id: str) -> None:
         """移除服务。"""
 
@@ -334,6 +345,8 @@ class HubService:
             return []
 
         def read(service: dict[str, Any]) -> dict[str, Any]:
+            if not service["enabled"]:
+                return {**self.public(service), "nodes": [], "state": "ok", "error": None, "summary": "", "issues": [], "counts": {}}
             if service["kind"] == "komari":
                 return {**self.public(service), **self.watch(service)}
             return {**self.public(service), "nodes": [], **self.status(service, fresh)}
@@ -424,7 +437,8 @@ class HubMonitor:
     def check_once(self) -> None:
         """检查一遍全部服务。"""
 
-        services = self.hub.repository.services()
+        # 停用的服务不检查；重新启用后从头记录，不会补发停用期间的变化。
+        services = [service for service in self.hub.repository.services() if service["enabled"]]
         for service_id in set(self.states) - {service["id"] for service in services}:
             del self.states[service_id]
         for service in services:
@@ -487,14 +501,14 @@ class HubMonitor:
 
     def _login_lost(self, service: dict[str, Any], error: str) -> None:
         if self.hub.repository.add_alert(service["id"], "login"):
-            self._notify(service, f"{service['name']} 需要重新登录", f"{error}。请在 App 的“设置 → 服务管理”里处理。", True)
+            self._notify(service, f"{service['name']} 需要重新登录", f"{error}。请打开 App 重新登录。", True)
 
     def check_menus(self) -> None:
         """脚本停止接收指令时，它的提醒多半也发不出来，要告诉用户。"""
 
         for source_id in list(self.menus.sessions):
             source = self.notices.repository.source(source_id)
-            if not source or not source["menu"]:
+            if not source or not source["menu"] or not source["enabled"]:
                 continue
             misses = 0 if self.menus.online(source_id) else self.menu_misses.get(source_id, 0) + 1
             before, self.menu_misses[source_id] = self.menu_misses.get(source_id, 0), misses

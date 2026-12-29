@@ -136,7 +136,7 @@ fun SwipeRow(key: Any, right: SwipeAction?, left: SwipeAction?, modifier: Modifi
             }
         }
         Box(
-            Modifier.offset { IntOffset(place.value.roundToInt(), 0) }.background(if (moved != 0f) palette.page else Color.Transparent).draggable(
+            Modifier.offset { IntOffset(place.value.roundToInt(), 0) }.background(if (moved != 0f) palette.card else Color.Transparent).draggable(
                 rememberDraggableState { amount ->
                     // 超出按钮宽度后越拉越沉。
                     val outside = abs(place.value) >= width && amount.sign == place.value.sign

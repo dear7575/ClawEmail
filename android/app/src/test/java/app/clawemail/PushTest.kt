@@ -208,6 +208,24 @@ class PushTest {
     }
 
     @Test
+    fun `停用邮件后不提醒邮件，其他通知照常`() = runBlocking {
+        store.pushReady = true
+        store.mail = MailUse.OFF.name
+        assertNull("不处理邮件的推送", Push.onContent(app, payload(6, "640271")))
+        fake.requests.clear()
+        MailWatcher.check(app, session)
+        assertEquals("停用后不读取邮件", emptyList<String>(), fake.requests.toList())
+        fun notice(id: Long, kind: String) = JSONObject("""{"title":"有情况","body":"说明","mailId":null,"code":null,"sourceName":"来源","alert":true}""").put("noticeId", id).put("kind", kind).toString().toByteArray()
+        assertNull("邮箱账号断开一类的也不提醒", Push.onContent(app, notice(901, "mail")))
+        Push.onContent(app, notice(902, "komari"))!!.join()
+        assertEquals(listOf(902), notices.map { it.id })
+        assertEquals(0, shown.size)
+        store.mail = MailUse.ON.name
+        Push.onContent(app, payload(6, "640271"))!!.join()
+        assertEquals(1, shown.size)
+    }
+
+    @Test
     fun `旧版服务器没有通知中心时不报错`() = runBlocking {
         fake.hub.missing = true
         NoticeWatcher.check(app, session)

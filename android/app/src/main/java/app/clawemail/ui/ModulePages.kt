@@ -4,6 +4,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,28 +22,44 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.clawemail.AppModel
+import app.clawemail.BoardCard
+import app.clawemail.HubModel
+import app.clawemail.MailUse
 import app.clawemail.Module
 import app.clawemail.SettingsPage
+import app.clawemail.data.Mail
+import app.clawemail.data.shortTime
 
 /** 模块的图标和颜色。 */
 val Module.look: Pair<ImageVector, Hue>
     get() = when {
         kind == Module.HOME -> Glyph.Home to Hue.GRAY
+        kind == Module.NOTICES -> Glyph.Bell to Hue.GRAY
         kind == Module.MAIL -> Glyph.Mail to Hue.BLUE
-        menu != null -> noticeIcon(menu.kind, menu.name)
+        source != null -> noticeIcon(source.kind, source.name)
         else -> SERVICES[kind]?.run { icon to hue } ?: (Glyph.Apps to Hue.GRAY)
     }
 
+@Composable
+fun ModuleTile(module: Module, size: Dp = 38.dp) = module.look.let { (icon, hue) -> IconTile(icon, hue, size) }
+
 /** 正在看的模块；服务列表还没读到时先用已知的名称。 */
 val AppModel.module: Module
-    get() = modules.firstOrNull { it.key == moduleKey } ?: Module(moduleKey, tab.kind, panel.service?.name?.takeIf { tab.outside } ?: SERVICES[tab.kind]?.short ?: tab.label)
+    get() = when (tab.kind) {
+        Module.HOME -> Module.home
+        Module.NOTICES -> Module.notices
+        else -> modules.firstOrNull { it.key == moduleKey } ?: Module(moduleKey, tab.kind, panel.service?.name?.takeIf { tab.outside } ?: SERVICES[tab.kind]?.short ?: tab.label, panel.service?.takeIf { tab.outside })
+    }
 
 /** 一句话说明现在的情况；[level] 为 0 正常、1 要留意、2 有问题。 */
 class ModuleState(val text: String, val level: Int = 0) {
@@ -55,17 +72,15 @@ class ModuleState(val text: String, val level: Int = 0) {
 }
 
 fun AppModel.stateOf(module: Module): ModuleState {
-    val connections = server.connections.orEmpty()
     val service = module.service
+    val source = module.source
     return when {
-        module.kind == Module.HOME -> {
-            val count = troubles(hub.services.orEmpty(), connections).size
-            val parts = listOfNotNull(if (count > 0) "$count 项需要处理" else null, if (hub.unread > 0) "${hub.unread} 条新通知" else null)
-            ModuleState(parts.joinToString(" · ").ifEmpty { "一切正常" })
-        }
+        !module.enabled -> ModuleState("已停用")
+        module.kind == Module.HOME -> ModuleState(troubles(this).size.let { if (it > 0) "$it 项需要处理" else "一切正常" })
+        module.kind == Module.NOTICES -> ModuleState(if (hub.unread > 0) "${hub.unread} 条新的" else "没有新的")
         module.kind == Module.MAIL -> {
-            val lost = connections.count { !it.online && !it.disconnected }
-            if (lost > 0) ModuleState("$lost 个 Claw 账号需要重新绑定", 2) else ModuleState(if (home.unreadTotal > 0) "${home.unreadTotal} 封未读" else "没有未读邮件")
+            val lost = mail.server.connections.orEmpty().count { !it.online && !it.disconnected }
+            if (lost > 0) ModuleState("$lost 个 Claw 账号需要重新绑定", 2) else ModuleState(if (mail.home.unreadTotal > 0) "${mail.home.unreadTotal} 封未读" else "没有未读邮件")
         }
         module.kind == Module.KOMARI -> {
             val all = hub.komari.orEmpty()
@@ -79,7 +94,11 @@ fun AppModel.stateOf(module: Module): ModuleState {
                 else -> ModuleState(online)
             }
         }
-        module.menu != null -> if (module.menu.online) ModuleState("脚本菜单 · 已连接") else ModuleState("脚本没有连上", 2)
+        source != null -> when {
+            !source.menu -> ModuleState(source.lastAt?.let { "上次通知 ${shortTime(it)}" } ?: "还没有收到通知")
+            source.online -> ModuleState("脚本菜单 · 已连接")
+            else -> ModuleState("脚本没有连上", 2)
+        }
         service != null -> {
             val worst = service.issues.sortedByDescending { it.bad }
             when {
@@ -112,8 +131,7 @@ fun ModuleSheet(model: AppModel, onDismiss: () -> Unit) = Sheet("切换模块", 
                     }.semantics { selected = on }.padding(horizontal = 14.dp, vertical = 9.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                 ) {
-                    val (icon, hue) = module.look
-                    IconTile(icon, hue, 38.dp)
+                    ModuleTile(module)
                     Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                         Label(module.name, Type.row)
                         Label(state.text, Type.facts.digits, color = state.color)
@@ -124,32 +142,69 @@ fun ModuleSheet(model: AppModel, onDismiss: () -> Unit) = Sheet("切换模块", 
         }
     }
     Card(radius = 16.dp) {
-        SettingRow("调整顺序和隐藏", Glyph.Tune, go = Go.NEXT) {
+        SettingRow("管理模块", Glyph.Layers, go = Go.NEXT) {
             onDismiss()
             model.settings = SettingsPage.MODULES
         }
     }
 }
 
-private val MODULE_ROW = 58.dp
+private val ARRANGE_ROW = 62.dp
 
-/** 设置里的“模块”：换顺序、隐藏不用的，选择打开 App 时先显示哪个。 */
+/** 能排序、能开关的一行：点左边的名称执行 [onClick]，右边是开关和拖动的横线。 */
+@Composable
+private fun ArrangeRow(title: String, note: String, on: Boolean, tile: @Composable () -> Unit, onClick: (() -> Unit)?, switch: String, onSwitch: (Boolean) -> Unit, handle: @Composable () -> Unit) =
+    Row(Modifier.fillMaxWidth().height(ARRANGE_ROW), verticalAlignment = Alignment.CenterVertically) {
+        val vibrate = rememberFeel()
+        val source = remember { MutableInteractionSource() }
+        Row(Modifier.weight(1f).fillMaxHeight().then(if (onClick != null) Modifier.tap(role = null, onClick = onClick) else Modifier).padding(start = 14.dp, end = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Box(Modifier.alpha(if (on) 1f else 0.45f)) { tile() }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                Label(title, Type.row, color = if (on) palette.text else palette.text3)
+                Label(note, Type.facts.digits, color = palette.text3)
+            }
+        }
+        Box(
+            Modifier.fillMaxHeight().toggleable(on, source, LocalIndication.current, role = Role.Switch) {
+                vibrate(if (it) Feel.ON else Feel.OFF)
+                onSwitch(it)
+            }.semantics { contentDescription = switch }.padding(horizontal = 6.dp),
+            Alignment.Center,
+        ) { SquareSwitch(on, source) }
+        handle()
+    }
+
+/** 模块是哪种、连接到哪里。 */
+private fun AppModel.about(module: Module): String = when {
+    !module.enabled -> "已停用"
+    module.kind == Module.MAIL -> "邮件 · ${session?.host.orEmpty()}"
+    module.source != null -> if (module.source.menu) "脚本 · 通知和菜单" else "脚本 · 通知"
+    module.service != null -> "${module.service.look.short} · ${module.service.host}"
+    else -> "${hub.allKomari.size} 个 Komari"
+}
+
+/** 设置里的“模块”：换顺序、停用不用的，选择打开 App 时先显示哪个。 */
 @Composable
 fun ModulesPage(model: AppModel, onBack: () -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
-    PageFrame("模块", onBack) {
+    val add = { model.openSettings(SettingsPage.ADD) }
+    PageFrame("模块", onBack, action = { RoundButton(Glyph.Plus, "添加模块", onClick = add) }) {
         block(14.dp) {
-            Group(note = "按住右边的横线拖动可以换位置。关掉的不在切换列表和总览里显示，通知照常接收。") {
-                ModuleRow(model.modules.first(), null)
-                Reorder({ model.modules.drop(1) }, { it.key }, { it.name }, MODULE_ROW, { list -> model.arrangeModules(list.map { it.key }) }, 64.dp) { module, handle ->
-                    ModuleRow(module, module.key !in model.order.hidden, handle) { model.showModule(module.key, it) }
+            Group(note = "点名称可以设置这个模块，按住右侧横线拖动换位置。停用后不显示、不读取，也不提醒；登录信息保留，随时可以再打开。") {
+                Row(Modifier.fillMaxWidth().height(ARRANGE_ROW).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    ModuleTile(Module.home, 36.dp)
+                    Label(Module.home.name, Type.row, Modifier.weight(1f))
+                    Label("固定在最前", Type.value, color = palette.text3)
+                }
+                Reorder({ model.modules }, { it.key }, { it.name }, ARRANGE_ROW, { list -> model.arrangeModules(list.map { it.key }) }, 62.dp) { module, handle ->
+                    ArrangeRow(module.name, model.about(module), module.enabled, { ModuleTile(module, 36.dp) }, { model.configure(module) }, "启用${module.name}", { model.enable(module, it) }, handle)
                 }
             }
         }
-        if (model.hub.services == null) block(8.dp) { Label(model.hub.servicesError ?: "正在读取接入的服务", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3, lines = 3) }
-        block {
-            Group("打开 App 时") { SettingRow("先显示", Glyph.Home, value = model.startName, go = Go.NEXT) { picking = true } }
-        }
+        val hub = model.hub
+        if (hub.services == null) block(8.dp) { Label(hub.servicesError ?: "正在读取接入的服务", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3, lines = 3) }
+        else if (model.modules.isEmpty()) block { AppButton("添加模块", Modifier.fillMaxWidth(), ButtonKind.SOLID, Glyph.Plus, onClick = add) }
+        block { Group { SettingRow("打开 App 时先显示", Glyph.Home, value = model.startName, go = Go.NEXT) { picking = true } } }
     }
     if (picking) {
         val options = model.shownModules.filter { it.hasPages && it.key != Module.HOME }
@@ -162,22 +217,82 @@ fun ModulesPage(model: AppModel, onBack: () -> Unit) {
 
 private val AppModel.startName get() = start?.let { first -> modules.firstOrNull { it.key == first.key }?.name ?: first.name } ?: "总览"
 
-/** [shown] 为空时固定显示，不能隐藏和移动。 */
+/** 可以添加的一种模块。 */
+private class Addable(val kind: String, val name: String, val note: String, val icon: ImageVector, val hue: Hue)
+
+private val ADDABLE = listOf(Addable(Module.MAIL, "邮件", "收发邮件，管理邮箱和 Duck 地址", Glyph.Mail, Hue.BLUE)) +
+    SERVICES.map { (kind, look) -> Addable(kind, look.label, look.note, look.icon, look.hue) } +
+    Addable(Module.SCRIPT, "脚本", "接收通知，点菜单让脚本干活", Glyph.Code, Hue.GRAY)
+
 @Composable
-private fun ModuleRow(module: Module, shown: Boolean?, handle: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit = {}) = Row(
-    Modifier.fillMaxWidth().height(MODULE_ROW), verticalAlignment = Alignment.CenterVertically,
-) {
-    val vibrate = rememberFeel()
-    val source = remember { MutableInteractionSource() }
-    val toggle = if (shown == null) Modifier else Modifier.toggleable(shown, source, LocalIndication.current, role = Role.Switch) {
-        vibrate(if (it) Feel.ON else Feel.OFF)
-        onChange(it)
+fun AddModulePage(model: AppModel, onBack: () -> Unit) {
+    var naming by rememberSaveable { mutableStateOf(false) }
+    val modules = model.modules
+    val (added, fresh) = ADDABLE.partition { one -> modules.any { it.kind == one.kind } }
+    fun add(kind: String) = when (kind) {
+        Module.MAIL -> {
+            model.useMail(MailUse.ON)
+            model.show("已添加邮件")
+        }
+        Module.SCRIPT -> naming = true
+        else -> model.editService(HubModel.NEW, kind)
     }
-    Row(Modifier.weight(1f).fillMaxHeight().then(toggle).padding(start = 14.dp, end = if (handle == null) 14.dp else 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        val (icon, hue) = module.look
-        IconTile(icon, hue, 36.dp)
-        Label(module.name, Type.row, Modifier.weight(1f), if (shown == false) palette.text3 else palette.text)
-        if (shown == null) Label("固定在最前", Type.value, color = palette.text3) else SquareSwitch(shown, source)
+    PageFrame("添加模块", onBack) {
+        // 还不知道加过哪些时先不列，免得重复添加。
+        if (model.hub.services == null) {
+            item { model.hub.servicesError?.let { EmptyState("读取失败", it, "重试", model.hub::loadServices) } ?: Loading() }
+            return@PageFrame
+        }
+        @Composable
+        fun row(one: Addable, action: String) = CardRow(one.name, one.note, { IconTile(one.icon, one.hue, 36.dp) }) {
+            // 邮件只有一份，加过就不能再加。
+            if (action.isEmpty() || one.kind == Module.MAIL && one in added) Glyph(Glyph.Check, 17.dp, "已添加", palette.good)
+            else AppButton(action, kind = if (one in added) ButtonKind.SUBTLE else ButtonKind.PRIMARY, compact = true, description = "$action${one.name}") { add(one.kind) }
+        }
+        if (fresh.isNotEmpty()) block(14.dp) {
+            Group("可以添加") {
+                fresh.forEachIndexed { index, one ->
+                    if (index > 0) Divider(62.dp)
+                    row(one, "添加")
+                }
+            }
+        }
+        if (added.isNotEmpty()) block(if (fresh.isEmpty()) 14.dp else 20.dp) {
+            Group("已添加", "同一种可以加多个，例如两台服务器各有一个 Nginx Proxy Manager。") {
+                added.forEachIndexed { index, one ->
+                    if (index > 0) Divider(62.dp)
+                    row(one, "再加一个")
+                }
+            }
+        }
     }
-    handle?.invoke()
+    if (naming) NameSheet("添加脚本", "", "添加", { naming = false }) { model.hub.addSource(it) }
+}
+
+/** 编辑总览：显示哪些卡片、什么顺序、各显示几条。 */
+@Composable
+fun BoardPage(model: AppModel, onBack: () -> Unit) {
+    var counting by rememberSaveable { mutableStateOf<String?>(null) }
+    PageFrame("编辑看板", onBack) {
+        block(14.dp) {
+            Group(note = "按住右侧横线拖动换位置，点名称选择显示几条。新添加的模块会自动出现在最后。") {
+                Reorder({ model.cards }, { it.key }, { it.name }, ARRANGE_ROW, { list -> model.arrangeCards(list.map { it.key }) }, 62.dp, firstLine = false) { card, handle ->
+                    ArrangeRow(card.name, card.note, card.shown, { CardTile(card, 36.dp) }, if (card.counts.isEmpty()) null else ({ counting = card.key }), "显示${card.name}", { model.showCard(card.key, it) }, handle)
+                }
+            }
+        }
+    }
+    model.cards.firstOrNull { it.key == counting }?.let { card ->
+        ChoiceSheet(card.name, null, Glyph.Layers, card.counts.map { Choice("$it", if (it == 0) "不显示" else "$it 条", null) }, "${card.count}", { counting = null }) { picked ->
+            picked?.toIntOrNull()?.let { model.countCard(card.key, it) }
+            counting = null
+        }
+    }
+}
+
+@Composable
+fun CardTile(card: BoardCard, size: Dp) = when {
+    card.module != null -> ModuleTile(card.module, size)
+    card.key == BoardCard.ALERTS -> IconTile(Glyph.Alert, Hue.RED, size)
+    else -> ModuleTile(Module.notices, size)
 }

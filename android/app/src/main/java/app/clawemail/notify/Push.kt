@@ -218,6 +218,8 @@ object Push {
             if (echo?.complete(Unit) != true && !store.keepConnected && store.pushId != null) markReady(store)
             return null
         }
+        // 邮件模块停用或移除后，新邮件和邮件相关的通知都不提醒。
+        if (!MailWatcher.isOn(store) && (mail != null || notice?.kind == "mail")) return null
         val app = context.applicationContext
         app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "clawemail:push").acquire(10_000)
         Hub.changes.tryEmit(Unit)
@@ -231,7 +233,7 @@ object Push {
             id = id,
             sourceId = null,
             source = source,
-            kind = "",
+            kind = data.optString("kind"),
             title = data.optString("title"),
             // 没有正文时服务器会填上来源名称。
             body = data.optString("body").takeIf { it != source }.orEmpty(),

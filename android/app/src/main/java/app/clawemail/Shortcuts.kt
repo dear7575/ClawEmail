@@ -20,8 +20,8 @@ enum class Shortcut(val label: String, @param:DrawableRes val icon: Int) {
         fun of(intent: Intent): Shortcut? = intent.getStringExtra(EXTRA)?.let { name -> entries.firstOrNull { it.name == name } }
 
         /** 菜单挂在当前启用的桌面图标上，换图标后要重新发布。 */
-        fun publish(context: Context, icon: AppIcon) {
-            val items = entries.map {
+        fun publish(context: Context, icon: AppIcon, shown: List<Shortcut>) {
+            val items = shown.map {
                 ShortcutInfoCompat.Builder(context, it.name)
                     .setShortLabel(it.label)
                     .setIcon(IconCompat.createWithResource(context, it.icon))

@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.clawemail.AppModel
+import app.clawemail.MailModel
 import app.clawemail.data.Connection
 import app.clawemail.data.DayCount
 import app.clawemail.data.Listener
@@ -58,18 +59,18 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 /** 等服务器返回内容：读取中显示进度，失败时可以重试。 */
-private fun <T : Any> LazyListScope.whenLoaded(model: AppModel, value: T?, content: LazyListScope.(T) -> Unit) {
+private fun <T : Any> LazyListScope.whenLoaded(value: T?, error: String?, retry: () -> Unit, content: LazyListScope.(T) -> Unit) {
     if (value != null) return content(value)
-    item { model.server.error?.let { EmptyState("读取失败", it, "重试", model::loadServer) } ?: Loading() }
+    item { error?.let { EmptyState("读取失败", it, "重试", retry) } ?: Loading() }
 }
 
 @Composable
 fun ConnectionsPage(model: AppModel, onBack: () -> Unit) {
     var binding by rememberSaveable { mutableStateOf(false) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    val connections = model.server.connections
+    val connections = model.mail.server.connections
     PageFrame("Claw 连接", onBack) {
-        whenLoaded(model, connections) { items ->
+        whenLoaded(connections, model.mail.server.error, model.mail::loadServer) { items ->
             if (items.isNotEmpty()) block(14.dp) {
                 Group("已绑定的账号") {
                     items.forEachIndexed { index, connection ->
@@ -102,7 +103,7 @@ private fun ConnectionSheet(model: AppModel, connection: Connection, onDismiss: 
     var asking by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(connection.id) {
         try {
-            listeners = model.listeners(connection.id)
+            listeners = model.mail.listeners(connection.id)
         } catch (error: IOException) {
             problem = error.readable()
         }
@@ -126,7 +127,7 @@ private fun ConnectionSheet(model: AppModel, connection: Connection, onDismiss: 
                 SettingRow(it.email, note = it.error ?: "连接已断开")
             }
         }
-        SubmitButton("刷新连接", ButtonKind.PRIMARY, busy = busy, onDone = onDismiss) { model.refreshConnection(connection) }
+        SubmitButton("刷新连接", ButtonKind.PRIMARY, busy = busy, onDone = onDismiss) { model.mail.refreshConnection(connection) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!connection.disconnected) AppButton("断开", Modifier.weight(1f), ButtonKind.DANGER, enabled = !busy.value) { asking = "断开" }
             // 与网页版一致：在线的连接要先断开才能删除。
@@ -139,7 +140,7 @@ private fun ConnectionSheet(model: AppModel, connection: Connection, onDismiss: 
             if (delete) "删除这个连接？" else "断开这个连接？",
             if (delete) "只删除服务器上的连接记录和缓存，不会注销 Claw 账号。" else "断开后不再收取它的新邮件，需要时可以重新绑定。",
             asking!!, { asking = null },
-        ) { (if (delete) model.deleteConnection(connection) else model.disconnect(connection)).also { if (it == null) onDismiss() } }
+        ) { (if (delete) model.mail.deleteConnection(connection) else model.mail.disconnect(connection)).also { if (it == null) onDismiss() } }
     }
 }
 
@@ -150,21 +151,21 @@ private fun BindSheet(model: AppModel, onDismiss: () -> Unit) = FormSheet("添�
     var sent by rememberSaveable { mutableStateOf(false) }
     FieldGroup("163 邮箱") {
         Field(
-            account, { account = it.trim().replace('＠', '@').lowercase().removeSuffix(AppModel.LOGIN_DOMAIN) }, "账号名",
-            keyboard = KeyboardOptions(keyboardType = KeyboardType.Email), suffix = AppModel.LOGIN_DOMAIN,
+            account, { account = it.trim().replace('＠', '@').lowercase().removeSuffix(MailModel.LOGIN_DOMAIN) }, "账号名",
+            keyboard = KeyboardOptions(keyboardType = KeyboardType.Email), suffix = MailModel.LOGIN_DOMAIN,
         )
     }
     val valid = account.isNotEmpty() && '@' !in account
     if (sent) {
         FieldGroup("邮箱收到的验证码") { Field(code, { code = it.filter(Char::isDigit) }, "验证码", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) }
-        SubmitButton("绑定", enabled = valid && code.isNotEmpty(), busy = busy, onDone = onDismiss) { model.bind(account, code) }
+        SubmitButton("绑定", enabled = valid && code.isNotEmpty(), busy = busy, onDone = onDismiss) { model.mail.bind(account, code) }
     }
-    SubmitButton(if (sent) "重新发送验证码" else "发送验证码", if (sent) ButtonKind.SUBTLE else ButtonKind.SOLID, valid, busy, { sent = true }) { model.sendLoginCode(account) }
+    SubmitButton(if (sent) "重新发送验证码" else "发送验证码", if (sent) ButtonKind.SUBTLE else ButtonKind.SOLID, valid, busy, { sent = true }) { model.mail.sendLoginCode(account) }
 }
 
 @Composable
 fun MailpitPage(model: AppModel, onBack: () -> Unit) = PageFrame("Mailpit 服务", onBack) {
-    whenLoaded(model, model.server.mailpit) { saved ->
+    whenLoaded(model.mail.server.mailpit, model.mail.server.error, model.mail::loadServer) { saved ->
         block(14.dp) {
             var url by rememberSaveable(saved) { mutableStateOf(saved.url) }
             var user by rememberSaveable(saved) { mutableStateOf(saved.user) }
@@ -173,7 +174,7 @@ fun MailpitPage(model: AppModel, onBack: () -> Unit) = PageFrame("Mailpit 服务
                 FieldGroup("服务地址") { Field(url, { url = it }, "http://mailpit:8025", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri)) }
                 FieldGroup("用户名") { Field(user, { user = it }, "可选") }
                 FieldGroup("密码") { SecretField(password, { password = it }, if (saved.hasPassword) "已设置，留空则不变" else "可选") }
-                SubmitButton("保存") { model.saveMailpit(url, user, password) }
+                SubmitButton("保存") { model.mail.saveMailpit(url, user, password) }
             }
         }
     }
@@ -192,10 +193,10 @@ private fun PickGroup(title: String, note: String, options: List<Pair<String, St
 fun SyncPage(model: AppModel, onBack: () -> Unit) {
     val work = rememberCoroutineScope()
     fun save(value: SyncSettings) {
-        work.launch { model.saveSync(value)?.let(model::show) }
+        work.launch { model.mail.saveSync(value)?.let(model::show) }
     }
     PageFrame("后台同步", onBack) {
-        whenLoaded(model, model.server.sync) { saved ->
+        whenLoaded(model.mail.server.sync, model.mail.server.error, model.mail::loadServer) { saved ->
             block(14.dp) {
                 PickGroup("收件同步", "服务器按这个频率检查全部邮箱，发现新邮件就发通知。", SYNC_OPTIONS, saved.interval) { save(saved.copy(interval = it)) }
             }
@@ -215,7 +216,7 @@ fun syncName(interval: String) = SYNC_OPTIONS.firstOrNull { it.first == interval
 
 @Composable
 fun NetworkPage(model: AppModel, onBack: () -> Unit) = PageFrame("网络代理", onBack) {
-    whenLoaded(model, model.server.network) { saved ->
+    whenLoaded(model.server.network, model.server.error, model::loadServer) { saved ->
         block(14.dp) {
             var proxy by rememberSaveable(saved) { mutableStateOf(saved.proxy) }
             var timeout by rememberSaveable(saved) { mutableStateOf("${saved.timeoutMs}") }
@@ -231,7 +232,7 @@ fun NetworkPage(model: AppModel, onBack: () -> Unit) = PageFrame("网络代理",
 
 @Composable
 fun TelegramPage(model: AppModel, onBack: () -> Unit) = PageFrame("Telegram", onBack) {
-    whenLoaded(model, model.server.telegram) { saved ->
+    whenLoaded(model.server.telegram, model.server.error, model::loadServer) { saved ->
         block(14.dp) {
             var enabled by rememberSaveable(saved) { mutableStateOf(saved.enabled) }
             var token by remember(saved) { mutableStateOf("") }
@@ -276,7 +277,7 @@ fun TelegramPage(model: AppModel, onBack: () -> Unit) = PageFrame("Telegram", on
 fun DevicesPage(model: AppModel, onBack: () -> Unit) {
     var removing by remember { mutableStateOf<PushDevice?>(null) }
     PageFrame("通知设备", onBack) {
-        whenLoaded(model, model.server.devices) { devices ->
+        whenLoaded(model.server.devices, model.server.error, model::loadServer) { devices ->
             if (devices.isEmpty()) item { EmptyState("还没有设备", "开启系统推送的手机和浏览器会显示在这里。") } else block(14.dp) {
                 val own = model.store.pushId
                 Group(note = "点一下可以移除不再使用的设备。") {
@@ -305,7 +306,7 @@ fun StatsPage(model: AppModel, onBack: () -> Unit) {
     LaunchedEffect(tries) {
         error = null
         try {
-            stats = model.stats()
+            stats = model.mail.stats()
         } catch (failure: IOException) {
             error = failure.readable()
         }
@@ -319,8 +320,8 @@ fun StatsPage(model: AppModel, onBack: () -> Unit) {
         if (shown.days.isNotEmpty()) block(14.dp) { Group("最近两周收信", padding = PaddingValues(14.dp)) { DailyBars(shown.days) } }
         block {
             Group("总数") {
-                val mailpit = model.mailboxes.count { it.fromMailpit }
-                listOf("邮件" to shown.total, "未读" to shown.unread, "Claw 邮箱" to model.mailboxes.size - mailpit, "Mailpit 邮箱" to mailpit, "Duck 地址" to shown.duck)
+                val mailpit = model.mail.mailboxes.count { it.fromMailpit }
+                listOf("邮件" to shown.total, "未读" to shown.unread, "Claw 邮箱" to model.mail.mailboxes.size - mailpit, "Mailpit 邮箱" to mailpit, "Duck 地址" to shown.duck)
                     .forEachIndexed { index, (name, count) ->
                         if (index > 0) Divider(14.dp)
                         SettingRow(name, value = "%,d".format(count))

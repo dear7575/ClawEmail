@@ -9,6 +9,9 @@ import java.net.URLDecoder
 class FakeRenewlet {
     val home = JSONObject(FakeRenewlet::class.java.getResource("/renewlet.json")!!.readText())
     val requests = mutableListOf<String>()
+
+    /** 不为空时读取失败。 */
+    var failure: String? = null
     val bodies = mutableMapOf<String, JSONObject>()
     private var feed = false
     private var public = JSONObject("""{"enabled":false,"showPrices":false,"hideExpired":false,"hideLifetime":true}""")
@@ -32,6 +35,7 @@ class FakeRenewlet {
         val route = "$method ${part.joinToString("/")}"
         requests += route
         bodies[route] = body
+        failure?.let { return it }
         return when {
             path == "home" -> home
             path == "settings" -> JSONObject().put("settings", settings.also { all -> if (method == "PUT") body.keys().forEach { if (it != "secretUpdates") all.put(it, body.get(it)) } })

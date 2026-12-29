@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,7 +67,7 @@ private val pushTime = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
 fun hasTrouble(model: AppModel, system: SystemState, push: PushState) =
     model.store.notify && (!system.notificationsAllowed || (!model.store.keepConnected && push.error != null))
 
-/** 设置总览只列功能和当前值；开关与说明都放在各自的下一级页面。 */
+/** 依次打开的设置页，一层盖一层；关闭动画期间仍显示刚才的内容。 */
 @Composable
 fun SettingsScreen(
     model: AppModel,
@@ -83,110 +84,26 @@ fun SettingsScreen(
     var notify by remember { mutableStateOf(store.notify) }
     var keepConnected by remember { mutableStateOf(store.keepConnected) }
     var fingerprint by remember { mutableStateOf(store.fingerprint) }
-    var leaving by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { model.loadServer() }
+    LaunchedEffect(Unit) {
+        model.loadServer()
+        model.mail.loadServer()
+    }
     val push by Push.state.collectAsState()
     val link by Hub.link.collectAsState()
+    val back = model::leaveSettings
 
-    // 关闭动画期间仍显示刚才的下一级页面。
-    val sub = model.settings.takeIf { it != SettingsPage.MAIN }
-    var last by remember { mutableStateOf(sub) }
-    if (sub != null) last = sub
-    val motion = rememberPush(sub != null)
-    val back = { model.settings = SettingsPage.MAIN }
-
-    PageFrame("设置", { model.settings = null }, Modifier.beneath(motion).then(if (sub != null) Modifier.clearAndSetSemantics {} else Modifier)) {
-        block(14.dp) { AccountCard(model) { model.settings = SettingsPage.ACCOUNT } }
-        // 头像上有红点时，进来先看到是哪一项。
-        val blocked = notify && !system.notificationsAllowed
-        val broken = notify && !keepConnected && push.error != null
-        if (blocked || broken) block {
-            Group("需要处理") {
-                if (blocked) SettingRow("系统没有允许发通知", Glyph.Bell, tint = palette.danger, go = Go.NEXT) { model.settings = SettingsPage.NOTIFY }
-                if (blocked && broken) Divider()
-                if (broken) SettingRow("系统推送不可用", Glyph.Link, tint = palette.danger, go = Go.NEXT) { model.settings = SettingsPage.CONNECT }
-            }
-        }
-        block {
-            Group("管理中心") {
-                SettingRow("服务管理", Glyph.Apps, value = model.hub.services?.let { "${it.size}" }, go = Go.NEXT) { model.settings = SettingsPage.SERVICES }
-                Divider()
-                SettingRow("通知来源", Glyph.Bell, value = model.hub.sources?.let { "${it.size}" }, go = Go.NEXT) { model.settings = SettingsPage.SOURCES }
-                Divider()
-                SettingRow("模块", Glyph.Layers, go = Go.NEXT) { model.settings = SettingsPage.MODULES }
-            }
-        }
-        block {
-            val (mailpit, claw) = model.mailboxes.partition { it.fromMailpit }
-            Group("邮箱") {
-                SettingRow("Claw 邮箱", Glyph.Inbox, value = "${claw.size}", go = Go.NEXT) { model.settings = SettingsPage.CLAW }
-                Divider()
-                SettingRow("Mailpit 邮箱", Glyph.Tray, value = "${mailpit.size}", go = Go.NEXT) { model.settings = SettingsPage.MAILPIT }
-                Divider()
-                SettingRow("Duck 账号", Glyph.Shield, value = "${model.duckAccounts.count { it.usable }}", go = Go.NEXT) { model.settings = SettingsPage.DUCK }
-                Divider()
-                SettingRow("收信统计", Glyph.Chart, go = Go.NEXT) { model.settings = SettingsPage.STATS }
-            }
-        }
-        block {
-            // 读到之前不显示值，避免先出现错误的状态。
-            val server = model.server
-            Group("服务器") {
-                // 自己断开的账号不算故障。
-                val lost = server.connections.orEmpty().count { !it.online && !it.disconnected }
-                SettingRow(
-                    "Claw 连接", Glyph.Link, value = server.connections?.let { if (it.isEmpty()) "未绑定" else if (lost > 0) "$lost 个需要绑定" else "${it.count { one -> one.online }} 个在线" },
-                    valueColor = if (lost > 0) palette.danger else palette.text2, go = Go.NEXT,
-                ) { model.settings = SettingsPage.CLAW_LINK }
-                Divider()
-                SettingRow("Mailpit 服务", Glyph.Server, value = server.mailpit?.let { if (it.url.isEmpty()) "未设置" else "已设置" }, go = Go.NEXT) { model.settings = SettingsPage.MAILPIT_LINK }
-                Divider()
-                SettingRow("后台同步", Glyph.Sync, value = server.sync?.let { syncName(it.interval) }, go = Go.NEXT) { model.settings = SettingsPage.SYNC }
-                Divider()
-                SettingRow("网络代理", Glyph.Globe, value = server.network?.let { if (it.proxy.isEmpty()) "未使用" else "已设置" }, go = Go.NEXT) { model.settings = SettingsPage.NETWORK }
-                Divider()
-                SettingRow("Telegram", Glyph.Send, value = server.telegram?.let { if (it.ready) "已启用" else "未启用" }, go = Go.NEXT) { model.settings = SettingsPage.TELEGRAM }
-            }
-        }
-        block {
-            Group("这台设备") {
-                SettingRow("通知", Glyph.Bell, value = if (blocked) "需要处理" else onOff(notify), valueColor = if (blocked) palette.danger else palette.text2, go = Go.NEXT) { model.settings = SettingsPage.NOTIFY }
-                Divider()
-                SettingRow("外观", Glyph.Look, value = themeName(theme), go = Go.NEXT) { model.settings = SettingsPage.LOOK }
-                Divider()
-                SettingRow("图标", Glyph.Apps, value = model.icon.label, go = Go.NEXT, trailing = { BrandMark(22.dp) }) { model.settings = SettingsPage.ICON }
-                Divider()
-                SettingRow("手感", Glyph.Touch, value = onOff(model.feelOn), go = Go.NEXT) { model.settings = SettingsPage.FEEL }
-                Divider()
-                SettingRow("安全", Glyph.Lock, value = onOff(fingerprint), go = Go.NEXT) { model.settings = SettingsPage.LOCK }
-            }
-        }
-        block {
-            Group("推送") {
-                SettingRow(
-                    "接收方式", Glyph.Link, value = if (broken) "需要处理" else if (keepConnected) "常驻连接" else "系统推送",
-                    valueColor = if (broken) palette.danger else palette.text2, go = Go.NEXT,
-                ) { model.settings = SettingsPage.CONNECT }
-                Divider()
-                SettingRow("通知设备", Glyph.Phone, value = model.server.devices?.let { "${it.size}" }, go = Go.NEXT) { model.settings = SettingsPage.DEVICES }
-                Divider()
-                SettingRow("推送记录", Glyph.History, go = Go.NEXT) { model.settings = SettingsPage.LOG }
-            }
-        }
-        block {
-            Group("关于") {
-                SettingRow("关于 Norhaven", Glyph.Info, value = BuildConfig.VERSION_NAME, go = Go.NEXT) { model.settings = SettingsPage.ABOUT }
-            }
-        }
-        block { Group { SettingRow("退出登录", Glyph.Leave, tint = palette.danger, feel = Feel.HEAVY) { leaving = true } } }
-    }
-
-    PushLayer(sub != null, motion, back, backEnabled = model.detail == null) {
-        when (last) {
+    var pages by remember { mutableStateOf(model.settingsPages) }
+    if (model.settingsPages.isNotEmpty()) pages = model.settingsPages
+    SettingsLayer(model, pages, 0) { page ->
+        when (page) {
+            SettingsPage.MAIN -> MainPage(model, system, theme, notify, keepConnected, fingerprint, push, back)
             SettingsPage.ACCOUNT -> AccountPage(model, back)
-            SettingsPage.SERVICES -> HubServicesPage(model, back)
-            SettingsPage.SOURCES -> SourcesPage(model, back)
             SettingsPage.MODULES -> ModulesPage(model, back)
+            SettingsPage.ADD -> AddModulePage(model, back)
+            SettingsPage.MODULE -> ModulePage(model, back)
+            SettingsPage.SERVICE -> ServicePage(model, back)
+            SettingsPage.ACTIONS -> ActionsPage(model, back)
+            SettingsPage.BOARD -> BoardPage(model, back)
             SettingsPage.CLAW -> MailboxPage(model, false, back)
             SettingsPage.MAILPIT -> MailboxPage(model, true, back)
             SettingsPage.DUCK -> DuckAccountsPage(model, back)
@@ -194,13 +111,14 @@ fun SettingsScreen(
             SettingsPage.CLAW_LINK -> ConnectionsPage(model, back)
             SettingsPage.MAILPIT_LINK -> MailpitPage(model, back)
             SettingsPage.SYNC -> SyncPage(model, back)
+            SettingsPage.CODES -> CodesPage(model, system, notify, onAllowIsland, back)
             SettingsPage.NETWORK -> NetworkPage(model, back)
             SettingsPage.TELEGRAM -> TelegramPage(model, back)
             SettingsPage.DEVICES -> DevicesPage(model, back)
             SettingsPage.NOTIFY -> NotifyPage(model, system, notify, {
                 notify = it
                 model.setNotify(it)
-            }, onAllowNotifications, onAllowIsland, back)
+            }, onAllowNotifications, back)
             SettingsPage.CONNECT -> ConnectPage(model, system, notify, keepConnected, {
                 keepConnected = it
                 model.setKeepConnected(it)
@@ -231,12 +149,81 @@ fun SettingsScreen(
                 }
                 block { Group { OpenRow("项目主页", Glyph.Code, "https://github.com/dear7575/Norhaven") } }
             }
-            else -> Unit
         }
     }
+}
 
+/** [depth] 是第几层；上面还有页面时，这一层不响应返回和读屏。 */
+@Composable
+private fun SettingsLayer(model: AppModel, pages: List<SettingsPage>, depth: Int, content: @Composable (SettingsPage) -> Unit) {
+    val page = pages.getOrNull(depth)
+    var last by remember { mutableStateOf(page) }
+    if (page != null) last = page
+    val covered = pages.size > depth + 1
+    val above = rememberPush(covered)
+    Box(Modifier.beneath(above).then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)) { last?.let { key(it) { content(it) } } }
+    PushLayer(covered, above, model::leaveSettings, backEnabled = pages.size == depth + 2 && model.settings != null && model.mail.detail == null) { SettingsLayer(model, pages, depth + 1, content) }
+}
+
+/** App 自己的设置，只列功能和当前值；各个模块的设置在它们自己的最后一页。 */
+@Composable
+private fun MainPage(model: AppModel, system: SystemState, theme: String, notify: Boolean, keepConnected: Boolean, fingerprint: Boolean, push: PushState, onBack: () -> Unit) {
+    var leaving by remember { mutableStateOf(false) }
+    PageFrame("设置", onBack) {
+        block(14.dp) { AccountCard(model) { model.openSettings(SettingsPage.ACCOUNT) } }
+        // 图标上有红点时，进来先看到是哪一项。
+        val blocked = notify && !system.notificationsAllowed
+        val broken = notify && !keepConnected && push.error != null
+        if (blocked || broken) block {
+            Group("需要处理") {
+                if (blocked) SettingRow("系统没有允许发通知", Glyph.Bell, tint = palette.danger, go = Go.NEXT) { model.openSettings(SettingsPage.NOTIFY) }
+                if (blocked && broken) Divider()
+                if (broken) SettingRow("系统推送不可用", Glyph.Link, tint = palette.danger, go = Go.NEXT) { model.openSettings(SettingsPage.CONNECT) }
+            }
+        }
+        block(12.dp) { Group { SettingRow("模块", Glyph.Layers, value = if (model.hub.services == null) null else "${model.modules.size}", go = Go.NEXT) { model.openSettings(SettingsPage.MODULES) } } }
+        block {
+            Group("通知") {
+                SettingRow("通知总开关", Glyph.Bell, value = if (blocked) "需要处理" else onOff(notify), valueColor = if (blocked) palette.danger else palette.text2, go = Go.NEXT) { model.openSettings(SettingsPage.NOTIFY) }
+                Divider()
+                SettingRow(
+                    "接收方式", Glyph.Link, value = if (broken) "需要处理" else if (keepConnected) "常驻连接" else "系统推送",
+                    valueColor = if (broken) palette.danger else palette.text2, go = Go.NEXT,
+                ) { model.openSettings(SettingsPage.CONNECT) }
+                Divider()
+                SettingRow("通知设备", Glyph.Phone, value = model.server.devices?.let { "${it.size}" }, go = Go.NEXT) { model.openSettings(SettingsPage.DEVICES) }
+                Divider()
+                SettingRow("转发到 Telegram", Glyph.Send, value = model.server.telegram?.let { if (it.ready) "已启用" else "未启用" }, go = Go.NEXT) { model.openSettings(SettingsPage.TELEGRAM) }
+                Divider()
+                SettingRow("推送记录", Glyph.History, go = Go.NEXT) { model.openSettings(SettingsPage.LOG) }
+            }
+        }
+        block {
+            Group("这台设备") {
+                SettingRow("外观", Glyph.Look, value = themeName(theme), go = Go.NEXT) { model.openSettings(SettingsPage.LOOK) }
+                Divider()
+                SettingRow("图标", Glyph.Apps, value = model.icon.label, go = Go.NEXT, trailing = { BrandMark(22.dp) }) { model.openSettings(SettingsPage.ICON) }
+                Divider()
+                SettingRow("手感", Glyph.Touch, value = onOff(model.feelOn), go = Go.NEXT) { model.openSettings(SettingsPage.FEEL) }
+                Divider()
+                SettingRow("安全", Glyph.Lock, value = onOff(fingerprint), go = Go.NEXT) { model.openSettings(SettingsPage.LOCK) }
+            }
+        }
+        block {
+            Group("Norhaven 服务器") {
+                SettingRow("网络代理", Glyph.Globe, value = model.server.network?.let { if (it.proxy.isEmpty()) "未使用" else "已设置" }, go = Go.NEXT) { model.openSettings(SettingsPage.NETWORK) }
+            }
+        }
+        block {
+            Group {
+                SettingRow("关于", Glyph.Info, value = BuildConfig.VERSION_NAME, go = Go.NEXT) { model.openSettings(SettingsPage.ABOUT) }
+                Divider()
+                SettingRow("退出登录", Glyph.Leave, tint = palette.danger, feel = Feel.HEAVY) { leaving = true }
+            }
+        }
+    }
     if (leaving) {
-        ConfirmDialog("退出登录？", "这台手机将不再收到任何通知，服务器上的邮件不受影响。", "退出", { leaving = false }) {
+        ConfirmDialog("退出登录？", "这台手机将不再收到任何通知，服务器上的内容不受影响。", "退出", { leaving = false }) {
             model.logout()
             null
         }
@@ -284,8 +271,6 @@ private fun AccountPage(model: AppModel, onBack: () -> Unit) = PageFrame("账号
     block(14.dp) {
         Group("服务器") {
             SettingRow("地址", Glyph.Link, value = model.session?.host.orEmpty())
-            Divider()
-            SettingRow("邮箱", Glyph.Inbox, value = "${model.mailboxes.size}")
         }
     }
     block { Group { OpenRow("打开网页版", Glyph.Globe, model.session?.baseUrl.orEmpty()) } }
@@ -307,12 +292,8 @@ private fun Notice(title: String, text: String, action: String, onClick: () -> U
 @Composable
 private fun NotifyPage(
     model: AppModel, system: SystemState, notify: Boolean, onNotify: (Boolean) -> Unit,
-    onAllowNotifications: () -> Unit, onAllowIsland: () -> Unit, onBack: () -> Unit,
+    onAllowNotifications: () -> Unit, onBack: () -> Unit,
 ) {
-    val store = model.store
-    var island by remember { mutableStateOf(store.island) }
-    var codeOnLock by remember { mutableStateOf(store.codeOnLockScreen) }
-    var autoCopy by remember { mutableStateOf(store.autoCopy) }
     val good = palette.good
     val bad = palette.danger
     PageFrame("通知", onBack) {
@@ -329,7 +310,20 @@ private fun NotifyPage(
                 )
             }
         }
-        block {
+    }
+}
+
+/** 邮件模块的“提醒和验证码”。 */
+@Composable
+private fun CodesPage(model: AppModel, system: SystemState, notify: Boolean, onAllowIsland: () -> Unit, onBack: () -> Unit) {
+    val store = model.store
+    var island by remember { mutableStateOf(store.island) }
+    var codeOnLock by remember { mutableStateOf(store.codeOnLockScreen) }
+    var autoCopy by remember { mutableStateOf(store.autoCopy) }
+    val good = palette.good
+    val bad = palette.danger
+    PageFrame("提醒和验证码", onBack) {
+        block(14.dp) {
             Group("验证码") {
                 val supported = system.islandSupported
                 SwitchRow("验证码上岛", island && supported, Glyph.Island, if (supported) "在屏幕顶部显示 5 分钟" else "需要安卓 16", notify && supported) {
@@ -355,6 +349,10 @@ private fun NotifyPage(
                 }
             }
         }
+        model.hub.sources.orEmpty().firstOrNull { it.kind == "mail" }?.let { source ->
+            block { Group(note = "Claw 账号断开、Mailpit 连不上时的通知。") { SettingRow("收信出问题时", Glyph.Alert, value = source.level.label, go = Go.NEXT) { model.levelOf = source.id } } }
+        }
+        if (!notify) block { Group { SettingRow("通知已经关闭", Glyph.Bell, value = "去打开", go = Go.NEXT) { model.openSettings(SettingsPage.NOTIFY) } } }
         block { Group(note = "点按后回到桌面，5 秒后会收到一条示例验证码。") { SettingRow("发送示例通知", Glyph.Send, enabled = notify, onClick = model::showSample) } }
     }
 }

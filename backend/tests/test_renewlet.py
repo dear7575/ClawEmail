@@ -68,7 +68,7 @@ def home(api, service: str) -> dict:
 def test_login_keeps_secrets_on_the_server(api, hub, renewlet) -> None:
     reply = sign_in(api)
     assert reply.json()["service"] == {
-        "id": reply.json()["service"]["id"], "kind": "renewlet", "name": "Renewlet", "baseUrl": HOST, "hasSecret": True,
+        "id": reply.json()["service"]["id"], "kind": "renewlet", "name": "Renewlet", "baseUrl": HOST, "hasSecret": True, "enabled": True,
         "account": EMAIL, "method": "account", "shareUrl": HOST,
     }
     secret = stored(hub)

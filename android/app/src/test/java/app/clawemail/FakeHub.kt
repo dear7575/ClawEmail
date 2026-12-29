@@ -12,6 +12,9 @@ class FakeHub(private val now: Instant) {
     /** 模拟没有更新的旧版服务器。 */
     var missing = false
 
+    /** 2.6 以前的服务器，不能停用模块。 */
+    var oldServer = false
+
     /** 服务读取失败的原因。 */
     var serviceError: String? = null
     val services = CopyOnWriteArrayList<JSONObject>()
@@ -200,6 +203,7 @@ class FakeHub(private val now: Instant) {
             route == "POST /api/hub/services/test" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else JSONObject().put("nodes", 8)
             route == "POST /api/hub/services" -> if ("bad" in body.getString("baseUrl")) error("连不上这个地址") else
                 JSONObject().put("id", "k${services.size + 1}").put("kind", "komari").put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl")).put("hasSecret", body.getString("secret").isNotEmpty()).also { services += it }
+            path.startsWith("/api/hub/services/") && method == "PATCH" -> if (oldServer) error("Method Not Allowed") else services.first { it.getString("id") == part[4] }.put("enabled", body.getBoolean("enabled"))
             path.endsWith("/history") -> history(query("hours")!!.toInt())
             path.startsWith("/api/hub/services/") && method == "PUT" -> services.first { it.getString("id") == part[4] }.put("name", body.getString("name")).put("baseUrl", body.getString("baseUrl"))
                 .also { if (body.has("secret") && it.getString("kind") == "komari") it.put("method", if (body.getString("secret").isEmpty()) "guest" else "key").put("account", "") }
@@ -225,6 +229,8 @@ class FakeHub(private val now: Instant) {
             }
             path.endsWith("/menu") -> press(body)
             "/menu/" in path -> JSONObject().put("page", JSONObject.NULL)
+            // 旧版不认识这个字段，原样返回。
+            method == "PATCH" && body.has("enabled") && oldServer -> sources.first { it.getString("id") == part[3] }
             method == "PATCH" -> sources.first { it.getString("id") == part[3] }.also { target -> body.keys().forEach { target.put(it, body.get(it)) } }
             path.endsWith("/token") -> sources.first { it.getString("id") == part[3] }.put("token", "9999999999:abcdefghijklmnopqrstuvwxyzABCDEFGHI")
             path.endsWith("/test") -> ok.also { add(part[3], "测试通知", "通知会这样显示。", 0) }

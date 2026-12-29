@@ -69,7 +69,7 @@ def test_password_login_keeps_only_a_long_token(api, hub, npm) -> None:
 
     assert created.json()["service"] == {
         "id": created.json()["service"]["id"], "kind": "npm", "name": "NPM", "baseUrl": URL,
-        "hasSecret": True, "account": "me@example.com", "method": "account",
+        "hasSecret": True, "enabled": True, "account": "me@example.com", "method": "account",
     }
     # 登录得到一天的 Token，再换成 30 天的；密码没有存下来。
     assert stored(hub)["token"] == "npm-token-2"

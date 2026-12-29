@@ -37,11 +37,7 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `用账号登录，需要时输入验证码`() {
-        openPage(SettingsPage.SERVICES, "添加服务")
-        tap("添加服务")
-        waitFor("选择服务")
-        tap("NPM")
-        waitFor("账号登录")
+        addModule("Nginx Proxy Manager", "账号登录")
         shot("npm-login")
         type("https://npm.example.com", "https://npm.example.com")
         type("admin@example.com", "admin@example.com")
@@ -56,7 +52,7 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
         confirm("验证", "验证码不正确")
         rule.onNodeWithContentDescription("验证码").performTextReplacement("123456")
         rule.onAllNodesWithText("验证").onLast().performClick()
-        waitUntil { model.hub.editingService == null }
+        saved()
         waitFor("反向代理")
         shot("npm-services")
         assertFalse("密码不能留在手机里", app.dataDir.walk().filter { it.isFile }.any { "need-code" in it.readBytes().decodeToString() })
@@ -65,11 +61,7 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `没有开启加密或服务器太旧时先说明`() {
         fake.hub.encryption = false
-        openPage(SettingsPage.SERVICES, "添加服务")
-        tap("添加服务")
-        waitFor("选择服务")
-        tap("NPM")
-        waitFor("先开启凭据加密")
+        addModule("Nginx Proxy Manager", "先开启凭据加密")
         shot("npm-encryption")
         rule.onAllNodesWithText("登录").onLast().assertIsNotEnabled()
         tap("复制设置方法")
@@ -89,19 +81,20 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("反向代理 需要重新登录")
         shot("npm-lost")
         tap("反向代理 需要重新登录")
-        waitFor("操作记录")
+        waitUntil { model.settings == SettingsPage.SERVICE }
+        settle()
         shot("npm-relogin")
         type("重新登录时填写", "right")
         rule.onAllNodesWithText("重新登录").onLast().performScrollToIfNeeded().performClick()
-        waitUntil { model.hub.editingService == null }
-        waitFor("正常")
-        tap("反向代理")
-        waitFor("操作记录")
+        saved()
+        gone("反向代理 需要重新登录")
+        switchTo("反向代理")
+        dock(Tab.NPM_SET)
+        press("名称、地址和密码")
         type("例如 NPM", "1")
         confirm("保存", "已保存")
-        gone("操作记录")
+        saved()
         assertFalse(fake.bodies.getValue("PUT /api/hub/services/n1").has("secret"))
-        tap(model.hub.services!!.last().name)
         press("操作记录")
         waitFor("域名没有解析到这台服务器")
         shot("npm-actions")
@@ -271,7 +264,7 @@ class NpmScreenTest(theme: String) : ScreenCase(theme) {
         assertFalse(items.getJSONObject(0).has("hint"))
         assertEquals("friend", items.getJSONObject(1).getString("username"))
 
-        rule.runOnIdle { model.panel.backTo(0); model.tab = Tab.NPM_MORE }
+        rule.runOnIdle { model.panel.backTo(0); model.tab = Tab.NPM_SET }
         waitFor("用户和权限")
         shot("npm-more")
         press("用户和权限")

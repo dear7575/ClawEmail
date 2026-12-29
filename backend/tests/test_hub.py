@@ -443,7 +443,7 @@ def test_services_are_managed_without_exposing_secret(test_client, hub, monkeypa
 
     created = test_client.post("/api/hub/services", json={"name": "Komari", "baseUrl": "status.example.com", "secret": "s3cret"}).json()
     url = f"/api/hub/services/{created['id']}"
-    assert created == {"id": created["id"], "kind": "komari", "name": "Komari", "baseUrl": "https://status.example.com", "hasSecret": True, "method": "key"}
+    assert created == {"id": created["id"], "kind": "komari", "name": "Komari", "baseUrl": "https://status.example.com", "hasSecret": True, "enabled": True, "method": "key"}
     overview = test_client.get("/api/hub/overview")
     assert overview.json()["items"][0]["nodes"][0]["name"] == "香港 01"
     assert "s3cret" not in overview.text
@@ -525,6 +525,45 @@ def test_unreachable_service_is_reported_and_keeps_node_state(hub, notices) -> N
 
     assert [check(down), check(down), check(down), check(down)] == [[], [], ["Komari 连不上"], []]
     assert check([("a", True)]) == ["Komari 已恢复连接"]
+
+
+def test_disabled_service_is_neither_read_nor_reported(test_client, hub, notices, monkeypatch) -> None:
+    import app.api.hub as api
+
+    monkeypatch.setattr(api, "hub_service", hub)
+    check = make_monitor(hub, notices)
+    service_id = hub.repository.services()[0]["id"]
+    url = f"/api/hub/services/{service_id}"
+    check([("a", True)])
+
+    assert test_client.patch(url, json={"enabled": False}).json()["enabled"] is False
+    FakeKomari.opened.clear()
+    assert [check([("a", False)]) for _ in range(3)] == [[], [], []]
+    item = test_client.get("/api/hub/overview").json()["items"][0]
+    assert (item["enabled"], item["nodes"], item["error"]) == (False, [], None)
+    assert FakeKomari.opened == []
+
+    # 重新启用后从头记录，停用期间的变化不补发。
+    assert test_client.patch(url, json={"enabled": True}).json()["enabled"] is True
+    assert check([("a", False)]) == []
+    assert check([("a", True)]) == ["a 恢复在线"]
+    assert test_client.patch("/api/hub/services/none", json={"enabled": True}).status_code == 404
+
+
+def test_disabled_source_accepts_but_does_not_keep_notices(inbound, test_client, notices) -> None:
+    source = add_source(notices)
+    changed = test_client.patch(f"/api/notice-sources/{source['id']}", json={"enabled": False}).json()
+    assert changed["enabled"] is False
+
+    sent = inbound.post(f"/api/tg/bot{source['token']}/sendMessage", json={"chat_id": 5, "text": "登录提醒"})
+    edited = inbound.post(f"/api/tg/bot{source['token']}/editMessageText", json={"chat_id": 5, "message_id": sent.json()["result"]["message_id"], "text": "改"})
+    hook = inbound.post(f"/api/notify/{source['token']}", json={"title": "备份完成"})
+    assert [reply.status_code for reply in (sent, edited, hook)] == [200, 200, 200]
+    assert notices.repository.notices(10)[1] == 0 and notices.push.sent == []
+
+    test_client.patch(f"/api/notice-sources/{source['id']}", json={"enabled": True})
+    inbound.post(f"/api/notify/{source['token']}", json={"title": "备份完成"})
+    assert notices.repository.notices(10)[1] == 1 and notices.push.sent[0]["kind"] == "script"
 
 
 def test_duration_text() -> None:

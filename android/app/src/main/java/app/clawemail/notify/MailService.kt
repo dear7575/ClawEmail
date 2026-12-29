@@ -169,14 +169,8 @@ class MailService : Service() {
         for (ignored in checkNow) {
             delay(300)
             for (attempt in 1..3) {
-                try {
-                    MailWatcher.check(this, session)
-                    NoticeWatcher.check(this, session)
-                    break
-                } catch (error: IOException) {
-                    Log.i(TAG, "查询新消息失败：${error.javaClass.simpleName}")
-                    delay(attempt * 3000L)
-                }
+                if (checkAll(this, session)) break
+                delay(attempt * 3000L)
             }
         }
     }
@@ -230,6 +224,20 @@ class MailService : Service() {
     }
 }
 
+/** 邮件和通知各查各的，一边失败不影响另一边；都成功时返回真。 */
+internal suspend fun checkAll(context: Context, session: Session): Boolean {
+    var fine = true
+    for (check in listOf(MailWatcher::check, NoticeWatcher::check)) {
+        try {
+            check(context, session)
+        } catch (error: IOException) {
+            Log.i(TAG, "查询新消息失败：${error.javaClass.simpleName}")
+            fine = false
+        }
+    }
+    return fine
+}
+
 /** 兜底：定时查一次新邮件和通知，并检查推送或连接是否正常。 */
 class PollJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -240,12 +248,7 @@ class PollJob : JobService() {
         MailService.sync(this)
         Push.sync(this)
         scope.launch {
-            try {
-                MailWatcher.check(this@PollJob, session)
-                NoticeWatcher.check(this@PollJob, session)
-            } catch (error: IOException) {
-                Log.i(TAG, "定时查询失败：${error.javaClass.simpleName}")
-            }
+            checkAll(this@PollJob, session)
             jobFinished(params, false)
         }
         return true

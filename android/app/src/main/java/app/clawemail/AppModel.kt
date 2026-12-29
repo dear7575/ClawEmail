@@ -9,30 +9,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.clawemail.data.Connection
-import app.clawemail.data.HubService
-import app.clawemail.data.Listener
-import app.clawemail.data.MailStats
-import app.clawemail.data.MailboxSummary
-import app.clawemail.data.MailpitSettings
-import app.clawemail.data.NetworkSettings
-import app.clawemail.data.PushDevice
-import app.clawemail.data.SyncSettings
-import app.clawemail.data.TelegramSettings
 import app.clawemail.data.Api
 import app.clawemail.data.ApiException
-import app.clawemail.data.Attachment
-import app.clawemail.data.DuckAccount
-import app.clawemail.data.DuckAddress
+import app.clawemail.data.HubService
 import app.clawemail.data.MAILPIT
-import app.clawemail.data.Mail
-import app.clawemail.data.MailDetail
-import app.clawemail.data.Mailbox
+import app.clawemail.data.NetworkSettings
+import app.clawemail.data.Node
 import app.clawemail.data.Notice
+import app.clawemail.data.PushDevice
 import app.clawemail.data.Session
 import app.clawemail.data.Store
+import app.clawemail.data.TelegramSettings
 import app.clawemail.data.normalizeServer
-import app.clawemail.data.Node
 import app.clawemail.data.readable
 import app.clawemail.data.segment
 import app.clawemail.notify.Hub
@@ -40,6 +28,8 @@ import app.clawemail.notify.MailService
 import app.clawemail.notify.Notifier
 import app.clawemail.notify.Push
 import app.clawemail.notify.copyText
+import java.io.IOException
+import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
@@ -49,27 +39,17 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
-import java.io.IOException
-import java.io.OutputStream
-import java.time.Duration
-import java.time.Instant
 
-/** 从头像进入的设置；[MAIN] 为总览，其余为下一级页面。 */
+/** 盖在模块上面的整页设置；[MAIN] 是 App 自己的设置，其他的从它、从模块自己的设置或从总览打开。 */
 enum class SettingsPage {
-    MAIN, ACCOUNT, CLAW, MAILPIT, DUCK, STATS, CLAW_LINK, MAILPIT_LINK, SYNC, NETWORK, TELEGRAM,
-    SERVICES, SOURCES, MODULES, NOTIFY, LOOK, ICON, FEEL, LOCK, CONNECT, DEVICES, LOG, ABOUT,
+    MAIN, ACCOUNT, NOTIFY, CONNECT, DEVICES, TELEGRAM, LOG, LOOK, ICON, FEEL, LOCK, NETWORK, ABOUT,
+
+    /** 添加和管理模块，[MODULE] 是其中一个，[SERVICE] 和 [ACTIONS] 是某个服务的连接和操作记录。 */
+    MODULES, ADD, MODULE, SERVICE, ACTIONS, BOARD,
+
+    /** 邮件模块的。 */
+    CLAW, MAILPIT, DUCK, STATS, CLAW_LINK, MAILPIT_LINK, SYNC, CODES,
 }
-
-enum class FilterKind { ALL, UNREAD, CODE, CONNECTION }
-
-data class Filter(val kind: FilterKind, val label: String, val connectionId: String? = null)
-
-data class HomeState(
-    val codes: List<Mail> = emptyList(),
-    val unreadTotal: Int = 0,
-    val loaded: Boolean = false,
-    val error: String? = null,
-)
 
 data class ListState<T>(
     val items: List<T> = emptyList(),
@@ -85,27 +65,11 @@ data class ListState<T>(
 
 /** 服务器上的设置；还没读到的项为 null。 */
 data class ServerState(
-    val connections: List<Connection>? = null,
-    val sync: SyncSettings? = null,
     val network: NetworkSettings? = null,
-    val mailpit: MailpitSettings? = null,
     val telegram: TelegramSettings? = null,
     val devices: List<PushDevice>? = null,
     val error: String? = null,
 )
-
-/** 还没发出的邮件，关掉写信面板后仍然保留。 */
-data class Draft(
-    val from: String? = null,
-    val to: String = "",
-    val cc: String = "",
-    val bcc: String = "",
-    val subject: String = "",
-    val body: String = "",
-    val html: Boolean = false,
-)
-
-data class DetailState(val id: Long, val mail: Mail?, val detail: MailDetail? = null, val error: String? = null)
 
 @OptIn(FlowPreview::class)
 class AppModel(app: Application) : AndroidViewModel(app) {
@@ -127,64 +91,45 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var tab by mutableStateOf(Tab.HOME)
 
-    /** 模块的顺序和隐藏了哪些。 */
+    /** 模块的顺序。 */
     var order by mutableStateOf(ModuleOrder.of(store.modules))
         private set
+
+    /** 总览上卡片的顺序和隐藏；为空时还没有改过，跟着模块的顺序。 */
+    private var boardOrder by mutableStateOf(store.board?.let(ModuleOrder::of))
+    private var boardCounts by mutableStateOf(BoardCard.countsOf(store.boardCounts))
 
     /** 打开 App 时先显示的模块，为空时是总览。 */
     var start by mutableStateOf(StartModule.of(store.start))
         private set
 
+    val mail = MailModel(this, viewModelScope)
     val hub = HubModel(this, viewModelScope)
     val menu = MenuModel(this, viewModelScope)
     val panel = PanelModel(this)
+    val board = BoardModel(this, viewModelScope)
 
     /** 正在修改提醒方式的来源。 */
     var levelOf by mutableStateOf<String?>(null)
 
-    /** 正在显示的设置页，为空时没有打开设置。 */
-    var settings by mutableStateOf<SettingsPage?>(null)
+    /** 依次打开的设置页，最后一个在最上面。 */
+    var settingsPages by mutableStateOf<List<SettingsPage>>(emptyList())
+        private set
+
+    /** 正在显示的设置页，为空时没有打开设置；赋值时关掉原来打开的。 */
+    var settings: SettingsPage?
+        get() = settingsPages.lastOrNull()
+        set(value) {
+            settingsPages = listOfNotNull(value)
+        }
+
+    /** [SettingsPage.MODULE] 显示的是哪个模块。 */
+    var editingModule by mutableStateOf<String?>(null)
     var refreshing by mutableStateOf(false)
         private set
-    var scope by mutableStateOf<Mailbox?>(null)
-        private set
-    var mailboxes by mutableStateOf<List<Mailbox>>(emptyList())
-        private set
-
-    var home by mutableStateOf(HomeState())
-        private set
-
-    /** 收件页当前范围内的未读数。 */
-    var scopeUnread by mutableStateOf(0)
-        private set
-    var filter by mutableStateOf(ALL)
-        private set
-    var keyword by mutableStateOf("")
-        private set
-    var inbox by mutableStateOf(ListState<Mail>())
-        private set
-    var detail by mutableStateOf<DetailState?>(null)
-        private set
-
-    var duckAccounts by mutableStateOf<List<DuckAccount>>(emptyList())
-        private set
-    var duckAccount by mutableStateOf<String?>(null)
-        private set
-    var duckKeyword by mutableStateOf("")
-        private set
-
-    /** “邮箱”页的搜索。 */
-    var boxKeyword by mutableStateOf("")
-    var duck by mutableStateOf(ListState<DuckAddress>())
-        private set
-
     var server by mutableStateOf(ServerState())
         private set
-    var draft by mutableStateOf(Draft())
 
-    private var homeJob: Job? = null
-    private var inboxJob: Job? = null
-    private var duckJob: Job? = null
     private var toastJob: Job? = null
     private var serverJob: Job? = null
 
@@ -193,18 +138,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { Hub.changes.debounce(400).collect { reload() } }
         reload()
     }
-
-    val filters: List<Filter>
-        get() {
-            val claw = mailboxes.mapNotNull { it.connectionId }.filter { it != MAILPIT }.distinct()
-            return buildList {
-                add(ALL)
-                add(UNREAD)
-                add(CODE)
-                claw.forEachIndexed { index, id -> add(Filter(FilterKind.CONNECTION, if (claw.size == 1) "Claw" else "Claw ${index + 1}", id)) }
-                if (mailboxes.any { it.connectionId == MAILPIT }) add(Filter(FilterKind.CONNECTION, "Mailpit", MAILPIT))
-            }
-        }
 
     // ---------- 登录 ----------
 
@@ -231,7 +164,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         val app = getApplication<Application>()
-        listOf(homeJob, inboxJob, duckJob, serverJob).forEach { it?.cancel() }
+        serverJob?.cancel()
         val previous = session
         store.clearSession()
         MailService.sync(app)
@@ -240,24 +173,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         session = null
         settings = null
         server = ServerState()
-        draft = Draft()
+        mail.clear()
         hub.clear()
         menu.close()
         panel.close()
+        board.clear()
         levelOf = null
         tab = Tab.HOME
-        scopeUnread = 0
-        home = HomeState()
-        inbox = ListState()
-        duck = ListState()
-        duckAccounts = emptyList()
-        mailboxes = emptyList()
-        detail = null
-        scope = null
-        filter = ALL
-        keyword = ""
-        duckKeyword = ""
-        duckAccount = null
     }
 
     // ---------- 列表 ----------
@@ -265,64 +187,43 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** 静默刷新当前内容，不清空已显示的列表。 */
     fun reload() {
         if (session == null) return
-        loadHome()
-        loadInbox(reset = false)
-        if (mailboxes.isEmpty()) loadMailboxes()
-        if (duck.loaded || tab == Tab.DUCK) loadDuck(reset = false)
-        loadConnections()
+        mail.reload()
         hub.reload()
-    }
-
-    /** 总览要提示断开的 Claw 账号。 */
-    private fun loadConnections() {
-        val api = api() ?: return
-        // 先等结果再复制：直接写在 copy 里会用等待前的旧内容，盖掉这期间读到的其他设置。
-        viewModelScope.launch { attempt { api.connections().let { server = server.copy(connections = it) } } }
+        if (tab == Tab.HOME) board.load()
     }
 
     /** 下拉刷新；看邮件时让服务器先从各邮箱收取一次。 */
     fun pull() {
-        val api = api() ?: return
-        if (refreshing) return
+        if (session == null || refreshing) return
         refreshing = true
         viewModelScope.launch {
-            attempt { if (tab == Tab.HOME || tab == Tab.INBOX) api.mails(limit = 1, connectionId = scope?.connectionId, mailbox = scope?.email, sync = true) }
+            if (tab == Tab.HOME || tab == Tab.INBOX) mail.collect()
             reload()
-            if (tab.desk) panel.reload()
-            loadMailboxes()
-            listOf(homeJob, inboxJob, duckJob).forEach { it?.join() }
+            if (tab.live) panel.reload()
+            if (mail.on) mail.loadMailboxes()
+            mail.join()
             hub.join()
+            board.join()
             refreshing = false
         }
-    }
-
-    fun chooseScope(mailbox: Mailbox?) {
-        scope = mailbox
-        if (mailbox != null && filter.kind == FilterKind.CONNECTION) filter = ALL
-        loadHome()
-        loadInbox(reset = true)
-    }
-
-    /** 只看某个邮箱的邮件，清掉原来的筛选和搜索。 */
-    fun showMailbox(box: Mailbox?) {
-        keyword = ""
-        filter = ALL
-        chooseScope(box)
-        openInbox()
-        settings = null
-    }
-
-    fun openInbox(next: Filter = filter) {
-        if (next != filter) chooseFilter(next)
-        tab = Tab.INBOX
     }
 
     /** 从桌面图标菜单进来时，先关掉正在进行的搜索。 */
     var closeSearch by mutableStateOf(false)
 
+    /** 桌面图标菜单里的项目，没有添加的模块不出现；服务列表还没读到时先都放上。 */
+    val shortcuts: List<Shortcut>
+        get() = Shortcut.entries.filter {
+            when (it) {
+                Shortcut.CODE, Shortcut.UNREAD -> mail.on
+                Shortcut.NOTICES -> true
+                Shortcut.SERVERS -> hub.komari?.isNotEmpty() != false
+            }
+        }
+
     /** 执行桌面图标菜单里的一项。 */
     fun run(shortcut: Shortcut) {
-        detail = null
+        mail.closeDetail()
         settings = null
         hub.openNode = null
         hub.opened = null
@@ -332,187 +233,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         when (shortcut) {
             Shortcut.CODE -> {
                 tab = Tab.HOME
-                copyLatestCode()
+                mail.copyLatestCode()
             }
-            Shortcut.UNREAD -> openInbox(UNREAD)
+            Shortcut.UNREAD -> mail.openInbox(MailModel.UNREAD)
             Shortcut.NOTICES -> tab = Tab.NOTICES
-            Shortcut.SERVERS -> tab = Tab.KOMARI
+            // 桌面上可能还留着以前的菜单，这时带去添加。
+            Shortcut.SERVERS -> if (hub.services != null && hub.komari.isNullOrEmpty()) {
+                tab = Tab.HOME
+                settings = SettingsPage.ADD
+            } else tab = Tab.KOMARI
         }
-    }
-
-    /** 先从服务器读取，避免复制到上次打开时的旧验证码。 */
-    private fun copyLatestCode() {
-        viewModelScope.launch {
-            action { api ->
-                val code = buildHome(api.mails(limit = 40).items, 0, Instant.now()).codes.firstOrNull()?.code
-                if (code != null) copy(code, "已复制 $code", secret = true) else show("最近一小时没有收到验证码")
-            }?.let(::show)
-        }
-    }
-
-    private fun loadHome() {
-        val api = api() ?: return
-        homeJob?.cancel()
-        homeJob = viewModelScope.launch {
-            try {
-                coroutineScope {
-                    // 总览始终看全部邮箱，收件页的未读数按所选邮箱计算。
-                    val recent = async { api.mails(limit = 40) }
-                    val unread = async { api.mails(limit = 1, unread = true).total }
-                    val within = scope?.let { async { api.mails(limit = 1, unread = true, connectionId = it.connectionId, mailbox = it.email).total } } ?: unread
-                    home = buildHome(recent.await().items, unread.await(), Instant.now())
-                    scopeUnread = within.await()
-                }
-            } catch (error: IOException) {
-                home = home.copy(error = failure(error))
-            }
-        }
-    }
-
-    fun chooseFilter(next: Filter) {
-        filter = next
-        if (next.kind == FilterKind.CONNECTION) scope = null
-        loadInbox(reset = true)
-    }
-
-    fun search(text: String) {
-        keyword = text
-        loadInbox(reset = true, wait = 300)
-    }
-
-    fun loadInbox(reset: Boolean, wait: Long = 0) {
-        if (reset) inbox = ListState(loading = true)
-        inboxJob?.cancel()
-        inboxJob = viewModelScope.launch {
-            delay(wait)
-            fetchInbox(0)
-        }
-    }
-
-    fun moreInbox() {
-        if (inbox.loading || !inbox.hasMore || inboxJob?.isActive == true) return
-        inbox = inbox.copy(loading = true)
-        inboxJob = viewModelScope.launch { fetchInbox(inbox.offset) }
-    }
-
-    private suspend fun fetchInbox(offset: Int) {
-        val api = api() ?: return
-        val current = filter
-        val onlyCodes = current.kind == FilterKind.CODE
-        val limit = if (onlyCodes) CODE_SCAN / 2 else PAGE
-        try {
-            val page = api.mails(
-                limit = limit,
-                offset = offset,
-                unread = current.kind == FilterKind.UNREAD,
-                keyword = keyword,
-                connectionId = scope?.connectionId ?: current.connectionId,
-                mailbox = scope?.email,
-            )
-            val items = if (onlyCodes) page.items.filter { it.code != null } else page.items
-            val total = if (onlyCodes) minOf(page.total, CODE_SCAN) else page.total
-            inbox = if (offset == 0) {
-                val merged = mergeHead(items, inbox.items)
-                ListState(merged, if (merged.size > items.size) inbox.offset else page.items.size, total, loaded = true)
-            } else {
-                val known = inbox.items.mapTo(HashSet()) { it.id }
-                inbox.copy(items = inbox.items + items.filter { it.id !in known }, offset = offset + page.items.size, total = total, loading = false, error = null)
-            }
-        } catch (error: IOException) {
-            inbox = inbox.copy(loading = false, loaded = true, error = failure(error))
-        }
-    }
-
-    private fun loadMailboxes() {
-        val api = api() ?: return
-        viewModelScope.launch { attempt { fetchMailboxes(api) } }
-    }
-
-    private suspend fun fetchMailboxes(api: Api) {
-        mailboxes = api.mailboxes().sortedWith(compareBy({ it.fromMailpit }, { it.email }))
-        // 正在查看的邮箱被删除后，回到全部邮箱。
-        val current = scope ?: return
-        if (mailboxes.none { it.key == current.key }) chooseScope(null)
-    }
-
-    // ---------- 邮件 ----------
-
-    fun open(id: Long) {
-        val known = (home.codes + inbox.items).firstOrNull { it.id == id }
-        detail = DetailState(id, known)
-        Notifier.cancelMail(getApplication(), id)
-        loadDetail(id)
-    }
-
-    fun loadDetail(id: Long) {
-        val api = api() ?: return
-        viewModelScope.launch {
-            try {
-                val loaded = api.mail(id)
-                if (detail?.id == id) detail = DetailState(id, loaded.mail, loaded)
-                markRead(id)
-                loadHome()
-            } catch (error: IOException) {
-                val message = if ((error as? ApiException)?.code == 404) "这封邮件已被删除" else failure(error)
-                if (detail?.id == id) detail = detail?.copy(error = message)
-            }
-        }
-    }
-
-    fun closeDetail() {
-        detail = null
-    }
-
-    private fun markRead(id: Long) {
-        inbox = inbox.copy(items = inbox.items.map { if (it.id == id) it.copy(unread = false) else it })
-    }
-
-    /** 删除成功返回 null。 */
-    suspend fun delete(id: Long): String? = action { api ->
-        api.deleteMail(id)
-        inbox = inbox.copy(items = inbox.items.filter { it.id != id }, offset = maxOf(0, inbox.offset - 1), total = maxOf(0, inbox.total - 1))
-        if (detail?.id == id) detail = null
-        Notifier.cancelMail(getApplication(), id)
-        loadHome()
-        show("已删除")
-    }
-
-    suspend fun reply(id: Long, body: String, toAll: Boolean, html: Boolean): String? = action { api ->
-        api.reply(id, body, toAll, html)
-        show("已发送")
-    }
-
-    /** 发送草稿，成功后清空。 */
-    suspend fun send(from: String): String? = action { api ->
-        val mail = draft
-        api.send(from, addresses(mail.to), addresses(mail.cc), addresses(mail.bcc), mail.subject, mail.body, mail.html)
-        draft = Draft()
-        show("已发送")
-    }
-
-    /** 把当前范围内的邮件全部标为已读。 */
-    suspend fun markAllRead(): String? = action { api ->
-        val count = api.markRead(keyword, rangeConnection, scope?.email)
-        if (rangeConnection == null && keyword.isBlank()) Notifier.cancelMails(getApplication())
-        loadHome()
-        loadInbox(reset = filter.kind == FilterKind.UNREAD)
-        show(if (count > 0) "已标记 $count 封为已读" else "没有未读邮件")
-    }
-
-    /** 从邮箱服务器上删除当前范围内的全部邮件。 */
-    suspend fun clearInbox(): String? = action { api ->
-        val (deleted, failed) = api.clear(keyword, rangeConnection, scope?.email)
-        loadHome()
-        loadInbox(reset = true)
-        show(if (failed > 0) "已删除 $deleted 封，$failed 封删除失败" else "已清空 $deleted 封邮件")
-    }
-
-    private val rangeConnection get() = scope?.connectionId ?: filter.connectionId
-
-    fun download(mailId: Long, attachment: Attachment) {
-        val api = api() ?: return
-        show("正在下载 ${attachment.name}")
-        saveFile(attachment.name, attachment.type) { api.download(mailId, attachment.partId, it) }
     }
 
     /** 把 [write] 写出的内容存进手机的“下载”文件夹。 */
@@ -545,17 +275,59 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 模块 ----------
 
-    /** 全部模块，按设置的顺序。 */
-    val modules: List<Module> get() = order.sort(Module.all(hub.services.orEmpty(), hub.menus))
+    /** 添加了的模块，按设置的顺序，停用的也在里面。 */
+    val modules: List<Module> get() = order.sort(Module.all(mail.use, hub.services.orEmpty(), hub.scripts)) { it.key }
 
-    /** 切换列表和总览里显示的模块。 */
-    val shownModules: List<Module> get() = modules.filter { it.key !in order.hidden }
+    /** 切换列表里的：总览、通知和在用的模块。 */
+    val shownModules: List<Module> get() = listOf(Module.home, Module.notices) + modules.filter { it.enabled }
 
     /** 正在看的模块。 */
     val moduleKey: String get() = if (tab.outside) panel.service?.sourceId.orEmpty() else tab.kind
 
-    /** 现在的模块有哪些页面；Komari 没有登录时只有节点。 */
-    val dockTabs: List<Tab> get() = if (tab.kind == Module.KOMARI && hub.admins.isEmpty()) listOf(Tab.KOMARI) else Tab.of(tab.kind)
+    /** 现在的模块有哪些页面；Komari 登录后才能管理延迟监测。 */
+    val dockTabs: List<Tab> get() = Tab.of(tab.kind).filter { it != Tab.PINGS || hub.admins.isNotEmpty() }
+
+    /** 总览上的卡片，按设置的顺序，隐藏的也在里面。 */
+    val cards: List<BoardCard> get() = BoardCard.all(modules.filter { it.enabled }, boardOrder ?: order, boardOrder != null, boardCounts)
+
+    fun arrangeCards(keys: List<String>) = keepBoard((boardOrder ?: ModuleOrder(hidden = order.hidden)).arrange(keys))
+
+    fun showCard(key: String, on: Boolean) {
+        // 第一次改动时连现在的顺序一起记下，否则会跟着模块的顺序变。
+        keepBoard((boardOrder ?: ModuleOrder(cards.map { it.key }, order.hidden)).show(key, on))
+        if (on) board.load()
+    }
+
+    fun countCard(key: String, count: Int) {
+        boardCounts = boardCounts + (key to count)
+        store.boardCounts = BoardCard.save(boardCounts)
+    }
+
+    private fun keepBoard(next: ModuleOrder) {
+        boardOrder = next
+        store.board = next.save()
+    }
+
+    /** 停用后不显示、不读取，也不提醒；登录信息保留。 */
+    fun enable(module: Module, on: Boolean) {
+        val source = module.source
+        when {
+            module.key == Module.MAIL -> useMail(if (on) MailUse.ON else MailUse.OFF)
+            source != null -> hub.enable(source, on)
+            else -> hub.enable(module.service?.let(::listOf) ?: hub.allKomari, on)
+        }
+        if (!on && start?.key == module.key) startWith(null)
+    }
+
+    /** 添加、停用或移除邮件；邮件一直由服务器收着，这里只决定这部手机用不用。 */
+    fun useMail(next: MailUse) {
+        // 停用期间到达的邮件不再补提醒。
+        if (next == MailUse.ON) store.lastMailId = -1
+        mail.use(next)
+        if (next == MailUse.ON) return
+        if (tab.kind == Module.MAIL) tab = Tab.HOME
+        if (start?.key == Module.MAIL) startWith(null)
+    }
 
     /** 打开节点的管理页面。 */
     fun manage(node: Node, page: String) {
@@ -570,23 +342,58 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return panel.send("DELETE", "nodes/${segment(node.id)}", done = "已删除 ${node.name}")
     }
 
-    /** 切换到一个模块的第一页；脚本的菜单直接打开。 */
+    /** 切换到一个模块的第一页；脚本有菜单时打开菜单，没有时看它的通知。 */
     fun enter(module: Module) {
+        val source = module.source
         when {
-            module.menu != null -> menu.open(module.menu)
+            !module.enabled -> configure(module)
+            source?.menu == true -> menu.open(source)
+            source != null -> hub.showSource(source)
             module.service != null -> enter(module.service)
             else -> tab = Tab.of(module.kind).first()
         }
+    }
+
+    /** 打开模块的设置：在用的服务和邮件是它自己的最后一个页面，脚本和停用的单独打开。 */
+    fun configure(module: Module) {
+        val service = module.service
+        val page = Tab.settings(module.kind)
+        when {
+            !module.enabled || page == null -> {
+                editingModule = module.key
+                openSettings(SettingsPage.MODULE)
+            }
+            service != null && !service.isKomari && !service.viewable -> editService(service.id)
+            else -> {
+                settings = null
+                if (service != null && page.outside) panel.open(service)
+                tab = page
+            }
+        }
+    }
+
+    /** 打开服务的连接设置；[id] 为 [HubModel.NEW] 时接入新的，[kind] 是它的种类。 */
+    fun editService(id: String, kind: String = "") {
+        hub.editingService = id
+        hub.newKind = kind
+        openSettings(SettingsPage.SERVICE)
+    }
+
+    /** 在现在的页面上面再打开一页设置。 */
+    fun openSettings(page: SettingsPage) {
+        if (settings != page) settingsPages = settingsPages + page
+    }
+
+    /** 返回上一级；最后一级关闭后回到原来的模块。 */
+    fun leaveSettings() {
+        settingsPages = settingsPages.dropLast(1)
     }
 
     /** 进入一个服务，[target] 是它里面的某个页面；登录失效时先去重新登录。 */
     fun enter(service: HubService, target: String = "") {
         when {
             service.isKomari && !service.needsLogin -> tab = Tab.KOMARI
-            !service.viewable || service.kind !in PanelModel.KINDS -> {
-                hub.editingService = service.id
-                settings = SettingsPage.SERVICES
-            }
+            !service.viewable || service.kind !in PanelModel.KINDS -> editService(service.id)
             else -> {
                 panel.open(service, target)
                 tab = Tab.under(service.kind, target.substringBefore('/'))
@@ -594,16 +401,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun arrangeModules(keys: List<String>) = keepOrder(order.arrange(keys))
-
-    fun showModule(key: String, on: Boolean) {
-        keepOrder(order.show(key, on))
-        if (!on && start?.key == key) startWith(null)
-    }
-
-    private fun keepOrder(next: ModuleOrder) {
-        order = next
-        store.modules = next.save()
+    fun arrangeModules(keys: List<String>) {
+        order = order.arrange(keys)
+        store.modules = order.save()
     }
 
     fun startWith(module: Module?) {
@@ -613,18 +413,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** 打开 App 时进入选好的模块；这时服务列表还没读到。 */
     private fun openStart() {
-        val first = start ?: return
+        val first = start?.takeIf { it.kind != Module.MAIL || mail.on } ?: return
         val page = Tab.of(first.kind).firstOrNull() ?: return
         if (page.outside) panel.open(HubService(first.key.removePrefix("svc-"), first.kind, first.name, "", true))
         tab = page
     }
 
-    /** 正在看的服务被移除或登录失效时回到总览，否则换成最新的内容。 */
+    /** 正在看的服务被停用、移除或登录失效时回到总览，否则换成最新的内容。 */
     fun followService(services: List<HubService>) {
-        if (tab !in dockTabs) tab = Tab.KOMARI
+        if (tab.kind == Module.KOMARI) if (hub.komari.isNullOrEmpty()) tab = Tab.HOME else if (tab !in dockTabs) tab = Tab.KOMARI
         val current = panel.service ?: return
         val latest = services.firstOrNull { it.id == current.id }
-        if (latest != null && (latest.viewable && (!latest.isKomari || latest.signed))) return panel.follow(latest)
+        if (latest != null && latest.enabled && (latest.viewable && (!latest.isKomari || latest.signed))) return panel.follow(latest)
         val watching = tab.outside
         panel.close()
         if (watching) tab = Tab.HOME
@@ -635,109 +435,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         show(message)
     }
 
-    // ---------- Duck ----------
-
-    fun chooseDuckAccount(id: String?) {
-        duckAccount = id
-        loadDuck(reset = true)
-    }
-
-    fun searchDuck(text: String) {
-        duckKeyword = text
-        loadDuck(reset = true, wait = 300)
-    }
-
-    fun loadDuckAccounts() {
-        val api = api() ?: return
-        viewModelScope.launch { attempt { duckAccounts = api.duckAccounts() } }
-    }
-
-    fun loadDuck(reset: Boolean, wait: Long = 0) {
-        if (reset) duck = ListState(loading = true)
-        loadDuckAccounts()
-        duckJob?.cancel()
-        duckJob = viewModelScope.launch {
-            delay(wait)
-            fetchDuck(0)
-        }
-    }
-
-    fun moreDuck() {
-        if (duck.loading || !duck.hasMore || duckJob?.isActive == true) return
-        duck = duck.copy(loading = true)
-        duckJob = viewModelScope.launch { fetchDuck(duck.offset) }
-    }
-
-    private suspend fun fetchDuck(offset: Int) {
-        val api = api() ?: return
-        try {
-            val page = api.duckAddresses(duckAccount, duckKeyword, PAGE, offset)
-            val before = if (offset == 0) emptyList() else duck.items
-            val known = before.mapTo(HashSet()) { it.id }
-            duck = ListState(before + page.items.filter { it.id !in known }, offset + page.items.size, page.total, loaded = true)
-        } catch (error: IOException) {
-            duck = duck.copy(loading = false, loaded = true, error = failure(error))
-        }
-    }
-
-    suspend fun createDuck(accountId: String, forwardTo: String?, note: String): String? = action { api ->
-        val created = api.createDuckAddress(accountId, forwardTo, note)
-        copy(created.address, "已生成并复制 ${created.address}")
-        tab = Tab.DUCK
-        loadDuck(reset = true)
-    }
-
-    suspend fun saveDuck(item: DuckAddress, forwardTo: String?, note: String, password: String): String? = action { api ->
-        val saved = api.saveDuckAddress(item.id, forwardTo, note, password)
-        duck = duck.copy(items = duck.items.map { if (it.id == saved.id) saved else it })
-        show("已保存")
-    }
-
-    suspend fun deleteDuck(item: DuckAddress): String? = action { api ->
-        api.deleteDuckAddress(item.id)
-        duck = duck.copy(items = duck.items.filter { it.id != item.id }, offset = maxOf(0, duck.offset - 1), total = maxOf(0, duck.total - 1))
-        show("已删除")
-    }
-
-    suspend fun duckPassword(item: DuckAddress): String = api()?.duckPassword(item.id).orEmpty()
-
-    fun copyDuckPassword(item: DuckAddress) {
-        viewModelScope.launch {
-            action { copy(duckPassword(item), "已复制 OpenAI 密码", secret = true) }?.let(::show)
-        }
-    }
-
-    suspend fun addDuckAccount(label: String, token: String): String? = action { api ->
-        api.addDuckAccount(label, token)
-        refreshDuckAccounts(api)
-        show("已添加 ${label.trim()}")
-    }
-
-    suspend fun updateDuckToken(account: DuckAccount, token: String): String? = action { api ->
-        api.updateDuckToken(account.id, token)
-        refreshDuckAccounts(api)
-        show("已更新 ${account.label}")
-    }
-
-    suspend fun deleteDuckAccount(account: DuckAccount): String? = action { api ->
-        api.deleteDuckAccount(account.id)
-        refreshDuckAccounts(api)
-        show("已删除 ${account.label}")
-    }
-
-    private suspend fun refreshDuckAccounts(api: Api) {
-        duckAccounts = api.duckAccounts()
-        if (duckAccounts.none { it.id == duckAccount }) duckAccount = null
-        loadDuck(reset = true)
-    }
-
     // ---------- 服务器设置 ----------
 
     /** 打开设置时读取；各项互不影响，先到先显示。 */
     fun loadServer() {
         val api = api() ?: return
-        loadMailboxes()
-        loadDuckAccounts()
         hub.loadServices()
         hub.loadSources()
         serverJob?.cancel()
@@ -751,27 +453,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     if (session != null) server = server.copy(error = message)
                 }
             }
-            launch { read { api.connections().let { server = server.copy(connections = it) } } }
-            launch { read { api.syncSettings().let { server = server.copy(sync = it) } } }
             launch { read { api.network().let { server = server.copy(network = it) } } }
-            launch { read { api.mailpit().let { server = server.copy(mailpit = it) } } }
             launch { read { api.telegram().let { server = server.copy(telegram = it) } } }
             launch { read { api.pushDevices().let { server = server.copy(devices = it) } } }
         }
     }
 
-    suspend fun saveSync(value: SyncSettings): String? = action { api ->
-        api.save(value).let { server = server.copy(sync = it) }
-        show("已保存")
-    }
-
     suspend fun saveNetwork(value: NetworkSettings): String? = action { api ->
         api.save(value).let { server = server.copy(network = it) }
-        show("已保存")
-    }
-
-    suspend fun saveMailpit(url: String, user: String, password: String): String? = action { api ->
-        api.saveMailpit(url, user, password).let { server = server.copy(mailpit = it) }
         show("已保存")
     }
 
@@ -797,73 +486,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         show("已移除 ${device.label}")
     }
 
-    /** 收信统计；读取失败时抛出异常。 */
-    suspend fun stats(): MailStats = api()?.stats() ?: throw ApiException(0, "请先登录")
-
-    suspend fun mailboxSummaries(connectionId: String, emails: List<String>): List<MailboxSummary> = api()?.mailboxSummaries(connectionId, emails).orEmpty()
-
-    suspend fun listeners(connectionId: String): List<Listener> = api()?.listeners().orEmpty().filter { it.connectionId == connectionId }
-
-    // ---------- 邮箱和 Claw 连接 ----------
-
-    /** 从每个能管理的连接重新读取邮箱。 */
-    suspend fun syncMailboxes(): String? = action { api ->
-        api.connections().also { server = server.copy(connections = it) }.filter { it.manageable }.forEach { api.syncMailboxes(it.id) }
-        fetchMailboxes(api)
-        show("已同步 ${mailboxes.count { !it.fromMailpit }} 个邮箱")
-    }
-
-    suspend fun createMailbox(connectionId: String, suffix: String): String? = action { api ->
-        val created = api.createMailbox(connectionId, suffix)
-        fetchMailboxes(api)
-        copy(created.email, "已创建并复制 ${created.email}")
-    }
-
-    suspend fun deleteMailbox(box: Mailbox): String? = action { api ->
-        api.deleteMailbox(box.id)
-        fetchMailboxes(api)
-        show(if (box.fromMailpit) "已移除 ${box.email}" else "已删除 ${box.email}")
-    }
-
-    suspend fun saveRules(box: Mailbox, level: Int, receiveAll: Boolean, sendAll: Boolean): String? = action { api ->
-        api.saveRules(box.id, level, receiveAll, sendAll)
-        fetchMailboxes(api)
-        show("已保存通讯规则")
-    }
-
-    suspend fun sendLoginCode(account: String): String? = action { api -> api.sendLoginCode(account + LOGIN_DOMAIN) }
-
-    suspend fun bind(account: String, code: String): String? = action { api ->
-        val count = api.bind(account + LOGIN_DOMAIN, code)
-        afterConnection(api)
-        show("已绑定，同步了 $count 个邮箱")
-    }
-
-    suspend fun refreshConnection(connection: Connection): String? = action { api ->
-        val count = api.refreshConnection(connection.id)
-        afterConnection(api)
-        show("已刷新，同步了 $count 个邮箱")
-    }
-
-    suspend fun disconnect(connection: Connection): String? = action { api ->
-        api.disconnect(connection.id)
-        afterConnection(api)
-        show("已断开 ${connection.name}")
-    }
-
-    suspend fun deleteConnection(connection: Connection): String? = action { api ->
-        api.deleteConnection(connection.id)
-        if (filter.connectionId == connection.id) chooseFilter(ALL)
-        afterConnection(api)
-        reload()
-        show("已删除 ${connection.name}")
-    }
-
-    private suspend fun afterConnection(api: Api) {
-        api.connections().let { server = server.copy(connections = it) }
-        fetchMailboxes(api)
-    }
-
     // ---------- 设置 ----------
 
     fun setNotify(on: Boolean) {
@@ -886,7 +508,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         icon = next
     }
 
-    /** [middle] 为总览和服务之间的页面。 */
     /** 选择系统推送或常驻连接。 */
     fun setKeepConnected(on: Boolean) {
         store.keepConnected = on
@@ -934,7 +555,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return error.readable()
     }
 
-    private suspend fun attempt(block: suspend CoroutineScope.() -> Unit) {
+    internal suspend fun attempt(block: suspend CoroutineScope.() -> Unit) {
         try {
             coroutineScope(block)
         } catch (error: IOException) {
@@ -958,38 +579,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         } catch (closed: CancellationException) {
             viewModelScope.launch { work.await()?.let(::show) }
             throw closed
-        }
-    }
-
-    companion object {
-        val ALL = Filter(FilterKind.ALL, "全部")
-        val UNREAD = Filter(FilterKind.UNREAD, "未读")
-        val CODE = Filter(FilterKind.CODE, "验证码")
-        private const val PAGE = 50
-
-        /** Claw 目前只支持用 163 邮箱登录。 */
-        const val LOGIN_DOMAIN = "@163.com"
-
-        /** 拆开用逗号、分号或换行隔开的多个收件人。 */
-        fun addresses(text: String): List<String> = text.split(Regex("[,，;；\\n]")).map(String::trim).filter(String::isNotEmpty)
-
-        /** 验证码只在最近的这些邮件里找，更早的早已过期。 */
-        const val CODE_SCAN = 200
-        private val CODE_LIFE = Duration.ofHours(1)
-
-        /** 总览只放一小时内的验证码和未读数。 */
-        fun buildHome(recent: List<Mail>, unreadTotal: Int, now: Instant) = HomeState(
-            codes = recent.filter { it.code != null && it.at != null && it.at.isAfter(now - CODE_LIFE) }.take(3),
-            unreadTotal = unreadTotal,
-            loaded = true,
-        )
-
-        /** 用最新一页替换列表开头，保留已加载的更早内容；开头范围内已消失的邮件会去掉。 */
-        fun mergeHead(head: List<Mail>, old: List<Mail>): List<Mail> {
-            val edge = head.lastOrNull()?.at ?: return head
-            if (old.size <= head.size) return head
-            val known = head.mapTo(HashSet()) { it.id }
-            return head + old.filter { it.id !in known && it.at != null && it.at.isBefore(edge) }
         }
     }
 }

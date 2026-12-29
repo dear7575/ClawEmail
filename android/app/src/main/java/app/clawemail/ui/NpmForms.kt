@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -29,6 +30,7 @@ import app.clawemail.data.strings
 import app.clawemail.data.text
 import app.clawemail.domainText
 import app.clawemail.splitDomains
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -549,7 +551,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.UserFields(model: App
 
 // ---------- 默认站点 ----------
 
-private val DEFAULT_SITES = listOf(
+internal val DEFAULT_SITES = listOf(
     "congratulations" to "Nginx Proxy Manager 欢迎页", "404" to "404 页面", "444" to "不回应，直接断开", "redirect" to "跳转到网址", "html" to "自己写的网页",
 )
 

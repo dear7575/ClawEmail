@@ -55,6 +55,8 @@ data class HubService(
     val method: String = "",
     /** Sub-Store 分享链接用的地址。 */
     val shareUrl: String = "",
+    /** 停用后服务器不读取也不提醒，登录信息还留着。 */
+    val enabled: Boolean = true,
 ) {
     val isKomari get() = kind == "komari"
     val needsLogin get() = state == "login"
@@ -103,7 +105,7 @@ enum class NoticeLevel(val value: String, val label: String, val note: String) {
 }
 
 /** 通知来源；[token] 只有脚本和其他软件才有。 */
-data class NoticeSource(val id: String, val kind: String, val name: String, val level: NoticeLevel, val telegram: Boolean, val nightMute: Boolean, val token: String?, val lastAt: Instant?, val chatId: String? = null, val menu: Boolean = false, val online: Boolean = false) {
+data class NoticeSource(val id: String, val kind: String, val name: String, val level: NoticeLevel, val telegram: Boolean, val nightMute: Boolean, val token: String?, val lastAt: Instant?, val chatId: String? = null, val menu: Boolean = false, val online: Boolean = false, val enabled: Boolean = true) {
     val fromScript get() = kind == "script"
 }
 
@@ -123,6 +125,7 @@ fun JSONObject.toHubService(): HubService {
         account = text("account").orEmpty(),
         method = text("method").orEmpty(),
         shareUrl = text("shareUrl").orEmpty(),
+        enabled = optBoolean("enabled", true),
     )
 }
 
@@ -188,6 +191,7 @@ fun JSONObject.toNoticeSource() = NoticeSource(
     chatId = text("chatId"),
     menu = optBoolean("menu"),
     online = optBoolean("online"),
+    enabled = optBoolean("enabled", true),
 )
 
 private fun JSONObject.number(name: String): Double? = if (isNull(name)) null else optDouble(name).takeIf { !it.isNaN() }

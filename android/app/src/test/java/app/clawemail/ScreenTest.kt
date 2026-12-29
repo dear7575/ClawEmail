@@ -94,10 +94,10 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("今天")
         val density = app.resources.displayMetrics.density
         // 从底部栏上沿外 10dp 到屏幕最下方，横向每 8dp 点一次；最右侧是写邮件按钮，不在此列。
-        for (up in listOf(80, 74, 45, 14, 8, 2)) {
+        for (up in listOf(76, 70, 45, 14, 8, 2)) {
             for (x in 4..300 step 8) {
                 rule.onRoot().performTouchInput { click(Offset(x * density, height - up * density)) }
-                rule.runOnIdle { assertNull("距底部 ${up}dp、左侧 ${x}dp 处误触了邮件", model.detail) }
+                rule.runOnIdle { assertNull("距底部 ${up}dp、左侧 ${x}dp 处误触了邮件", model.mail.detail) }
                 if (model.tab != Tab.INBOX) rule.runOnIdle { model.tab = Tab.INBOX }
                 if (model.hub.opened != null || model.hub.openNode != null) error("距底部 ${up}dp、左侧 ${x}dp 处误触了别的页面")
             }
@@ -114,12 +114,12 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         }
         rule.runOnIdle { model.settings = SettingsPage.MAIN }
         rule.waitForIdle()
-        rule.runOnIdle { model.settings = SettingsPage.NOTIFY }
+        rule.runOnIdle { model.openSettings(SettingsPage.NOTIFY) }
         rule.waitForIdle()
-        rule.runOnIdle { model.open(6) }
+        rule.runOnIdle { model.mail.open(6) }
         rule.waitForIdle()
         back()
-        assertNull(model.detail)
+        assertNull(model.mail.detail)
         assertEquals(SettingsPage.NOTIFY, model.settings)
         back()
         assertEquals(SettingsPage.MAIN, model.settings)
@@ -152,20 +152,20 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         fun row() = rule.onAllNodesWithText("云杉笔记").onFirst()
         row().performTouchInput { swipeRight(startX = 0f, endX = 25f * density, durationMillis = 400) }
         rule.waitForIdle()
-        assertTrue("滑一点会弹回", rule.onAllNodesWithText("复制").fetchSemanticsNodes().isEmpty())
+        assertEquals("滑一点会弹回，只剩验证码卡片上的两个", 2, rule.onAllNodesWithText("复制").fetchSemanticsNodes().size)
         row().performTouchInput { swipeRight(startX = 0f, endX = 110f * density) }
         rule.waitForIdle()
         assertNull("滑动本身不能复制", clipboard())
         shot("inbox-swipe")
-        rule.onNodeWithText("复制").assertHeightIsAtLeast(56.dp)
-        tap("复制")
+        rule.onAllNodesWithText("复制").onLast().assertHeightIsAtLeast(56.dp).performClick()
+        rule.waitForIdle()
         assertEquals("640271", clipboard())
-        assertNull("滑动不能打开邮件", model.detail)
+        assertNull("滑动不能打开邮件", model.mail.detail)
         row().performTouchInput { swipeLeft(startX = 150f * density, endX = 40f * density) }
         rule.waitForIdle()
         row().performClick()
         rule.waitForIdle()
-        assertNull("展开时点邮件只会收起", model.detail)
+        assertNull("展开时点邮件只会收起", model.mail.detail)
         row().performTouchInput { swipeLeft(startX = 150f * density, endX = 40f * density) }
         rule.waitForIdle()
         tap("删除")
@@ -190,14 +190,14 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         rule.onNodeWithContentDescription("关闭").performClick()
         gone("通讯规则")
         rule.onNodeWithText("info.work@mail.example").performClick()
-        waitUntil { model.tab == Tab.INBOX && model.scope?.email == "info.work@mail.example" }
+        waitUntil { model.tab == Tab.INBOX && model.mail.scope?.email == "info.work@mail.example" }
         // 换了页面就结束搜索。
-        waitUntil { model.boxKeyword.isEmpty() }
-        rule.onNodeWithText("info.work@mail.example").performClick()
+        waitUntil { model.mail.boxKeyword.isEmpty() }
+        rule.onAllNodesWithText("info.work@mail.example").onLast().performClick()
         waitFor("全部邮箱")
         shot("scope")
         tap("全部邮箱")
-        waitUntil { model.scope == null }
+        waitUntil { model.mail.scope == null }
         dock(Tab.BOXES)
         rule.onNodeWithContentDescription("新建邮箱").performClick()
         waitFor("创建并复制")
@@ -210,9 +210,9 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     private fun showOneMailboxThenAll() {
-        waitUntil { model.mailboxes.isNotEmpty() }
-        change { model.chooseScope(model.mailboxes.first { it.connectionId == MAILPIT }) }
-        change { model.chooseScope(null) }
+        waitUntil { model.mail.mailboxes.isNotEmpty() }
+        change { model.mail.chooseScope(model.mail.mailboxes.first { it.connectionId == MAILPIT }) }
+        change { model.mail.chooseScope(null) }
     }
 
     @Test
@@ -223,8 +223,8 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         showOneMailboxThenAll()
         rule.onNodeWithText("登录验证码").assertIsDisplayed()
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
-        change { model.chooseFilter(model.filters.first { it.kind == FilterKind.UNREAD }) }
-        change { model.chooseFilter(AppModel.ALL) }
+        change { model.mail.chooseFilter(model.mail.filters.first { it.kind == FilterKind.UNREAD }) }
+        change { model.mail.chooseFilter(MailModel.ALL) }
         rule.onNodeWithText("登录验证码").assertIsDisplayed()
         // 在别的页面切换邮箱，回来时也在顶部。
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
@@ -243,8 +243,8 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         openDuck()
         waitFor("maple-river-tide@duck.com")
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
-        change { model.chooseDuckAccount(model.duckAccounts.last().id) }
-        change { model.chooseDuckAccount(null) }
+        change { model.mail.chooseDuckAccount(model.mail.duckAccounts.last().id) }
+        change { model.mail.chooseDuckAccount(null) }
         rule.onNodeWithText("maple-river-tide@duck.com").assertIsDisplayed()
     }
 
@@ -259,7 +259,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         shot("inbox-menu")
         tap("复制验证码")
         assertEquals("640271", clipboard())
-        assertNull(model.detail)
+        assertNull(model.mail.detail)
     }
 
     @Test
@@ -270,13 +270,13 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("今天")
         shot("inbox")
         tap("验证码")
-        waitUntil { model.inbox.loaded && model.inbox.items.size == 2 }
+        waitUntil { model.mail.inbox.loaded && model.mail.inbox.items.size == 2 }
         tap("Mailpit")
-        waitUntil { model.inbox.loaded && model.inbox.items.size == 2 && model.inbox.items.all { it.fromMailpit } }
+        waitUntil { model.mail.inbox.loaded && model.mail.inbox.items.size == 2 && model.mail.inbox.items.all { it.fromMailpit } }
         tap("全部")
         rule.onNodeWithContentDescription("搜索").performClick()
         rule.onNode(hasSetTextAction()).performTextInput("账单")
-        waitUntil { model.inbox.loaded && model.inbox.items.size == 1 }
+        waitUntil { model.mail.inbox.loaded && model.mail.inbox.items.size == 1 }
         shot("search")
         tap("账单通知")
         waitFor("你正在登录云杉笔记")
@@ -284,7 +284,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("无法恢复")
         shot("delete")
         rule.onAllNodesWithText("删除")[rule.onAllNodesWithText("删除").fetchSemanticsNodes().size - 1].performClick()
-        waitUntil { model.detail == null }
+        waitUntil { model.mail.detail == null }
         assertTrue(fake.mails.none { it.getLong("id") == 6L })
     }
 
@@ -334,14 +334,12 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
             waitUntil { model.settings == SettingsPage.MAIN }
         }
 
-        enter("通知", SettingsPage.NOTIFY)
+        enter("通知总开关", SettingsPage.NOTIFY)
         waitFor("系统没有允许 Norhaven 发通知")
         shot("settings-notify-blocked")
         rule.runOnIdle { system = SystemState() }
         rule.waitForIdle()
         shot("settings-notify")
-        tap("锁屏显示验证码")
-        assertEquals(false, Store(app).codeOnLockScreen)
         leave()
 
         rule.runOnIdle { Push.state.value = PushState(error = "手机连不上谷歌推送服务") }
@@ -371,22 +369,34 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("邮件编号 2085")
         shot("settings-log")
         leave()
-        enter("关于 Norhaven", SettingsPage.ABOUT)
+        enter("关于", SettingsPage.ABOUT)
         shot("settings-about")
         leave()
         reveal("退出登录")
         shot("settings-bottom")
-        rule.runOnIdle { model.settings = SettingsPage.ACCOUNT }
+        rule.runOnIdle { model.openSettings(SettingsPage.ACCOUNT) }
         rule.waitForIdle()
         shot("settings-account")
         leave()
-        enter("Mailpit 邮箱", SettingsPage.MAILPIT)
+        rule.runOnIdle { model.settings = null }
+        gone("退出登录")
+        openMail()
+        dock(Tab.MAIL_SET)
+        press("提醒和验证码")
+        waitFor("锁屏显示验证码")
+        shot("settings-codes")
+        tap("锁屏显示验证码")
+        assertEquals(false, Store(app).codeOnLockScreen)
+        back()
+        waitUntil { model.settings == null }
+        press("Mailpit 邮箱")
+        assertEquals(SettingsPage.MAILPIT, model.settings)
         shot("settings-mailboxes")
-        tap(model.mailboxes.last().email)
+        tap(model.mail.mailboxes.last().email)
         tap("查看邮件")
         assertNull("选邮箱后回到收件", model.settings)
         assertEquals(Tab.INBOX, model.tab)
-        assertEquals(model.mailboxes.last(), model.scope)
+        assertEquals(model.mail.mailboxes.last(), model.mail.scope)
         rule.waitForIdle()
         assertTrue("关闭后应回到主页面", rule.onAllNodesWithText("退出登录").fetchSemanticsNodes().isEmpty())
         model.logout()
@@ -397,7 +407,7 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `新建、改规则和删除 Claw 邮箱`() {
         openPage(SettingsPage.CLAW, "info.work@mail.example")
-        waitUntil { model.server.connections != null }
+        waitUntil { model.mail.server.connections != null }
         waitFor("主邮箱")
         shot("claw-boxes")
         tap("新建邮箱")
@@ -562,27 +572,27 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
     fun `写邮件，关掉后草稿还在`() {
         start()
         waitFor("个新验证码")
-        waitUntil { model.mailboxes.isNotEmpty() }
+        waitUntil { model.mail.mailboxes.isNotEmpty() }
         openMail()
         rule.onNodeWithContentDescription("写邮件").performClick()
         waitFor("收件人")
         type("多个地址用逗号隔开", "a@example.com，b@example.com")
         type("写点什么", "正文")
         shot("compose")
-        assertEquals("a@example.com，b@example.com", model.draft.to)
+        assertEquals("a@example.com，b@example.com", model.mail.draft.to)
         submit("发送", "已发送")
         val mail = fake.bodies["POST /api/send"]!!
         assertEquals("""["a@example.com","b@example.com"]""", mail.getJSONArray("to").toString())
         assertEquals("info@mail.example", mail.getString("from"))
-        assertEquals(Draft(), model.draft)
+        assertEquals(Draft(), model.mail.draft)
     }
 
     @Test
     fun `发送途中关掉面板，失败会提示并保留草稿，成功则清空`() {
         start()
         waitFor("个新验证码")
-        waitUntil { model.mailboxes.isNotEmpty() }
-        rule.runOnIdle { model.draft = Draft(to = "a@example.com", body = "正文") }
+        waitUntil { model.mail.mailboxes.isNotEmpty() }
+        rule.runOnIdle { model.mail.draft = Draft(to = "a@example.com", body = "正文") }
         openMail()
         fun sendAndClose() {
             rule.onNodeWithContentDescription("写邮件").performClick()
@@ -595,11 +605,11 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         fake.failures["POST /api/send"] = org.json.JSONObject().put("error", "发信服务暂时不可用")
         sendAndClose()
         waitFor("发信服务暂时不可用")
-        assertEquals("a@example.com", model.draft.to)
+        assertEquals("a@example.com", model.mail.draft.to)
         fake.failures.clear()
         fake.delayMs = 0
         sendAndClose()
-        waitUntil { model.draft == Draft() }
+        waitUntil { model.mail.draft == Draft() }
     }
 
     @Test
@@ -608,18 +618,18 @@ class ScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("个新验证码")
         openMail()
         waitFor("今天")
-        waitUntil { model.mailboxes.isNotEmpty() }
+        waitUntil { model.mail.mailboxes.isNotEmpty() }
         rule.onNodeWithContentDescription("更多操作").performClick()
         shot("inbox-more")
         submit("全部标为已读", "已标记 4 封为已读")
         assertTrue(fake.mails.none { it.isNull("read_at") })
-        change { model.chooseFilter(model.filters.first { it.kind == FilterKind.CODE }) }
+        change { model.mail.chooseFilter(model.mail.filters.first { it.kind == FilterKind.CODE }) }
         rule.onNodeWithContentDescription("更多操作").performClick()
         waitFor("切换到“全部”后才能清空")
         tap("清空邮件")
         assertTrue("只看验证码时不能清空", rule.onAllNodesWithText("无法恢复", substring = true).fetchSemanticsNodes().isEmpty())
         submit("全部标为已读", "没有未读邮件")
-        change { model.chooseFilter(model.filters.first { it.label == "Mailpit" }) }
+        change { model.mail.chooseFilter(model.mail.filters.first { it.label == "Mailpit" }) }
         rule.onNodeWithContentDescription("更多操作").performClick()
         tap("清空邮件")
         waitFor("清空 2 封邮件？")

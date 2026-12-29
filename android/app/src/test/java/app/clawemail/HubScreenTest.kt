@@ -40,11 +40,10 @@ import org.robolectric.annotation.Config
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w390dp-h844dp-xhdpi")
 class HubScreenTest(theme: String) : ScreenCase(theme) {
-    private fun go(module: String, text: String, tab: Tab? = null) {
+    private fun go(module: String, text: String) {
         start()
         waitFor("个新验证码")
-        if (module != "总览") switchTo(module)
-        if (tab != null) dock(tab)
+        switchTo(module)
         waitFor(text)
     }
 
@@ -60,7 +59,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     fun `查看节点、筛选和详情里的曲线`() {
         go("Komari", "7 / 8 在线")
         shot("komari")
-        tap("离线")
+        rule.onAllNodesWithText("离线").onLast().performClick()
         waitUntil { model.hub.shownNodes.size == 1 }
         tap("欧洲")
         assertEquals(listOf("法兰克福 01", "伦敦 01"), model.hub.shownNodes.map { it.name })
@@ -71,7 +70,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         tap("CPU 占用")
         assertEquals("离线的始终在最前", listOf("东京 02", "伦敦 01", "香港 01"), model.hub.shownNodes.map { it.name }.take(3))
         gone("与 Komari 一致")
-        assertTrue("只有一页时没有底栏", rule.onAllNodesWithText("总览").fetchSemanticsNodes().isEmpty())
+        assertEquals("没登录管理时只有节点和设置", listOf(Tab.KOMARI, Tab.KOMARI_SET), model.dockTabs)
         rule.onAllNodesWithText("全部节点").onFirst().performClick()
         tap("落地")
         waitFor("4 / 4 在线")
@@ -101,7 +100,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `通知筛选、查看、标记和删除`() {
-        go("总览", "数据库备份完成", Tab.NOTICES)
+        go("通知", "数据库备份完成")
         shot("notices")
         tap("告警")
         waitUntil { model.hub.notices.loaded && model.hub.notices.items.size == 1 }
@@ -191,7 +190,7 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `在登录提醒里登记设备`() {
         fake.hub.addMenu()
-        go("总览", "desktop-07", Tab.NOTICES)
+        go("通知", "desktop-07")
         rule.onNodeWithText("desktop-07", substring = true).performClick()
         waitFor("登记设备与密钥")
         shot("notice-menu-page")
@@ -217,11 +216,12 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         start()
         waitFor("个新验证码")
         waitUntil { model.hub.services != null }
-        assertEquals(listOf("总览", "邮件"), model.modules.map { it.name })
+        assertEquals(listOf("邮件", "SSH 登录提醒", "备份脚本"), model.modules.map { it.name })
         rule.runOnUiThread { model.run(Shortcut.SERVERS) }
-        waitFor("还没有接入 Komari")
-        tap("去添加")
-        waitFor("选择服务")
+        waitUntil { model.settings == SettingsPage.ADD }
+        settle()
+        rule.onNodeWithContentDescription("添加Komari").performClick()
+        waitFor("登录管理")
         shot("service-add")
         tap("只查看")
         type("https://status.example.com", "https://bad.example.com")
@@ -230,47 +230,53 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         type("https://status.example.com", "/x")
         fake.hub.serviceError = null
         rule.runOnIdle { model.settings = null }
-        waitUntil { rule.onAllNodesWithText("选择服务").fetchSemanticsNodes().isEmpty() }
+        gone("测试连接")
     }
 
     @Test
     fun `添加、修改和移除服务`() {
         fake.hub.services.clear()
-        openPage(SettingsPage.SERVICES, "添加服务")
-        tap("添加服务")
-        waitFor("选择服务")
+        addModule("Komari", "登录管理")
         tap("只查看")
         type("https://status.example.com", "https://k.example.com")
         type("公开站点可以留空", "key-for-test")
         submit("测试连接", "连接正常，读到 8 个节点")
         shot("service-tested")
         submit("保存", "已添加 Komari")
+        saved()
         assertEquals("key-for-test", fake.bodies["POST /api/hub/services"]!!.getString("secret"))
-        waitFor("k.example.com")
-        waitFor("正常")
-        shot("service-list")
-        tap("Komari")
-        waitFor("移除服务")
+        waitUntil { rule.onAllNodesWithContentDescription("再加一个Komari").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnIdle { model.settings = null }
+        rule.runOnIdle { model.enter(model.modules.first { it.kind == Module.KOMARI }) }
+        settle()
+        dock(Tab.KOMARI_SET)
+        waitFor("已连接")
+        shot("module-komari")
+        press("名称、地址和密码")
         type("例如 Komari", "2")
         submit("保存", "已保存")
+        saved()
         assertTrue("没重新填写时不能清掉原来的密钥", !fake.bodies["PUT /api/hub/services/k1"]!!.has("secret"))
-        gone("移除服务")
-        tap(fake.hub.services.single().getString("name"))
-        tap("移除服务")
+        press("移除模块")
         waitFor("不影响 Komari 本身")
         submit("移除", "已移除")
         assertTrue(fake.hub.services.isEmpty())
+        waitUntil { model.tab == Tab.HOME }
+        assertTrue(model.modules.none { it.kind == Module.KOMARI })
     }
 
     @Test
-    fun `添加来源后可以复制地址和 Token`() {
-        openPage(SettingsPage.SOURCES, "备份脚本")
-        shot("sources")
-        tap("添加来源")
+    fun `添加脚本后可以复制地址和 Token`() {
+        openPage(SettingsPage.ADD, "已添加")
+        waitUntil { model.hub.services != null && model.hub.sources != null }
+        settle()
+        shot("module-add")
+        rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasContentDescription("再加一个脚本"))
+        rule.onNodeWithContentDescription("再加一个脚本").performClick()
         type("例如 SSH 登录提醒", "路由器")
         submit("添加", "已添加 路由器")
         waitFor("接收地址")
-        gone("添加来源")
+        gone("添加脚本")
         shot("source")
         rule.onAllNodesWithContentDescription("复制Token").onLast().performScrollToIfNeeded().performClick()
         assertEquals("3234567890:abcdefghijklmnopqrstuvwxyzABCDEFGHI", clipboard())
@@ -285,15 +291,172 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("用到它的脚本都要改")
         submit("重新生成", "已更换 Token")
         gone("重新生成 Token？")
-        rule.onNodeWithText("删除来源").performScrollToIfNeeded().performClick()
-        waitFor("已收到的通知会保留")
-        submit("删除", "已删除 路由器")
+        press("移除模块")
+        waitFor("脚本不能再发通知")
+        submit("移除", "已移除 路由器")
         assertEquals(3, fake.hub.sources.size)
-        waitUntil { rule.onAllNodesWithText("接收地址").fetchSemanticsNodes().isEmpty() }
-        tap("Komari")
-        waitFor("夜间静音")
-        assertTrue("服务的通知不用 Token", rule.onAllNodesWithText("接收地址").fetchSemanticsNodes().isEmpty())
-        shot("source-service")
+        waitUntil { model.settings == SettingsPage.ADD }
+    }
+
+    @Test
+    fun `停用模块后不显示也不读取，再启用就回来`() {
+        fake.hub.addNpm()
+        openPage(SettingsPage.MODULES, "固定在最前")
+        waitFor("反向代理")
+        shot("modules")
+        press("反向代理")
+        assertNull("在用的服务直接打开它自己的设置", model.settings)
+        assertEquals(Tab.NPM_SET, model.tab)
+        waitFor("用户和权限")
+        shot("npm-set")
+        rule.onNodeWithText("启用").performClick()
+        waitUntil { fake.hub.services.last().optBoolean("enabled", true).not() }
+        waitUntil { model.tab == Tab.HOME }
+        settle()
+        assertTrue(model.shownModules.none { it.name == "反向代理" })
+        assertTrue(model.cards.none { it.name == "反向代理" })
+        fake.hub.npm.requests.clear()
+        rule.runOnIdle { model.reload() }
+        settle()
+        assertEquals("停用后不再读取", emptyList<String>(), fake.hub.npm.requests.toList())
+
+        rule.runOnIdle { model.settings = SettingsPage.MODULES }
+        waitFor("已停用")
+        shot("modules-off")
+        press("反向代理")
+        waitUntil { model.settings == SettingsPage.MODULE }
+        waitFor("移除模块")
+        shot("module-off")
+        rule.onAllNodesWithText("启用").onLast().performClick()
+        waitUntil { fake.hub.services.last().getBoolean("enabled") }
+        settle()
+        assertTrue(model.shownModules.any { it.name == "反向代理" })
+        assertEquals("登录信息没有动", "admin@example.com", fake.hub.services.last().getString("account"))
+
+        rule.runOnIdle { model.enable(model.modules.first { it.name == "备份脚本" }, false) }
+        waitUntil { fake.hub.sources.first { it.getString("id") == "backup" }.optBoolean("enabled", true).not() }
+        fake.hub.oldServer = true
+        rule.runOnIdle { model.enable(model.modules.first { it.name == "SSH 登录提醒" }, false) }
+        waitFor("服务器更新到 2.7 后才能停用")
+        assertTrue("没成功就恢复原样", model.modules.first { it.name == "SSH 登录提醒" }.enabled)
+    }
+
+    @Test
+    fun `底栏只有图标，长按显示名称`() {
+        fake.hub.addNpm()
+        openPanel("npm", "blog.example.net")
+        assertTrue(rule.onAllNodesWithText("访问控制").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithContentDescription("访问控制").performTouchInput { longClick() }
+        waitFor("访问控制")
+        assertEquals("长按不会切换", Tab.SITES, model.tab)
+        dock(Tab.NPM_SET)
+        rule.onNodeWithContentDescription("新增站点").performClick()
+        waitFor("代理站点")
+    }
+
+    @Test
+    fun `停用邮件后不再读取和提醒`() {
+        start()
+        waitFor("个新验证码")
+        switchTo("邮件")
+        dock(Tab.MAIL_SET)
+        waitFor("Claw 连接")
+        shot("mail-set")
+        rule.onNodeWithText("启用").performClick()
+        waitUntil { model.tab == Tab.HOME && !model.mail.on }
+        settle()
+        assertEquals(listOf("alerts", "notices"), model.cards.map { it.key }.take(2))
+        assertTrue(model.shownModules.none { it.kind == Module.MAIL })
+        fake.requests.clear()
+        rule.runOnIdle { model.reload() }
+        settle()
+        assertEquals(emptyList<String>(), fake.requests.filter { "/api/mails" in it || "/api/mailboxes" in it || "/api/connections" in it })
+        shot("home-no-mail")
+        assertEquals("重新打开后仍是停用的", false, reopen().mail.on)
+
+        rule.runOnIdle { model.enable(model.modules.first { it.kind == Module.MAIL }, true) }
+        waitFor("个新验证码")
+        rule.runOnIdle { model.configure(model.modules.first { it.kind == Module.MAIL }) }
+        press("移除模块")
+        waitFor("网页版不受影响")
+        submit("移除", "已移除邮件")
+        assertTrue(model.modules.none { it.kind == Module.MAIL })
+        assertTrue("服务器上的邮件不动", fake.mails.isNotEmpty())
+        rule.runOnIdle { model.settings = SettingsPage.ADD }
+        waitUntil { rule.onAllNodesWithContentDescription("添加邮件").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("添加邮件").performClick()
+        waitFor("已添加邮件")
+        assertTrue(model.mail.on)
+    }
+
+    @Test
+    fun `一个模块都没有时引导添加`() {
+        fake.hub.services.clear()
+        fake.hub.sources.clear()
+        Store(app).mail = MailUse.REMOVED.name
+        start()
+        waitFor("用哪个，加哪个")
+        waitFor("还没有添加模块")
+        shot("home-empty")
+        assertTrue(rule.onAllNodesWithContentDescription("搜索").fetchSemanticsNodes().isEmpty())
+        tap("添加模块")
+        waitFor("可以添加")
+        shot("module-add-empty")
+        back()
+        waitUntil { model.settings == null }
+        tap("设置")
+        waitUntil { model.settings == SettingsPage.MAIN }
+    }
+
+    @Test
+    fun `编辑看板：换顺序、不显示和改条数`() {
+        fake.hub.addNpm()
+        fake.hub.addSubStore()
+        fake.hub.addRenewlet()
+        fake.hub.addMenu()
+        start()
+        waitFor("个新验证码")
+        waitUntil { model.board.facts.size == 3 }
+        settle()
+        shot("board")
+        find("只剩 8 GB")
+        shot("board-2")
+        find("编辑看板")
+        shot("board-3")
+        tap("编辑看板")
+        waitFor("新添加的模块会自动出现在最后")
+        shot("board-edit")
+        assertEquals(listOf("需要处理", "邮件", "通知", "Komari"), model.cards.map { it.name }.take(4))
+        shift("拖动Komari", -3)
+        assertEquals(listOf("Komari", "需要处理", "邮件", "通知"), model.cards.map { it.name }.take(4))
+        rule.onNodeWithContentDescription("显示通知").performClick()
+        rule.onNodeWithText("邮件").performClick()
+        waitFor("1 条")
+        shot("board-count")
+        tap("1 条")
+        waitFor("最近 1 封和验证码")
+        back()
+        waitUntil { model.settings == null }
+        rule.waitForIdle()
+        assertTrue("重新打开后还在", Store(app).board!!.startsWith("komari,alerts,mail,-notices,"))
+        val next = reopen()
+        assertEquals(listOf("alerts" to true, "mail" to true, "notices" to false), next.cards.map { it.key to it.shown }.take(3))
+        assertEquals(1, next.cards.first { it.key == Module.MAIL }.count)
+        assertTrue(rule.onAllNodesWithText("数据库备份完成").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `一个服务读不到时只影响它自己的卡片`() {
+        fake.hub.addNpm()
+        fake.hub.addRenewlet()
+        fake.hub.renewlet.failure = "连接超时"
+        start()
+        waitFor("个新验证码")
+        waitUntil { model.board.facts.containsKey("n1") && model.board.errors.containsKey("r1") }
+        find("连接超时")
+        shot("board-error")
+        find("运行中")
+        find("封未读")
     }
 
     @Test
@@ -335,11 +498,10 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     }
 
     @Test
-    fun `调整模块顺序、隐藏和打开时先显示的`() {
+    fun `调整模块顺序和打开时先显示的`() {
         fake.hub.addNpm()
         openPage(SettingsPage.MODULES, "固定在最前")
         waitFor("反向代理")
-        shot("modules")
         val density = app.resources.displayMetrics.density
         rule.onNodeWithContentDescription("拖动Komari").performTouchInput {
             down(center)
@@ -347,12 +509,8 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
             up()
         }
         rule.waitForIdle()
-        assertEquals(listOf("总览", "Komari", "邮件", "反向代理"), model.modules.map { it.name })
-        rule.onNodeWithText("Komari").performClick()
-        rule.waitForIdle()
-        assertEquals("-komari,mail,svc-n1", Store(app).modules)
-        assertEquals(listOf("总览", "邮件", "反向代理"), model.shownModules.map { it.name })
-        tap("先显示")
+        assertEquals(listOf("Komari", "邮件", "反向代理"), model.modules.map { it.name }.take(3))
+        press("打开 App 时先显示")
         waitFor("先显示")
         rule.onAllNodesWithText("反向代理").onLast().performClick()
         waitUntil { model.start?.key == "svc-n1" }
@@ -362,10 +520,10 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         val next = reopen()
         assertEquals("服务列表还没读到就能进入", Tab.SITES, next.tab)
         assertEquals("反向代理", next.panel.service?.name)
-        assertEquals("隐藏的不算丢失", ModuleOrder(listOf("komari", "mail", "svc-n1"), setOf("komari")), next.order)
-        rule.onAllNodesWithText("反向代理").onFirst().performClick()
+        assertEquals(listOf("komari", "mail", "svc-n1"), Store(app).modules!!.split(',').take(3))
+        rule.runOnIdle { model.enable(model.modules.first { it.key == "svc-n1" }, false) }
         waitUntil { model.start == null }
-        assertNull("隐藏后不再先显示它", Store(app).start)
+        assertNull("停用后不再先显示它", Store(app).start)
         assertEquals(Tab.HOME, reopen().tab)
     }
 
@@ -389,10 +547,10 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
     @Test
     fun `长按桌面图标的菜单`() {
         fun published() = ShortcutManagerCompat.getDynamicShortcuts(app).sortedBy { it.rank }
-        Shortcut.publish(app, AppIcon())
+        Shortcut.publish(app, AppIcon(), Shortcut.entries)
         assertEquals(listOf("复制最新验证码", "未读邮件", "最近通知", "服务器状态"), published().map { it.shortLabel })
         assertEquals(Shortcut.entries, published().map { Shortcut.of(it.intent) })
-        Shortcut.publish(app, AppIcon(Logo.C, true))
+        Shortcut.publish(app, AppIcon(Logo.C, true), Shortcut.entries)
         assertEquals(setOf("app.clawemail.IconCLight"), published().map { it.activity?.className }.toSet())
         Shortcut.clear(app)
         assertEquals(0, published().size)
@@ -401,12 +559,12 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("个新验证码")
         model.settings = SettingsPage.MAIN
         rule.runOnUiThread { model.run(Shortcut.CODE) }
-        waitFor("已复制 ${model.home.codes.first().code}")
+        waitFor("已复制 ${model.mail.home.codes.first().code}")
         assertNull(model.settings)
         val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip
-        assertEquals(model.home.codes.first().code, clip?.getItemAt(0)?.text.toString())
+        assertEquals(model.mail.home.codes.first().code, clip?.getItemAt(0)?.text.toString())
         rule.runOnUiThread { model.run(Shortcut.UNREAD) }
-        waitUntil { model.tab == Tab.INBOX && model.filter == AppModel.UNREAD && model.inbox.loaded }
+        waitUntil { model.tab == Tab.INBOX && model.mail.filter == MailModel.UNREAD && model.mail.inbox.loaded }
         rule.runOnUiThread { model.run(Shortcut.NOTICES) }
         waitUntil { model.tab == Tab.NOTICES }
         rule.runOnUiThread { model.run(Shortcut.SERVERS) }
@@ -441,7 +599,6 @@ class HubScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("Komari：API Key 不正确")
         switchTo("总览")
         waitFor("Komari 连不上")
-        waitFor("最近通知")
         shot("home-down")
         assertNull(model.hub.openNode)
     }

@@ -17,11 +17,11 @@ import app.clawemail.data.NoticeSource
 import app.clawemail.data.OTHER_AREA
 import app.clawemail.data.ServiceAction
 import app.clawemail.notify.Notifier
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.IOException
 
 /** 通知列表的筛选，同一时间只选一项。 */
 data class NoticeFilter(val label: String, val unread: Boolean = false, val alert: Boolean = false, val sourceId: String? = null)
@@ -41,11 +41,14 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     var encryption by mutableStateOf<Boolean?>(null)
         private set
 
-    val komari by derivedStateOf { services?.filter { it.isKomari } }
+    /** 在用的服务。 */
+    val active by derivedStateOf { services?.filter { it.enabled } }
+    val komari by derivedStateOf { active?.filter { it.isKomari } }
+    val allKomari get() = services.orEmpty().filter { it.isKomari }
 
     /** 用管理员账号登录了的 Komari，可以管理节点；登录失效时只能查看。 */
     val admins by derivedStateOf { komari.orEmpty().filter { it.signed && !it.needsLogin } }
-    val nodes by derivedStateOf { services.orEmpty().flatMap { it.nodes.orEmpty() } }
+    val nodes by derivedStateOf { active.orEmpty().flatMap { it.nodes.orEmpty() } }
 
     // 节点列表的筛选。
     var onlyOffline by mutableStateOf(false)
@@ -78,9 +81,9 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     var sourcesError by mutableStateOf<String?>(null)
         private set
 
-    /** 设置里正在编辑的服务和来源；[NEW] 表示新建。 */
+    /** 正在修改连接设置的服务；[NEW] 表示接入新的，[newKind] 是要接入的种类。 */
     var editingService by mutableStateOf<String?>(null)
-    var editingSource by mutableStateOf<String?>(null)
+    var newKind by mutableStateOf("")
 
     private var servicesJob: Job? = null
     private var recentJob: Job? = null
@@ -106,7 +109,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         sources = null
         sourcesError = null
         editingService = null
-        editingSource = null
+        newKind = ""
     }
 
     fun reload() {
@@ -131,7 +134,9 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         servicesJob = scope.launch {
             try {
                 val overview = api.hubOverview()
+                val first = services == null
                 services = overview.services
+                if (first && model.tab == Tab.HOME) model.board.load()
                 encryption = overview.encryption
                 servicesError = null
                 model.followService(overview.services)
@@ -236,9 +241,32 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         model.show("已保存")
     }
 
+    /** 先改界面，保存失败再恢复。 */
+    fun enable(targets: List<HubService>, on: Boolean) {
+        fun mark(ids: Set<String>, value: Boolean) {
+            services = services?.map { if (it.id in ids) it.copy(enabled = value) else it }
+            services?.let(model::followService)
+        }
+        servicesJob?.cancel()
+        mark(targets.mapTo(HashSet()) { it.id }, on)
+        scope.launch {
+            for (service in targets) {
+                var known = true
+                val error = model.action { known = it.enableService(service.id, on) } ?: if (known) null else OLD_SERVER
+                if (error != null) {
+                    mark(setOf(service.id), !on)
+                    model.show(error)
+                }
+            }
+            refresh()
+            model.board.load()
+        }
+    }
+
     suspend fun deleteService(service: HubService): String? = model.action { api ->
         api.deleteService(service.id)
         services = services?.filter { it.id != service.id }
+        services?.let(model::followService)
         refresh()
         model.show("已移除 ${service.name}")
     }
@@ -280,6 +308,12 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
     fun choose(next: NoticeFilter) {
         filter = next
         loadNotices(reset = true)
+    }
+
+    /** 只看一个来源的通知。 */
+    fun showSource(source: NoticeSource) {
+        model.tab = Tab.NOTICES
+        choose(NoticeFilter(source.name, sourceId = source.id))
     }
 
     fun search(text: String) {
@@ -394,16 +428,31 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         }
     }
 
-    /** 带菜单的脚本，与服务放在一起。 */
-    val menus get() = sources.orEmpty().filter { it.menu }
+    /** 脚本，每个都是一个模块。 */
+    val scripts get() = sources.orEmpty().filter { it.fromScript }
 
     fun source(id: String?) = sources?.firstOrNull { it.id == id }
 
+    /** 添加后打开它的设置，里面有要填进脚本的地址。 */
     suspend fun addSource(name: String): String? = model.action { api ->
         val added = api.addSource(name)
         sources = sources.orEmpty() + added
-        editingSource = added.id
+        model.editingModule = "menu-${added.id}"
+        model.openSettings(SettingsPage.MODULE)
         model.show("已添加 ${added.name}")
+    }
+
+    /** 先改界面，保存失败再恢复。 */
+    fun enable(source: NoticeSource, on: Boolean) {
+        keep(source.copy(enabled = on))
+        scope.launch {
+            var known = true
+            val error = model.action { known = it.enableSource(source.id, on).enabled == on } ?: if (known) null else OLD_SERVER
+            if (error != null) {
+                keep(source)
+                model.show(error)
+            }
+        }
     }
 
     suspend fun saveSource(value: NoticeSource): String? = model.action { api -> keep(api.saveSource(value)) }
@@ -437,7 +486,7 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         api.deleteSource(source.id)
         sources = sources?.filter { it.id != source.id }
         if (filter.sourceId == source.id) choose(ALL)
-        model.show("已删除 ${source.name}")
+        model.show("已移除 ${source.name}")
     }
 
     private fun keep(value: NoticeSource) {
@@ -450,7 +499,8 @@ class HubModel(private val model: AppModel, private val scope: CoroutineScope) {
         val ALERT = NoticeFilter("告警", alert = true)
         const val NEW = ""
         private const val PAGE = 50
-        private const val RECENT = 3
+        private const val RECENT = 5
+        private const val OLD_SERVER = "服务器更新到 2.7 后才能停用"
         private const val MAX_CHIPS = 5
     }
 }

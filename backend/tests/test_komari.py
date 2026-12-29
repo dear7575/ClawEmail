@@ -70,7 +70,7 @@ def overview(api) -> dict:
 def test_login_keeps_secrets_on_the_server(api, hub) -> None:
     reply = sign_in(api)
     found = reply.json()["service"]
-    assert found == {"id": found["id"], "kind": "komari", "name": "Komari", "baseUrl": HOST, "hasSecret": True, "account": ACCOUNT, "method": "account"}
+    assert found == {"id": found["id"], "kind": "komari", "name": "Komari", "baseUrl": HOST, "hasSecret": True, "enabled": True, "account": ACCOUNT, "method": "account"}
     secret = stored(hub)
     assert secret["password"] == PASSWORD
     shown = reply.text + api.get("/api/hub/overview").text
