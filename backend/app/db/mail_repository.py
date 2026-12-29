@@ -617,6 +617,39 @@ class MailRepository:
             """), {"mail_id": mail_id}).first()
         return row is not None
 
+    def new_mails(
+        self, after: int | None, pending: list[int], skip_connection: str | None = None, limit: int = 50,
+    ) -> dict[str, Any]:
+        """列出编号在 after 之后的未读新邮件（先到的在前），以及 pending 中已读或已删除的。
+
+        与通知一样，不包括邮箱接入本系统之前就已收到的邮件。
+        """
+
+        with self.engine.connect() as connection:
+            latest = connection.execute(text("SELECT COALESCE(MAX(id), 0) FROM mails")).scalar_one()
+            items: list[dict[str, Any]] = []
+            total = 0
+            if after is not None:
+                source = f"""
+                    FROM mails AS m
+                    WHERE m.id > :after AND m.id <= :latest AND m.read_at IS NULL AND {SKIP_FILTER_SQL}
+                      AND NOT EXISTS (
+                        SELECT 1 FROM mailboxes AS b
+                        WHERE lower(b.email) = lower(m.mailbox_email) AND m.connection_id != 'inbucket'
+                          AND m.sort_at < datetime(b.created_at, '-5 minutes')
+                      )
+                """
+                values = {"after": after, "latest": latest, "skip_connection": skip_connection}
+                total = connection.execute(text(f"SELECT COUNT(*) {source}"), values).scalar_one()
+                # 太多时只取最近的，仍按先后排列。
+                rows = connection.execute(text(f"SELECT m.id, m.mailbox_email, m.source, m.address, m.subject {source} ORDER BY m.id DESC LIMIT :limit"),
+                                          {**values, "limit": limit}).mappings().all()
+                items = [dict(row) for row in reversed(rows)]
+            unread = set(connection.execute(
+                text("SELECT id FROM mails WHERE read_at IS NULL AND id IN :ids").bindparams(bindparam("ids", expanding=True)), {"ids": pending},
+            ).scalars()) if pending else set()
+        return {"latest": latest, "total": total, "items": items, "gone": [one for one in pending if one not in unread]}
+
     def list_mails_for_deletion(
         self,
         connection_id: str | None = None,

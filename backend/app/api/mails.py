@@ -30,13 +30,14 @@ def normalize_filter_keyword(keyword: str | None) -> str | None:
 
 
 @router.get("/api/mails/stats")
-def mail_stats(apart: bool = Query(default=False)) -> dict[str, int]:
+def mail_stats(apart: bool = Query(default=False), mailpit: bool = Query(default=True)) -> dict[str, int]:
     """返回全部邮件的总数与未读数，不受列表筛选影响。
 
     apart 由 App 使用：Mailpit 单独接入后，这里和下面几个接口都不包括从它同步来的邮件。
+    mailpit=false 由 Norhaven 服务器使用，一定不包括从 Mailpit 同步来的邮件。
     """
 
-    return mail_service.stats(apart)
+    return mail_service.stats(apart, mailpit)
 
 
 @router.get("/api/mails/daily")
@@ -44,10 +45,11 @@ def mail_daily_counts(
     days: int = Query(default=14, ge=1, le=90),
     utcOffset: int = Query(default=0, ge=-840, le=840),
     apart: bool = Query(default=False),
+    mailpit: bool = Query(default=True),
 ) -> dict:
     """按浏览器所在时区返回最近每天的收信数量。"""
 
-    return {"items": mail_service.daily_counts(days, utcOffset, apart)}
+    return {"items": mail_service.daily_counts(days, utcOffset, apart, mailpit)}
 
 
 @router.get("/api/mails/mailbox-summary")
@@ -71,6 +73,7 @@ def list_mails(
     unread: bool = Query(default=False),
     codes: bool = Query(default=False),
     apart: bool = Query(default=False),
+    mailpit: bool = Query(default=True),
 ) -> dict:
     """查询邮件列表，可按参数触发远端同步；codes 为真时附带每封邮件的验证码。"""
 
@@ -93,7 +96,19 @@ def list_mails(
         unread_only=unread,
         with_codes=codes,
         apart=apart,
+        mailpit=mailpit,
     )
+
+
+@router.get("/api/mails/new")
+def list_new_mails(
+    after: int | None = Query(default=None, ge=0),
+    pending: str = Query(default="", max_length=2000, pattern=r"^(\d{1,18}(,\d{1,18})*)?$"),
+    mailpit: bool = Query(default=True),
+) -> dict:
+    """返回编号在 after 之后的新邮件，以及 pending（逗号隔开的编号）中已读或已删除的；供 Norhaven 提醒。"""
+
+    return mail_service.news(after, [int(one) for one in pending.split(",") if one], mailpit)
 
 
 @router.get("/api/mails/{mail_id}")
@@ -129,6 +144,7 @@ def clear_mails(
     mailbox: str | None = Query(default=None),
     keyword: str | None = Query(default=None, max_length=200),
     apart: bool = Query(default=False),
+    mailpit: bool = Query(default=True),
 ) -> dict:
     """批量删除远端邮件并清理本地缓存。"""
 
@@ -144,6 +160,7 @@ def clear_mails(
         mailbox_email=mailbox,
         keyword=normalized_keyword,
         apart=apart,
+        mailpit=mailpit,
     )
     if result["failed"]:
         return JSONResponse(status_code=status.HTTP_207_MULTI_STATUS, content=result)
@@ -156,6 +173,7 @@ def mark_mails_read(
     mailbox: str | None = Query(default=None),
     keyword: str | None = Query(default=None, max_length=200),
     apart: bool = Query(default=False),
+    mailpit: bool = Query(default=True),
 ) -> dict[str, int | bool]:
     """批量将当前范围内的本地邮件标记为已读。"""
 
@@ -165,6 +183,7 @@ def mark_mails_read(
         mailbox_email=mailbox,
         keyword=normalize_filter_keyword(keyword),
         apart=apart,
+        mailpit=mailpit,
     )
 
 
