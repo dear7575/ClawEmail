@@ -3,6 +3,7 @@ package app.clawemail.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -22,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -29,8 +32,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.clawemail.Tab
 import app.clawemail.data.HubService
+import app.clawemail.data.Mail
 import app.clawemail.data.Notice
-import app.clawemail.data.NoticeSource
+import app.clawemail.data.Store
+import app.clawemail.notify.Link
+import java.security.Key
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -51,7 +57,7 @@ fun IconTile(icon: ImageVector, hue: Hue, size: Dp = 38.dp, dot: Color? = null) 
 /** 压在色块右上角的圆点，外面留一圈底色。 */
 @Composable
 fun androidx.compose.foundation.layout.BoxScope.StatusDot(color: Color) =
-    Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(12.dp).clip(CircleShape).background(palette.page), Alignment.Center) { Dot(color, 8.dp) }
+    Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(12.dp).clip(CircleShape).background(palette.card), Alignment.Center) { Dot(color, 8.dp) }
 
 /** 占用比例的细条；接近用满时变色。 */
 @Composable
@@ -99,20 +105,20 @@ val Tab.icon
         Tab.SUBS -> Glyph.Feed
         Tab.FILES -> Glyph.File
         Tab.SHARES -> Glyph.Link
-        Tab.RENEWALS -> Glyph.Sync
+        Tab.RENEWALS, Tab.SYNC -> Glyph.Sync
         Tab.CALENDAR -> Glyph.Calendar
         Tab.STATS, Tab.PINGS -> Glyph.Chart
-        Tab.KOMARI_MORE, Tab.NPM_MORE, Tab.STORE_MORE, Tab.RENEW_MORE -> Glyph.More
+        Tab.MAIL_SET, Tab.KOMARI_SET, Tab.NPM_SET, Tab.STORE_SET, Tab.RENEW_SET -> Glyph.Gear
     }
 
 /** 可以接入的服务；[short] 用在位置窄的地方。 */
 class ServiceKind(val label: String, val short: String, val note: String, val icon: ImageVector, val hue: Hue)
 
 val SERVICES = linkedMapOf(
-    "komari" to ServiceKind("Komari", "Komari", "服务器状态监控", Glyph.Server, Hue.GREEN),
-    "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "反向代理和证书", Glyph.Globe, Hue.PURPLE),
-    "substore" to ServiceKind("Sub-Store", "Sub-Store", "订阅和节点管理", Glyph.Feed, Hue.TEAL),
-    "renewlet" to ServiceKind("Renewlet", "Renewlet", "订阅续费提醒", Glyph.Calendar, Hue.AMBER),
+    "komari" to ServiceKind("Komari", "Komari", "查看服务器状态，管理节点和监测", Glyph.Server, Hue.GREEN),
+    "npm" to ServiceKind("Nginx Proxy Manager", "NPM", "管理反向代理、证书和访问控制", Glyph.Globe, Hue.PURPLE),
+    "substore" to ServiceKind("Sub-Store", "Sub-Store", "管理订阅、文件和分享链接", Glyph.Feed, Hue.TEAL),
+    "renewlet" to ServiceKind("Renewlet", "Renewlet", "管理续费项目，查看日历和花费", Glyph.Calendar, Hue.AMBER),
 )
 
 /** 认不出的服务按普通应用显示，例如服务器比 App 新。 */
@@ -133,15 +139,9 @@ fun noticeIcon(kind: String, text: String): Pair<ImageVector, Hue> {
 }
 
 @Composable
-fun NoticeTile(notice: Notice) {
+fun NoticeTile(notice: Notice, size: Dp = 38.dp) {
     val (icon, hue) = noticeIcon(notice.kind, "${notice.title} ${notice.source}")
-    IconTile(icon, if (notice.alert) Hue.RED else hue)
-}
-
-@Composable
-fun SourceTile(source: NoticeSource, size: Dp = 38.dp, dot: Color? = null) {
-    val (icon, hue) = noticeIcon(source.kind, source.name)
-    IconTile(icon, hue, size, dot)
+    IconTile(icon, if (notice.alert) Hue.RED else hue, size)
 }
 
 /** 服务的状态颜色；还没读到时为空。 */
@@ -163,9 +163,15 @@ fun FactRow(title: String, note: String, time: String = "", titleColor: Color = 
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label(title, if (unread) Type.row.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else Type.row, Modifier.weight(1f), titleColor)
-                if (time.isNotEmpty()) Label(time, Type.facts.digits, color = palette.text3)
-                if (unread) Box(Modifier.clearAndSetSemantics {}) { Dot(palette.control) }
             }
-            Label(note, Type.facts, color = if (unread) palette.text2 else palette.text3)
+            if (note.isNotEmpty()) Label(note, Type.facts, color = if (unread) palette.text2 else palette.text3)
         }
+        Stamp(time, unread)
     }
+
+/** 列表右侧的时间，未读时后面有圆点。 */
+@Composable
+fun Stamp(time: String, unread: Boolean) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (time.isNotEmpty()) Label(time, Type.facts.digits, color = palette.text3)
+    if (unread) Box(Modifier.clearAndSetSemantics {}) { Dot(palette.control) }
+}

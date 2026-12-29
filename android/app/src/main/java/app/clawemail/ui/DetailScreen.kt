@@ -59,7 +59,7 @@ fun DetailScreen(model: AppModel, state: DetailState, onDelete: (Mail) -> Unit) 
     Surface(Modifier.fillMaxSize(), color = palette.page, contentColor = palette.text) {
         Box(Modifier.fillMaxSize()) {
             // 正文由网页组件显示，不参与毛玻璃模糊，避免部分手机上闪烁。
-            PageFrame("邮件", model::closeDetail, back = palette.page, glass = false, bottom = 90.dp) {
+            PageFrame("邮件", model.mail::closeDetail, back = palette.page, glass = false, bottom = 90.dp) {
                 // 合成一项，避免网页组件滚出屏幕后重新加载。
                 item {
                     Column {
@@ -70,9 +70,9 @@ fun DetailScreen(model: AppModel, state: DetailState, onDelete: (Mail) -> Unit) 
                         when {
                             detail != null -> {
                                 Body(state.id, detail.html, detail.text)
-                                detail.attachments.forEach { AttachmentRow(it) { model.download(state.id, it) } }
+                                detail.attachments.forEach { AttachmentRow(it) { model.mail.download(state.id, it) } }
                             }
-                            state.error != null -> EmptyState("打不开这封邮件", state.error, "重试") { model.loadDetail(state.id) }
+                            state.error != null -> EmptyState("打不开这封邮件", state.error, "重试") { model.mail.loadDetail(state.id) }
                             else -> Loading()
                         }
                     }
@@ -240,7 +240,7 @@ private fun ReplySheet(model: AppModel, mail: Mail, onDismiss: () -> Unit) {
             AppButton("发送", Modifier.fillMaxWidth(), ButtonKind.SOLID, busy = busy, enabled = text.isNotBlank()) {
                 work.launch {
                     busy = true
-                    error = model.reply(mail.id, text.trim(), toAll, html)
+                    error = model.mail.reply(mail.id, text.trim(), toAll, html)
                     busy = false
                     if (error == null) onDismiss()
                 }

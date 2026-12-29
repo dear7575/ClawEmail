@@ -1,7 +1,8 @@
 package app.clawemail.ui
 
-import androidx.compose.foundation.border
+import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,104 +30,43 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.clawemail.AppModel
-import app.clawemail.HubModel
+import app.clawemail.Module
 import app.clawemail.data.HubService
 import app.clawemail.data.LoginForm
 import app.clawemail.data.LoginReply
+import app.clawemail.data.Store
 import app.clawemail.data.shortTime
+import java.security.Key
 
+/** 添加或修改一个服务的连接；是哪个由 [HubModel.editingService] 和 [HubModel.newKind] 决定。 */
 @Composable
-fun HubServicesPage(model: AppModel, onBack: () -> Unit) {
-    val hub = model.hub
-    val close = { hub.editingService = null }
-    Nested(model, hub.editingService, close, { modifier ->
-        PageFrame("服务管理", onBack, modifier) {
-            block(14.dp) { Group { SettingRow("添加服务", Glyph.Plus, go = Go.NEXT) { hub.editingService = HubModel.NEW } } }
-            val services = hub.services
-            when {
-                services == null -> item { hub.servicesError?.let { EmptyState("读取失败", it, "重试", hub::loadServices) } ?: Loading() }
-                services.isNotEmpty() -> block {
-                    Group("已接入", "这里显示能不能连上，节点离线、证书到期等情况在总览和各自的模块里查看。") {
-                        services.forEachIndexed { index, service ->
-                            if (index > 0) Divider(64.dp)
-                            val (text, color) = when {
-                                service.needsLogin -> (if (service.error.orEmpty().contains("验证码")) "需要验证码" else "需要登录") to palette.warning
-                                service.error != null -> "连不上" to palette.danger
-                                service.nodes == null -> "正在读取" to palette.text3
-                                else -> "正常" to palette.good
-                            }
-                            TileRow(service.name, service.host, { IconTile(service.look.icon, service.look.hue) }, text, color) { hub.editingService = service.id }
-                        }
-                    }
-                }
-            }
-        }
-    }) { id -> ServicePage(model, hub.services.orEmpty().firstOrNull { it.id == id }, close) }
-}
-
-/** 添加或修改一个服务；[old] 为空时是添加。 */
-@Composable
-private fun ServicePage(model: AppModel, old: HubService?, onBack: () -> Unit) {
-    var kind by rememberSaveable { mutableStateOf(old?.kind ?: "komari") }
+fun ServicePage(model: AppModel, onBack: () -> Unit) {
+    val id = remember { model.hub.editingService }
+    val found = model.hub.services.orEmpty().firstOrNull { it.id == id }
+    // 被移除后关闭动画期间仍显示刚才的内容。
+    var old by remember { mutableStateOf(found) }
+    if (found != null) old = found
+    val kind = remember { found?.kind ?: model.hub.newKind.ifEmpty { Module.KOMARI } }
     var code by remember { mutableStateOf<Pair<LoginForm, LoginReply>?>(null) }
-    var history by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
-    Nested(model, code?.first ?: if (history) old else null, { code = null; history = false }, { modifier ->
-        PageFrame(if (old == null) "添加服务" else old.name, onBack, modifier) {
-            if (old == null) block(14.dp) { KindPicker(kind) { kind = it } }
-            block(if (old == null) 12.dp else 14.dp) {
+    Nested(model, code?.first, { code = null }, { modifier ->
+        PageFrame(old?.name ?: "添加 ${SERVICES[kind]?.label.orEmpty()}", onBack, modifier) {
+            block(14.dp) {
                 when (kind) {
                     "komari" -> KomariAccess(model, old, onBack) { form, reply -> code = form to reply }
                     "substore" -> StoreLogin(model, old, onBack)
                     else -> AccountForm(model, old, kind, onBack) { form, reply -> code = form to reply }
                 }
             }
-            if (old != null) block {
-                Group {
-                    if (!old.isKomari || old.signed) {
-                        SettingRow("操作记录", Glyph.History, go = Go.NEXT) { history = true }
-                        Divider()
-                    }
-                    SettingRow("移除服务", Glyph.Trash, tint = palette.danger, feel = Feel.HEAVY) { deleting = true }
-                }
-            }
         }
-    }) { target ->
-        when (target) {
-            is LoginForm -> CodePage(model, old, target, code?.second, { code = null }, onBack)
-            is HubService -> ActionsPage(model, target) { history = false }
-        }
-    }
-    if (deleting && old != null) ConfirmDialog("移除 ${old.name}？", "只是不再从这里查看，不影响 ${old.look.label} 本身。已收到的通知会保留。", "移除", { deleting = false }) {
-        model.hub.deleteService(old).also { if (it == null) onBack() }
-    }
-}
-
-@Composable
-private fun KindPicker(kind: String, onPick: (String) -> Unit) = Group("选择服务", padding = PaddingValues(horizontal = 6.dp, vertical = 12.dp)) {
-    Row(Modifier.fillMaxWidth()) {
-        SERVICES.forEach { (id, look) ->
-            val on = id == kind
-            val press = rememberPress(0.94f)
-            Column(
-                Modifier.weight(1f).then(press.shrink).tap(press, Feel.TICK, shade = false) { onPick(id) }.semantics(mergeDescendants = true) { selected = on },
-                Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.border(1.5.dp, if (on) palette.control else Color.Transparent, RoundedCornerShape(17.dp)).padding(4.dp)) { IconTile(look.icon, look.hue, 48.dp) }
-                Label(look.short, Type.pill, color = if (on) palette.text else palette.text2, align = TextAlign.Center)
-            }
-        }
-    }
+    }) { form -> CodePage(model, old, form, code?.second, { code = null }, onBack) }
 }
 
 /** Komari 可以不登录只查看，也可以用管理员账号登录后管理；换一种时，填好的名称和地址还在。 */
@@ -362,7 +302,8 @@ private fun CodeBoxes(code: String, onChange: (String) -> Unit) = BasicTextField
 
 /** 在 App 里做过的修改。 */
 @Composable
-private fun ActionsPage(model: AppModel, service: HubService, onBack: () -> Unit) {
+fun ActionsPage(model: AppModel, onBack: () -> Unit) {
+    val service = remember { model.hub.services.orEmpty().firstOrNull { it.id == model.hub.editingService } } ?: return PageFrame("操作记录", onBack) {}
     val load = rememberLoad(service.id) { model.hub.actions(service) }
     PageFrame("操作记录", onBack) {
         loaded(load) { actions ->

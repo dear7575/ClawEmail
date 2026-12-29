@@ -61,8 +61,10 @@ class KomariScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `登录管理，需要时输入验证码，也能改回只查看`() {
-        openPage(SettingsPage.SERVICES, "添加服务")
-        tap("Komari")
+        start()
+        waitFor("个新验证码")
+        waitUntil { model.hub.allKomari.isNotEmpty() }
+        rule.runOnIdle { model.editService("k1") }
         waitFor("只能查看节点状态")
         shot("km-view")
         tap("登录管理")
@@ -75,14 +77,14 @@ class KomariScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("输入 6 位验证码")
         rule.onNodeWithContentDescription("验证码").performTextInput("123456")
         rule.onAllNodesWithText("验证").onLast().performClick()
-        waitUntil { model.hub.editingService == null && model.hub.admins.size == 1 }
+        waitUntil { model.settings == null && model.hub.admins.size == 1 }
         val body = fake.bodies.getValue("POST /api/hub/services/login")
         assertEquals("komari", body.getString("kind"))
         assertEquals("k1", body.getString("id"))
         assertFalse("密码不能留在手机里", app.dataDir.walk().filter { it.isFile }.any { "need-code" in it.readBytes().decodeToString() })
         gone("输入 6 位验证码")
-        tap("Komari")
-        waitFor("操作记录")
+        rule.runOnIdle { model.editService("k1") }
+        waitFor("登录管理")
         tap("只查看")
         waitFor("会退出 Komari 里的登录")
         confirm("保存", "已保存")
@@ -97,18 +99,21 @@ class KomariScreenTest(theme: String) : ScreenCase(theme) {
         dock(Tab.PINGS)
         waitFor("上海电信")
         shot("km-pings")
-        dock(Tab.KOMARI_MORE)
+        dock(Tab.KOMARI_SET)
         waitFor("186 MB")
         shot("km-more")
         fake.hub.loginLost = true
         rule.runOnIdle { model.hub.refreshServices() }
-        waitUntil { model.tab == Tab.KOMARI }
+        waitUntil { model.hub.admins.isEmpty() }
+        waitFor("需要重新登录")
+        assertTrue("失效后不能管理", rule.onAllNodesWithText("站点设置").fetchSemanticsNodes().isEmpty())
+        dock(Tab.KOMARI)
         waitFor("Komari 需要重新登录")
         shot("km-lost")
-        assertEquals(listOf(Tab.KOMARI), model.dockTabs)
+        assertEquals("没登录时也能打开设置", listOf(Tab.KOMARI, Tab.KOMARI_SET), model.dockTabs)
         assertTrue("失效后不能新增", rule.onAllNodesWithContentDescription("新增节点").fetchSemanticsNodes().isEmpty())
         tap("Komari 需要重新登录")
-        waitFor("操作记录")
+        waitUntil { model.settings == SettingsPage.SERVICE }
         assertEquals("k1", model.hub.editingService)
     }
 
@@ -238,7 +243,7 @@ class KomariScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `站点设置和节点排序`() {
-        open(Tab.KOMARI_MORE)
+        open(Tab.KOMARI_SET)
         press("站点设置")
         waitFor("站点名称")
         shot("km-site")
@@ -293,7 +298,7 @@ class KomariScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `登录设备、日志和维护`() {
-        open(Tab.KOMARI_MORE)
+        open(Tab.KOMARI_SET)
         press("登录设备")
         waitFor("Chrome · Windows")
         waitFor("修改节点")

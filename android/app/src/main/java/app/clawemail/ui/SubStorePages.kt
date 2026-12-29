@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.clawemail.AppModel
@@ -42,6 +43,7 @@ import app.clawemail.Tab
 import app.clawemail.data.CLIENTS
 import app.clawemail.data.Flow
 import app.clawemail.data.Share
+import app.clawemail.data.Store
 import app.clawemail.data.StoreItem
 import app.clawemail.data.StoreKind
 import app.clawemail.data.byteText
@@ -53,10 +55,11 @@ import app.clawemail.data.shortTime
 import app.clawemail.data.shownName
 import app.clawemail.data.text
 import app.clawemail.data.usageText
+import app.clawemail.notify.Link
+import java.time.Instant
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
 
 /** Sub-Store 的下级页面。 */
 @Composable
@@ -98,13 +101,13 @@ private fun LazyListScope.tagChips(store: SubStoreModel) {
     }
 }
 
-private fun LazyListScope.itemRows(panel: PanelModel, store: SubStoreModel, kind: StoreKind, title: String?, top: Int) {
+private fun LazyListScope.itemRows(panel: PanelModel, store: SubStoreModel, kind: StoreKind, title: String?, top: Int, trailing: (@Composable (StoreItem) -> Unit)? = null) {
     val list = store.shown(kind)
     if (list.isNotEmpty()) block(top.dp) {
         Group(title) {
             list.forEachIndexed { index, one ->
                 if (index > 0) Divider(60.dp)
-                TileRow(one.title, itemNote(store, one), { IconTile(storeIcon(kind), Hue.TEAL, 34.dp) }, "") { panel.go(kind.one, one.name) }
+                TileRow(one.title, itemNote(store, one), { IconTile(storeIcon(kind), Hue.TEAL, 34.dp) }, "", trailing = trailing?.let { { it(one) } }) { panel.go(kind.one, one.name) }
             }
         }
     }
@@ -113,15 +116,23 @@ private fun LazyListScope.itemRows(panel: PanelModel, store: SubStoreModel, kind
 @Composable
 fun SubsPage(root: Root, store: SubStoreModel) {
     val panel = root.model.panel
+    var sharing by remember { mutableStateOf<StoreItem?>(null) }
     RootPage(root) {
         if (!state(store.items != null, store.error, panel)) return@RootPage
         if (store.of(StoreKind.SUB).isEmpty() && store.of(StoreKind.COLLECTION).isEmpty()) {
             item { EmptyState("还没有订阅", "点右下角的加号，添加机场的订阅链接或自己的节点。") }
             return@RootPage
         }
+        if (store.keyword.isBlank()) {
+            item(key = "head") { FlowHead(store) }
+            item(key = "figures") {
+                val synced = store.tasks.mapNotNull(::taskTime).maxOrNull()
+                InCard { Figures(Figure("${store.of(StoreKind.SUB).size}", "订阅"), Figure("${store.of(StoreKind.COLLECTION).size}", "组合订阅"), Figure(synced?.let { shortTime(it) } ?: "—", "上次同步")) }
+            }
+        }
         tagChips(store)
         val subs = store.shown(StoreKind.SUB)
-        if (subs.isNotEmpty()) block(14.dp) {
+        if (subs.isNotEmpty()) block(if (store.tags.isEmpty()) 8.dp else 16.dp) {
             Group("订阅") {
                 subs.forEachIndexed { index, sub ->
                     if (index > 0) Divider(14.dp)
@@ -129,8 +140,31 @@ fun SubsPage(root: Root, store: SubStoreModel) {
                 }
             }
         }
-        itemRows(panel, store, StoreKind.COLLECTION, StoreKind.COLLECTION.label, if (subs.isEmpty()) 14 else 20)
+        itemRows(panel, store, StoreKind.COLLECTION, StoreKind.COLLECTION.label, if (subs.isEmpty()) 14 else 20) { item ->
+            AppButton("复制链接", compact = true, feel = Feel.DONE, description = "复制 ${item.title} 的链接") {
+                // 已经分享过的直接复制，没有的先选有效期和客户端。
+                val link = store.shares.firstOrNull { it.kind == item.kind && it.name == item.name && it.lasting }
+                if (link != null) root.model.copy(store.link(link, ""), "已复制链接，不要公开", secret = true) else sharing = item
+            }
+        }
         if (subs.isEmpty() && store.shown(StoreKind.COLLECTION).isEmpty()) item { EmptyState("没有找到订阅") }
+    }
+    sharing?.let { ShareSheet(root.model, store, it) { sharing = null } }
+}
+
+/** 流量快用完的订阅。 */
+val Flow.low get() = (share ?: 0.0) >= 0.85
+
+/** 还剩多少流量，以及快用完和快到期的。 */
+@Composable
+private fun FlowHead(store: SubStoreModel) {
+    val known = store.of(StoreKind.SUB).mapNotNull { sub -> store.flows[sub.name]?.takeIf { it.known && it.share != null }?.let { sub.title to it } }
+    Headline(if (known.isEmpty()) "${store.of(StoreKind.SUB).size} 条订阅" else "剩余 ${byteText(known.sumOf { it.second.left }.toDouble())}") {
+        val low = known.filter { it.second.low }.map { (name, flow) -> "${name}只剩 ${byteText(flow.left.toDouble())}" to usageColor(flow.share!!) }
+        val ending = known.filter { (_, flow) -> flow.expires?.let { daysUntil(it) < 30 } == true }.map { (name, flow) -> "$name ${untilText(flow.expires!!)}" to if (daysUntil(flow.expires) < 7) untilColor(flow.expires) else palette.text2 }
+        val facts = (low + ending).take(2)
+        if (facts.isNotEmpty()) FactLine(*facts.toTypedArray())
+        else Label(if (known.isNotEmpty()) "流量都还够用" else if (store.flowBusy) "正在读取流量" else "没有流量信息", Type.facts, color = palette.text3)
     }
 }
 
@@ -146,48 +180,34 @@ fun FilesPage(root: Root, store: SubStoreModel) = RootPage(root) {
     if (store.shown(StoreKind.FILE).isEmpty()) item { EmptyState("没有找到文件") }
 }
 
+/** 定时把订阅或文件上传到 GitHub Gist。 */
 @Composable
-fun StoreMorePage(root: Root, store: SubStoreModel) {
+fun GistPage(root: Root, store: SubStoreModel) {
     val model = root.model
     val panel = model.panel
     val work = rememberCoroutineScope()
     RootPage(root) {
-        block(14.dp) {
-            Group("同步到 Gist", if (store.tasks.isEmpty()) "定时把订阅或文件上传到 GitHub Gist，客户端从那里读取。" else null) {
-                store.tasks.forEach { task ->
+        if (!state(store.items != null, store.error, panel)) return@RootPage
+        if (store.tasks.isEmpty()) {
+            item { EmptyState("还没有同步任务", "定时把订阅或文件上传到 GitHub Gist，客户端从那里读取。", "新增同步任务") { panel.go("edit-task") } }
+            return@RootPage
+        }
+        block(8.dp) {
+            Group("同步到 Gist") {
+                store.tasks.forEachIndexed { index, task ->
+                    if (index > 0) Divider(60.dp)
                     TileRow(shownName(task), taskNote(store, task), { IconTile(Glyph.Upload, Hue.TEAL, 34.dp) }, shortTime(taskTime(task))) { panel.go("task", task.getString("name")) }
-                    Divider(14.dp)
                 }
-                if (store.tasks.isNotEmpty()) {
-                    SettingRow("全部同步", Glyph.Sync) {
-                        work.launch {
-                            model.show("正在同步")
-                            panel.send("GET", "sync/artifacts", done = "同步完成")?.let(model::show)
-                        }
+            }
+        }
+        block {
+            Group {
+                SettingRow("全部同步", Glyph.Sync) {
+                    work.launch {
+                        model.show("正在同步")
+                        panel.send("GET", "sync/artifacts", done = "同步完成")?.let(model::show)
                     }
-                    Divider()
                 }
-                SettingRow("新增同步任务", Glyph.Plus, go = Go.NEXT) { panel.go("edit-task") }
-            }
-        }
-        block {
-            Group("整理") {
-                SettingRow("调整顺序", Glyph.Handle, go = Go.NEXT) { panel.go("sort") }
-                Divider()
-                SettingRow("标签", Glyph.Tag, go = Go.NEXT) { panel.go("tags") }
-                Divider()
-                SettingRow("归档", Glyph.Archive, note = "删除时可以先放在这里", go = Go.NEXT) { panel.go("archives") }
-            }
-        }
-        block {
-            Group("维护") {
-                SettingRow("清除缓存", Glyph.Trash, note = "下次使用时重新下载订阅和脚本") {
-                    work.launch { panel.send("GET", "utils/refresh", done = "缓存已清除")?.let(model::show) }
-                }
-                Divider()
-                SettingRow("设置", Glyph.Tune, go = Go.NEXT) { panel.go("settings") }
-                Divider()
-                SettingRow("日志", Glyph.History, go = Go.NEXT) { panel.go("logs") }
             }
         }
     }

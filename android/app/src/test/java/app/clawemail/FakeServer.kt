@@ -136,7 +136,7 @@ class FakeServer(private val now: Instant = Instant.now()) : Dispatcher() {
             "DELETE /api/telegram/commands" -> success.also { telegram.put("commandsInstalled", false) }
             "POST /api/telegram/send", "POST /api/send", "POST /api/reply" -> success
             "GET /api/push" -> json(JSONObject().put("publicKey", "k".repeat(87)).put("devices", JSONArray(devices)))
-            "GET /api/mails/daily" -> json(JSONObject().put("items", JSONArray((13 downTo 0).map { JSONObject().put("date", java.time.LocalDate.now().minusDays(it.toLong()).toString()).put("count", listOf(4, 9, 0, 14, 6, 21, 11)[it % 7]) })))
+            "GET /api/mails/daily" -> json(JSONObject().put("items", JSONArray(((query("days")?.toInt() ?: 14) - 1 downTo 0).map { JSONObject().put("date", java.time.LocalDate.now().minusDays(it.toLong()).toString()).put("count", listOf(4, 9, 0, 14, 6, 21, 11)[it % 7]) })))
             "GET /api/mails/stats" -> json(JSONObject().put("total", mails.size).put("unread", mails.count { it.isNull("read_at") }))
             "GET /api/mails/mailbox-summary" -> page(listOf(JSONObject().put("email", "test@pit.example").put("total", 12).put("unread", 3).put("latest_subject", "第 52 周运行情况汇总")), 1)
             "POST /api/mails/mark-read" -> {

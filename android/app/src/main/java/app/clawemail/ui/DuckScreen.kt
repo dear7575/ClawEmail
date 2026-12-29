@@ -36,22 +36,22 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
-    val state = model.duck
+    val state = model.mail.duck
     var editing by remember { mutableStateOf<DuckAddress?>(null) }
     var deleting by remember { mutableStateOf<DuckAddress?>(null) }
-    OnListEnd(list) { model.moreDuck() }
+    OnListEnd(list) { model.mail.moreDuck() }
     PullList(model, list, top) {
-        if (state.error != null) item { EmptyState("没能读取地址", state.error, "重试") { model.loadDuck(reset = true) } }
+        if (state.error != null) item { EmptyState("没能读取地址", state.error, "重试") { model.mail.loadDuck(reset = true) } }
         if (state.items.isNotEmpty()) item(key = "count") { SectionBar("Duck 地址", state.total, 10.dp) }
-        items(state.items, key = { it.id }) { DuckRow(model, it, { editing = it }) { deleting = it } }
+        cardItems(state.items, { it.id }) { DuckRow(model, it, { editing = it }) { deleting = it } }
         when {
             // 首次加载和底部翻页分开标识，否则加载完后列表会跟着“加载中”一起跳到底部。
             state.items.isEmpty() && state.loading -> item(key = "first") { Loading() }
             state.loading || state.hasMore -> item(key = "more") { Loading() }
             state.items.isEmpty() && state.error == null -> item {
                 when {
-                    model.duckKeyword.isNotBlank() -> EmptyState("没有找到相关地址", "换个关键词试试。")
-                    model.duckAccounts.isEmpty() -> EmptyState("还没有 Duck 账号", "添加账号后就能在这里生成地址。", "添加账号") { model.settings = SettingsPage.DUCK }
+                    model.mail.duckKeyword.isNotBlank() -> EmptyState("没有找到相关地址", "换个关键词试试。")
+                    model.mail.duckAccounts.isEmpty() -> EmptyState("还没有 Duck 账号", "添加账号后就能在这里生成地址。", "添加账号") { model.openSettings(SettingsPage.DUCK) }
                     else -> EmptyState("还没有 Duck 地址", "点右下角的加号生成一个。")
                 }
             }
@@ -59,7 +59,7 @@ fun DuckScreen(model: AppModel, list: LazyListState, top: Dp) {
     }
     editing?.let { DuckEditor(model, it) { editing = null } }
     deleting?.let { item ->
-        ConfirmDialog("删除这条记录？", "${item.address} 只会从列表里删除，这个地址仍会继续转发邮件。", "删除", { deleting = null }) { model.deleteDuck(item) }
+        ConfirmDialog("删除这条记录？", "${item.address} 只会从列表里删除，这个地址仍会继续转发邮件。", "删除", { deleting = null }) { model.mail.deleteDuck(item) }
     }
 }
 
@@ -72,7 +72,7 @@ private fun DuckRow(model: AppModel, item: DuckAddress, onEdit: () -> Unit, onDe
     val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY, onDelete)
     val menu = listOfNotNull(
         SwipeAction(Glyph.Copy, "复制地址", colors.control, Color.White, Feel.DONE, copy),
-        if (item.hasPassword) SwipeAction(Glyph.Lock, "复制 OpenAI 密码", colors.control, Color.White, Feel.DONE) { model.copyDuckPassword(item) } else null,
+        if (item.hasPassword) SwipeAction(Glyph.Lock, "复制 OpenAI 密码", colors.control, Color.White, Feel.DONE) { model.mail.copyDuckPassword(item) } else null,
         edit, delete,
     )
     val vibrate = rememberFeel()
@@ -80,7 +80,7 @@ private fun DuckRow(model: AppModel, item: DuckAddress, onEdit: () -> Unit, onDe
         vibrate(Feel.DONE)
         copy()
     }) {
-        Avatar(item.address)
+        Avatar(item.address, 34.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label(item.address, Type.row, Modifier.weight(1f))
@@ -95,8 +95,8 @@ private fun DuckRow(model: AppModel, item: DuckAddress, onEdit: () -> Unit, onDe
 
 @Composable
 fun CreateDuckSheet(model: AppModel, onDismiss: () -> Unit) {
-    val accounts = model.duckAccounts.filter { it.usable }
-    var chosen by rememberSaveable { mutableStateOf(model.duckAccount) }
+    val accounts = model.mail.duckAccounts.filter { it.usable }
+    var chosen by rememberSaveable { mutableStateOf(model.mail.duckAccount) }
     var forward by rememberSaveable { mutableStateOf<String?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -109,7 +109,7 @@ fun CreateDuckSheet(model: AppModel, onDismiss: () -> Unit) {
     Sheet("生成 Duck 地址", onDismiss) {
         if (account == null) {
             EmptyState("还没有可用的 Duck 账号", "添加账号后就能生成地址。", "添加账号") {
-                model.settings = SettingsPage.DUCK
+                model.openSettings(SettingsPage.DUCK)
                 onDismiss()
             }
             return@Sheet
@@ -126,7 +126,7 @@ fun CreateDuckSheet(model: AppModel, onDismiss: () -> Unit) {
             AppButton("生成并复制", Modifier.fillMaxWidth().padding(top = 4.dp), ButtonKind.SOLID, busy = busy) {
                 work.launch {
                     busy = true
-                    error = model.createDuck(account.id, forward, note)
+                    error = model.mail.createDuck(account.id, forward, note)
                     busy = false
                     if (error == null) onDismiss()
                 }
@@ -134,7 +134,7 @@ fun CreateDuckSheet(model: AppModel, onDismiss: () -> Unit) {
         }
     }
     if (picking) {
-        MailboxSheet("转发到哪个邮箱", "不指定", model.mailboxes, model.mailboxes.firstOrNull { it.email == forward }, { picking = false }) {
+        MailboxSheet("转发到哪个邮箱", "不指定", model.mail.mailboxes, model.mail.mailboxes.firstOrNull { it.email == forward }, { picking = false }) {
             forward = it?.email
             picking = false
         }

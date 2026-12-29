@@ -34,11 +34,7 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `用账号登录，或改用只读 Token`() {
-        openPage(SettingsPage.SERVICES, "添加服务")
-        tap("添加服务")
-        waitFor("选择服务")
-        tap("Renewlet")
-        waitFor("只读 Token")
+        addModule("Renewlet", "只读 Token")
         rule.onAllNodesWithContentDescription("https://renewlet.example.com").onFirst().performTextReplacement("https://renew.example.com")
         type("admin@example.com", "me@example.com")
         type("密码", "need-code")
@@ -47,15 +43,15 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("输入 6 位验证码")
         type("验证码", "123456")
         rule.onAllNodesWithText("验证").onLast().performClick()
-        waitUntil { model.hub.editingService == null }
+        saved()
         assertEquals("renewlet  ", fake.bodies.getValue("POST /api/hub/services/login").let { it.getString("kind") + " " + it.getString("shareUrl") + " " + it.getString("token") })
 
-        rule.runOnIdle { model.hub.editingService = "r1" }
+        rule.runOnIdle { model.editService("r1") }
         waitFor("已保存，没改过就不用填")
         tap("只读 Token")
         type("重新登录时填写", "rlt_abc")
         rule.onAllNodesWithText("重新登录").onLast().performScrollToIfNeeded().performClick()
-        waitUntil { model.hub.editingService == null }
+        saved()
         assertEquals("rlt_abc ", fake.bodies.getValue("POST /api/hub/services/login").let { it.getString("token") + " " + it.getString("password") })
     }
 
@@ -69,12 +65,16 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("需要手动续费")
         back()
         waitFor("约 ¥279.93")
-        waitFor("$20.99 ＋ ¥133，按当天汇率换算")
+        waitFor("$20.99 ＋ ¥133")
         waitFor("过期 3 天")
         shot("rl-home")
-        dock(Tab.RENEW_MORE)
+        dock(Tab.RENEW_SET)
         waitFor("导出")
-        assertTrue(rule.onAllNodesWithContentDescription("新增续费项目").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithContentDescription("新增续费项目").performClick()
+        waitUntil { model.panel.pages.isNotEmpty() }
+        settle()
+        back()
+        waitUntil { model.panel.pages.isEmpty() }
         shot("rl-more")
         dock(Tab.RENEWALS)
         rule.onNodeWithContentDescription("搜索").performClick()
@@ -281,7 +281,7 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("暂时只能查看")
         assertTrue(rule.onAllNodesWithContentDescription("新增续费项目").fetchSemanticsNodes().isEmpty())
         shot("rl-readonly")
-        dock(Tab.RENEW_MORE)
+        dock(Tab.RENEW_SET)
         waitFor("暂时只能查看")
         assertFalse(rule.onAllNodesWithText("设置和提醒渠道").fetchSemanticsNodes().isNotEmpty())
         rule.runOnIdle { model.panel.go("item", "vps") }
@@ -292,8 +292,7 @@ class RenewletScreenTest(theme: String) : ScreenCase(theme) {
         waitFor("已保存，没改过就不用填")
         shot("rl-relogin")
         rule.onAllNodesWithText("重新登录").onLast().performScrollToIfNeeded().performClick()
-        waitUntil { model.hub.editingService == null }
-        waitFor("正常")
+        saved()
     }
 
     companion object {

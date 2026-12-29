@@ -35,27 +35,22 @@ class SubStoreScreenTest(theme: String) : ScreenCase(theme) {
 
     @Test
     fun `填写后台地址接入，路径不留在手机里`() {
-        openPage(SettingsPage.SERVICES, "添加服务")
-        tap("添加服务")
-        waitFor("选择服务")
-        tap("Sub-Store")
-        waitFor("后台地址")
+        addModule("Sub-Store", "后台地址")
         type("https://sub.example.com/后台路径", "https://sub.example.com/wrong")
         waitFor("https://sub.example.com/•••••")
         shot("sub-login")
         confirm("连接", "请填写带后台路径的完整地址")
         rule.onNodeWithContentDescription("https://sub.example.com/后台路径").performTextReplacement("https://sub.example.com/secret-path")
         rule.onAllNodesWithText("连接").onLast().performScrollToIfNeeded().performClick()
-        waitUntil { model.hub.editingService == null }
-        waitFor("正常")
+        saved()
         assertEquals("", fake.bodies.getValue("POST /api/hub/services/login").getString("shareUrl"))
         assertFalse("后台路径不能留在手机里", app.dataDir.walk().filter { it.isFile }.any { "secret-path" in it.readBytes().decodeToString() })
 
-        rule.runOnIdle { model.hub.editingService = "s1" }
-        waitFor("操作记录")
+        rule.runOnIdle { model.editService("s1") }
+        settle()
         type("https://sub.example.com", "https://share.example.com")
         rule.onAllNodesWithText("保存").onLast().performScrollToIfNeeded().performClick()
-        waitUntil { model.hub.editingService == null }
+        saved()
         val body = fake.bodies.getValue("POST /api/hub/services/login")
         assertEquals("https://share.example.com", body.getString("shareUrl"))
         assertEquals("没改后台地址时只提交域名", "https://sub.example.com", body.getString("baseUrl"))
@@ -89,10 +84,12 @@ class SubStoreScreenTest(theme: String) : ScreenCase(theme) {
         gone("机场的订阅链接，或自己的节点")
         dock(Tab.FILES)
         shot("sub-files")
-        dock(Tab.STORE_MORE)
-        shot("sub-more")
+        dock(Tab.SYNC)
+        shot("sub-sync")
         press("全部同步")
         waitFor("同步完成")
+        dock(Tab.STORE_SET)
+        shot("sub-more")
         assertTrue("GET sync/artifacts" in store.requests)
         press("清除缓存")
         waitFor("缓存已清除")

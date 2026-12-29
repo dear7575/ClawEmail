@@ -65,6 +65,7 @@ class SourceUpdate(BaseModel):
     level: Literal["ring", "silent", "list"] | None = None
     forwardTelegram: bool | None = None
     nightMute: bool | None = None
+    enabled: bool | None = None
     chatId: str | None = Field(default=None, pattern=r"^-?\d{1,18}$")
 
 
@@ -107,7 +108,7 @@ def _source(row: dict[str, Any]) -> dict[str, Any]:
         "id": row["id"], "kind": row["kind"], "name": row["name"], "level": row["level"],
         "forwardTelegram": bool(row["forward_telegram"]), "nightMute": bool(row["night_mute"]),
         "token": row["token"] or None, "lastAt": row["last_at"],
-        "chatId": row["chat_id"] or None, "menu": bool(row["menu"]), "online": bot_menus.online(row["id"]),
+        "enabled": bool(row["enabled"]), "chatId": row["chat_id"] or None, "menu": bool(row["menu"]), "online": bot_menus.online(row["id"]),
     }
 
 
@@ -179,6 +180,7 @@ def update_source(source_id: str, body: SourceUpdate) -> dict[str, Any]:
         "level": body.level,
         "forward_telegram": body.forwardTelegram,
         "night_mute": body.nightMute,
+        "enabled": body.enabled,
         "chat_id": body.chatId,
         # 服务的名称在服务管理里改。
         "name": body.name.strip() if body.name and source["kind"] == "script" else None,
@@ -217,7 +219,7 @@ def delete_source(source_id: str) -> dict[str, bool]:
     """删除来源，原来的 Token 立即失效。"""
 
     if _find_source(source_id)["kind"] != "script":
-        raise HTTPException(status_code=400, detail="请在服务管理里移除这个服务")
+        raise HTTPException(status_code=400, detail="请在这个服务的设置里移除")
     notice_service.repository.delete_source(source_id)
     bot_menus.forget(source_id)
     logger.info("已删除通知来源：id=%s", source_id)
@@ -235,7 +237,7 @@ async def use_menu(source_id: str, body: MenuBody) -> dict[str, Any]:
     if source["kind"] != "script":
         raise HTTPException(status_code=400, detail="这个来源没有菜单")
     if not source["chat_id"]:
-        raise HTTPException(status_code=400, detail="还不知道 Chat ID，请在“设置 → 通知来源”里填写")
+        raise HTTPException(status_code=400, detail="还不知道 Chat ID，请在 App 里打开这个脚本的设置填写")
     chat_id = int(source["chat_id"])
     try:
         if body.data is None or body.messageId is None:
@@ -379,7 +381,7 @@ async def receive_telegram(token: str, method: str, request: Request) -> JSONRes
         message_id = _number(fields.get("message_id"))
         if message_id <= 0:
             return _telegram_error(400, "Bad Request: message identifier is not specified")
-        if message_id < FIRST_MESSAGE_ID:
+        if message_id < FIRST_MESSAGE_ID and source["enabled"]:
             if not await run_in_threadpool(notice_service.repository.notice, message_id, source["id"]):
                 return _telegram_error(400, "Bad Request: message to edit not found")
             await run_in_threadpool(notice_service.repository.set_buttons, message_id, page["buttons"])

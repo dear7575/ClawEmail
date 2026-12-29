@@ -34,9 +34,9 @@ import app.clawemail.data.parseTime
 import app.clawemail.data.shortTime
 import app.clawemail.data.strings
 import app.clawemail.data.text
+import java.time.ZoneOffset
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.ZoneOffset
 
 /** Nginx Proxy Manager 的下级页面。 */
 @Composable
@@ -60,9 +60,11 @@ fun NpmPage(model: AppModel, spot: Spot) {
 
 // ---------- 站点列表 ----------
 
+/** 反向代理的首页：几个站点、要处理的、最近改了什么，下面是全部站点。 */
 @Composable
 fun SitesPage(root: Root, npm: NpmModel) {
     val panel = root.model.panel
+    val audit = rememberLoad(panel.service?.id, panel.version) { (panel.read("audit-log", mapOf("expand" to "user")) as? JSONArray)?.objects().orEmpty().take(2) }
     RootPage(root) {
         if (!state(npm.sites != null, npm.error, panel)) return@RootPage
         val sites = npm.sites.orEmpty()
@@ -70,33 +72,75 @@ fun SitesPage(root: Root, npm: NpmModel) {
             item { EmptyState("还没有站点", "点右下角的加号，添加第一个代理站点。") }
             return@RootPage
         }
+        if (npm.keyword.isBlank()) {
+            val broken = sites.filter { it.enabled && it.failure != null }
+            val due = npm.dueCerts
+            item(key = "head") {
+                Headline("${sites.size} 个站点") {
+                    val facts = listOfNotNull(if (broken.isNotEmpty()) "${broken.size} 个出错" to palette.danger else null, if (due.isNotEmpty()) "${due.size} 张证书快到期" to palette.warning else null)
+                    FactLine(*facts.ifEmpty { listOf("全部运行正常" to palette.text3) }.toTypedArray())
+                }
+            }
+            item(key = "figures") {
+                InCard { Figures(Figure("${sites.count { it.running }}", "运行中"), Figure("${sites.count { !it.enabled }}", "已停用"), Figure("${broken.size}", "出错", color = palette.danger.takeIf { broken.isNotEmpty() })) }
+            }
+            if (broken.isNotEmpty() || due.isNotEmpty()) item(key = "todo") {
+                InCard {
+                    CardHead("需要处理", "${broken.size + due.size}")
+                    broken.forEach { site ->
+                        Divider(14.dp)
+                        CardRow(site.title, reasonOf(site), { IconTile(siteIcon(site.kind), Hue.PURPLE, 34.dp, palette.danger) }, onClick = { panel.go(site.kind.path, "${site.id}") }) {
+                            AppButton("修改", compact = true, description = "修改 ${site.title}") { panel.go("edit", site.key) }
+                        }
+                    }
+                    due.forEach { cert ->
+                        Divider(14.dp)
+                        val note = leftText(cert) + if (cert.automatic) "，自动续期可能没成功" else "，要换新的"
+                        val open = { panel.go("certificates", "${cert.id}") }
+                        CardRow(cert.title, note, { IconTile(Glyph.Lock, Hue.PURPLE, 34.dp, palette.warning) }, onClick = open) {
+                            AppButton(if (cert.automatic) "续期" else "更换", compact = true, description = "续期 ${cert.title}", onClick = open)
+                        }
+                    }
+                }
+            }
+            // 受限账号看不到操作日志，这时不显示。
+            val recent = audit.data.orEmpty()
+            if (recent.isNotEmpty()) item(key = "audit") {
+                InCard {
+                    CardHead("最近改动", "全部") { panel.go("audit-log") }
+                    recent.forEach { entry ->
+                        Divider(14.dp)
+                        CardRow(listOf(auditTitle(entry), auditTarget(entry)).filter { it.isNotEmpty() }.joinToString(" "), listOf(auditWho(entry), shortTime(parseTime(entry.text("created_on"), ZoneOffset.UTC))).filter { it.isNotEmpty() }.joinToString(" · "))
+                    }
+                }
+            }
+        }
         item(key = "chips") { SiteChips(npm, sites) }
         val shown = npm.shown
         if (shown.isEmpty()) item { EmptyState("没有找到站点") }
-        fun section(title: String?, list: List<Site>, top: Int) {
-            if (list.isNotEmpty()) block(top.dp) {
-                Group(title) {
-                    list.forEachIndexed { index, site ->
-                        if (index > 0) Divider(14.dp)
+        val kinds = shown.groupBy { it.kind }
+        kinds.entries.forEachIndexed { index, (kind, list) ->
+            block(if (index == 0) 12.dp else 20.dp) {
+                Group(if (kinds.size > 1) kind.label else null) {
+                    list.forEachIndexed { at, site ->
+                        if (at > 0) Divider(14.dp)
                         val state = siteState(site)
+                        val failed = site.enabled && site.failure != null
                         // 出错的直接写原因，不用点进去看。
-                        val reason = site.failure?.takeIf { site.enabled }?.lines()?.firstOrNull { it.isNotBlank() }?.trim()
                         SettingRow(
-                            site.title, note = reason ?: site.target, noteColor = if (reason != null) palette.danger else null,
-                            value = if (site.running) null else state.first, valueColor = state.second, dot = state.second, go = Go.NEXT,
+                            site.title, note = if (failed) reasonOf(site) else site.target, noteColor = if (failed) palette.danger else null,
+                            value = if (site.running) null else state.first, valueColor = if (failed) palette.danger else palette.text3, dot = state.second, go = Go.NEXT,
                         ) { panel.go(site.kind.path, "${site.id}") }
                     }
                 }
             }
         }
-        val (broken, fine) = shown.partition { it.enabled && it.failure != null }
-        section("需要处理", broken, 14)
-        val kinds = fine.groupBy { it.kind }
-        kinds.entries.forEachIndexed { index, (kind, list) ->
-            section(if (kinds.size > 1 || broken.isNotEmpty()) kind.label else null, list, if (index == 0 && broken.isEmpty()) 14 else 20)
-        }
     }
 }
+
+private fun reasonOf(site: Site): String = site.failure?.lines()?.firstOrNull { it.isNotBlank() }?.trim() ?: site.target
+
+private fun auditWho(entry: JSONObject) = entry.optJSONObject("user")?.let { it.text("nickname")?.ifBlank { null } ?: it.text("name") }.orEmpty()
 
 /** 选择新增哪种站点。 */
 @Composable
@@ -338,28 +382,7 @@ private fun CertPage(model: AppModel, npm: NpmModel, id: Int, onBack: () -> Unit
     }
 }
 
-// ---------- 更多 ----------
-
-@Composable
-fun NpmMorePage(root: Root) = RootPage(root) {
-    val panel = root.model.panel
-    block(14.dp) {
-        Group {
-            SettingRow("用户和权限", Glyph.User, go = Go.NEXT) { panel.go("users") }
-            Divider()
-            SettingRow("默认站点", Glyph.Home, note = "用没有配置的域名访问时显示什么", go = Go.NEXT) { panel.go("default-site") }
-        }
-    }
-    block {
-        Group("日志") {
-            SettingRow("操作日志", Glyph.History, note = "谁在什么时候改了什么", go = Go.NEXT) { panel.go("audit-log") }
-            Divider()
-            SettingRow("运行日志", Glyph.File, go = Go.NEXT) { panel.go("log", "system") }
-            Divider()
-            SettingRow("证书申请日志", Glyph.Lock, go = Go.NEXT) { panel.go("log", "letsencrypt") }
-        }
-    }
-}
+// ---------- 日志 ----------
 
 @Composable
 private fun AuditPage(model: AppModel, onBack: () -> Unit) {
@@ -370,8 +393,7 @@ private fun AuditPage(model: AppModel, onBack: () -> Unit) {
                 Group(note = "显示最近 ${entries.size} 条。") {
                     entries.forEachIndexed { index, entry ->
                         if (index > 0) Divider(14.dp)
-                        val who = entry.optJSONObject("user")?.let { it.text("nickname")?.ifBlank { null } ?: it.text("name") }.orEmpty()
-                        SettingRow(auditTitle(entry), note = listOf(auditTarget(entry), who).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { null }, value = shortTime(parseTime(entry.text("created_on"), ZoneOffset.UTC)))
+                        SettingRow(auditTitle(entry), note = listOf(auditTarget(entry), auditWho(entry)).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { null }, value = shortTime(parseTime(entry.text("created_on"), ZoneOffset.UTC)))
                     }
                 }
             }

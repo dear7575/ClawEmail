@@ -22,14 +22,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.clawemail.AppModel
 import app.clawemail.HubModel
-import app.clawemail.SettingsPage
+import app.clawemail.Module
+import app.clawemail.data.LoadPoint
 import app.clawemail.data.Node
 import app.clawemail.data.NodeHistory
 import app.clawemail.data.byteText
@@ -38,6 +39,7 @@ import app.clawemail.data.spanText
 import app.clawemail.data.speedText
 import app.clawemail.data.usageText
 import java.io.IOException
+import java.security.Key
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -71,34 +73,75 @@ fun KomariScreen(model: AppModel, list: LazyListState, top: Dp, onPick: () -> Un
         when {
             services == null -> item { hub.servicesError?.let { EmptyState("没能读取节点", it, "重试", hub::loadServices) } ?: Loading() }
             services.isEmpty() -> item {
-                EmptyState("还没有接入 Komari", "接入后可以在这里查看每台服务器的状态。", "去添加") { addService(model) }
+                EmptyState("还没有接入 Komari", "接入后可以在这里查看每台服务器的状态。", "去添加") { model.editService(HubModel.NEW, Module.KOMARI) }
             }
             else -> {
-                item(key = "summary") { NodeSummary(hub) }
+                val nodes = hub.groupNodes
+                // 搜索时只留结果。
+                val whole = hub.nodeKeyword.isBlank()
+                if (whole) item(key = "summary") { NodeHead(nodes) }
                 items(down, key = { "down-${it.id}" }) { service ->
                     if (service.needsLogin) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
                         Card { SettingRow("${service.name} 需要重新登录", Glyph.Key, note = "${service.error}。现在只能查看。", tint = palette.warning, go = Go.NEXT) { model.enter(service) } }
                     } else Label("${service.name}：${service.error}", Type.facts, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), palette.danger, lines = 3)
                 }
+                if (whole && nodes.isNotEmpty()) item(key = "figures") {
+                    val pings = nodes.mapNotNull { it.ping }
+                    InCard { Figures(*netFigures(nodes), Figure(if (pings.isEmpty()) "—" else "${pings.average().roundToInt()}", "平均延迟", if (pings.isEmpty()) "" else "ms")) }
+                }
+                val watched = watchList(nodes)
+                if (whole && watched.isNotEmpty()) item(key = "watch") {
+                    InCard {
+                        CardHead("需要留意", "${watched.size}")
+                        watched.forEach {
+                            Divider(14.dp)
+                            WatchRow(model, it)
+                        }
+                    }
+                }
                 if (hub.nodes.size > 1) item(key = "chips") { NodeChips(hub, onPick) }
-                items(hub.shownNodes, key = { it.key }) { NodeRow(it, Modifier.animateItem()) { hub.openNode = it } }
+                cardItems(hub.shownNodes, { it.key }, 64.dp) { NodeRow(it) { hub.openNode = it } }
                 if (hub.shownNodes.isEmpty() && down.isEmpty()) item { EmptyState(if (hub.nodes.isEmpty()) "Komari 里还没有节点" else "没有找到节点") }
             }
         }
     }
 }
 
-/** 跳到设置里的“添加服务”。 */
-fun addService(model: AppModel) {
-    model.hub.editingService = HubModel.NEW
-    model.settings = SettingsPage.SERVICES
-}
+/** 要留意的节点；[level] 为 1 要留意、2 有问题。 */
+class Watch(val node: Node, val note: String, val value: String, val level: Int)
+
+/** 离线的在前，其次是硬盘、内存、CPU 或本月流量快用完的；每个节点只写最严重的一项。 */
+fun watchList(nodes: List<Node>): List<Watch> = nodes.filter { !it.online }.map { Watch(it, lastSeen(it), "离线", 2) } + nodes.filter { it.online }.mapNotNull { node ->
+    val traffic = if (node.trafficLimit > 0) node.trafficUsed.toDouble() / node.trafficLimit else null
+    listOfNotNull(
+        node.diskShare?.takeIf { it >= 0.85 }?.let { "硬盘快满了" to it },
+        node.ramShare?.takeIf { it >= 0.95 }?.let { "内存快用完了" to it },
+        node.cpu?.div(100)?.takeIf { it >= 0.95 }?.let { "CPU 占用很高" to it },
+        traffic?.takeIf { it >= 0.85 }?.let { "本月流量 ${usageText(node.trafficUsed, node.trafficLimit)}" to it },
+    ).maxByOrNull { it.second }?.let { (note, share) -> share to Watch(node, note, percent(share), if (share >= 0.95) 2 else 1) }
+}.sortedByDescending { it.first }.map { it.second }
 
 @Composable
-private fun NodeSummary(hub: HubModel) = Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
-    val nodes = hub.groupNodes
-    Label("${nodes.count { it.online }} / ${nodes.size} 在线", Type.hello.digits, Modifier.semantics { heading() })
-    Label("↓ ${speedText(nodes.sumOf { it.netIn ?: 0 }.toDouble())} · ↑ ${speedText(nodes.sumOf { it.netOut ?: 0 }.toDouble())}", Type.facts.digits, color = palette.text2)
+fun WatchRow(model: AppModel, watch: Watch) = CardRow(watch.node.name, watch.note, { NodeTile(watch.node, 34.dp) }, onClick = { model.hub.openNode = watch.node }) {
+    Label(watch.value, Type.value.digits, color = if (watch.level > 1) palette.danger else palette.warning)
+}
+
+/** 下载、上传两个数字，节点列表和总览共用。 */
+fun netFigures(nodes: List<Node>) = arrayOf(
+    speedFigure("下载", speedText(nodes.sumOf { it.netIn ?: 0 }.toDouble())), speedFigure("上传", speedText(nodes.sumOf { it.netOut ?: 0 }.toDouble())),
+)
+
+@Composable
+private fun NodeHead(nodes: List<Node>) = Headline("${nodes.count { it.online }} / ${nodes.size} 在线") {
+    val offline = nodes.filter { !it.online }
+    val one = offline.singleOrNull()
+    val text = when {
+        nodes.isEmpty() -> "还没有节点"
+        offline.isEmpty() -> "全部在线"
+        one != null -> "${one.name} 离线" + one.lastSeen?.let { " ${spanText(Duration.between(it, Instant.now()))}" }.orEmpty()
+        else -> "${offline.size} 台离线"
+    }
+    Label(text, Type.facts.digits, color = if (offline.isEmpty()) palette.text3 else palette.danger)
 }
 
 @Composable
@@ -108,14 +151,14 @@ private fun NodeChips(hub: HubModel, onPick: () -> Unit) = Row(
 ) {
     val offline = hub.groupNodes.count { !it.online }
     if (hub.nodeGroups.size > 1) PickChip(hub.group ?: "全部节点", onPick)
-    Chip("全部", hub.area == null && !hub.onlyOffline) { hub.showArea(null) }
-    if (offline > 0) Chip("离线", hub.onlyOffline, offline) { hub.showOffline() }
-    if (hub.areas.size > 1) hub.areas.forEach { (area, count) -> Chip(area, hub.area == area, count) { hub.showArea(area) } }
+    Chip("全部", hub.area == null && !hub.onlyOffline, fill = palette.card) { hub.showArea(null) }
+    if (offline > 0) Chip("离线", hub.onlyOffline, offline, palette.card) { hub.showOffline() }
+    if (hub.areas.size > 1) hub.areas.forEach { (area, count) -> Chip(area, hub.area == area, count, palette.card) { hub.showArea(area) } }
 }
 
 @Composable
-private fun NodeRow(node: Node, modifier: Modifier, onClick: () -> Unit) = Row(
-    modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
+private fun NodeRow(node: Node, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = if (node.online) Alignment.Top else Alignment.CenterVertically,
 ) {

@@ -9,6 +9,8 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performScrollToNode
 import android.app.Application
@@ -112,14 +114,14 @@ abstract class ScreenCase(private val theme: String) {
     protected fun switchTo(name: String) {
         waitUntil { model.shownModules.any { it.name == name } }
         rule.onNodeWithContentDescription("切换模块", substring = true).performClick()
-        waitFor("调整顺序和隐藏")
+        waitFor("管理模块")
         rule.onAllNodesWithText(name).onLast().performClick()
-        gone("调整顺序和隐藏")
+        gone("管理模块")
     }
 
-    /** 点底栏上的页面。 */
+    /** 点底栏上的图标。 */
     protected fun dock(tab: Tab) {
-        rule.onAllNodes(hasText(tab.label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).onLast().performClick()
+        rule.onAllNodes(hasContentDescription(tab.label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).onLast().performClick()
         waitUntil { model.tab == tab }
         settle()
     }
@@ -147,9 +149,23 @@ abstract class ScreenCase(private val theme: String) {
         waitFor("个新验证码")
         rule.runOnIdle { model.settings = SettingsPage.MAIN }
         rule.waitForIdle()
-        rule.runOnIdle { model.settings = page }
+        rule.runOnIdle { model.openSettings(page) }
         waitFor(text)
     }
+
+    /** 从“添加模块”打开一种服务的登录页。 */
+    protected fun addModule(name: String, text: String) {
+        openPage(SettingsPage.ADD, "已添加")
+        waitUntil { model.hub.services != null && model.hub.sources != null }
+        settle()
+        val button = hasContentDescription("添加$name") or hasContentDescription("再加一个$name")
+        rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(button)
+        rule.onNode(button).performClick()
+        waitFor(text)
+    }
+
+    /** 登录或保存成功后，服务的页面会自己关上。 */
+    protected fun saved() = waitUntil { model.settings != SettingsPage.SERVICE }.also { settle() }
 
     /** 等提交完成并出现提示。 */
     protected fun submit(button: String, message: String) {
@@ -182,6 +198,16 @@ abstract class ScreenCase(private val theme: String) {
             runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true)) }
             rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+        clearDock(text)
+    }
+
+    /** 刚好滚到底栏后面时再往上滚一点，否则点到的是底栏。 */
+    private fun clearDock(text: String) {
+        rule.waitForIdle()
+        val node = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().last()
+        val edge = 90 * app.resources.displayMetrics.density
+        if (node.boundsInRoot.bottom < rule.onAllNodes(isRoot()).fetchSemanticsNodes().maxOf { it.boundsInRoot.bottom } - edge) return
+        runCatching { rule.onAllNodes(hasScrollToNodeAction()).onLast().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, edge) } }
         rule.waitForIdle()
     }
 
@@ -224,7 +250,7 @@ abstract class ScreenCase(private val theme: String) {
     protected fun change(action: () -> Unit) {
         rule.runOnIdle(action)
         rule.waitForIdle()
-        waitUntil { !model.inbox.loading && !model.duck.loading && model.home.loaded }
+        waitUntil { !model.mail.inbox.loading && !model.mail.duck.loading && model.mail.home.loaded }
         rule.waitForIdle()
     }
 }

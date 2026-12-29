@@ -35,7 +35,9 @@ object NoticeWatcher {
             store.lastNoticeId = maxOf(store.lastNoticeId, last, items.maxOfOrNull { it.id } ?: 0)
             // 在网页或别的手机上读过的，这里也一起收起。
             (shown - waiting).forEach { Notifier.cancelNotice(context, it) }
-            show(context, store, selectNew(items, last, Instant.now()))
+            // 邮件模块停用后，邮箱账号断开一类的通知也不提醒。
+            val mine = if (MailWatcher.isOn(store)) items else items.filter { it.kind != "mail" }
+            show(context, store, selectNew(mine, last, Instant.now()))
         }
     }
 

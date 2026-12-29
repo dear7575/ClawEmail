@@ -30,6 +30,21 @@ class Store(context: Context) {
         get() = prefs.getString("modules", null)
         set(value) = prefs.edit { putString("modules", value) }
 
+    /** 邮件模块是在用、停用还是已移除，格式见 MailUse；为 null 时在用。 */
+    var mail: String?
+        get() = prefs.getString("mail", null)
+        set(value) = prefs.edit { putString("mail", value) }
+
+    /** 总览上卡片的顺序和隐藏了哪些，格式与 [modules] 相同；为 null 时跟随模块。 */
+    var board: String?
+        get() = prefs.getString("board", null)
+        set(value) = prefs.edit { putString("board", value) }
+
+    /** 总览上各张卡片显示几条，例如 mail=3,notices=2。 */
+    var boardCounts: String?
+        get() = prefs.getString("boardCounts", null)
+        set(value) = prefs.edit { putString("boardCounts", value) }
+
     /** 打开 App 时先显示的模块，为 null 时是总览。 */
     var start: String?
         get() = prefs.getString("start", null)

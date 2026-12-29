@@ -47,6 +47,12 @@ class ServiceLogin(BaseModel):
     shareUrl: str = Field(default="", max_length=500)
 
 
+class ServiceState(BaseModel):
+    """启用或停用服务。"""
+
+    enabled: bool
+
+
 class ServiceCode(BaseModel):
     """两步验证的验证码。"""
 
@@ -126,6 +132,13 @@ def update_service(service_id: str, body: ServiceBody) -> dict[str, Any]:
     """修改服务。"""
 
     return _run(lambda: hub_service.save(service_id, body.name, body.baseUrl, body.secret))
+
+
+@router.patch("/services/{service_id}")
+def enable_service(service_id: str, body: ServiceState) -> dict[str, Any]:
+    """启用或停用服务；停用后不读取也不提醒，登录信息保留。"""
+
+    return _run(lambda: hub_service.enable(service_id, body.enabled))
 
 
 @router.delete("/services/{service_id}")

@@ -13,10 +13,13 @@ from app.db.settings_repository import create_settings_engine
 
 NOTICE_KEEP_DAYS = 30
 ACTION_KEEP_DAYS = 90
-SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu"}
+SOURCE_FIELDS = {"name", "level", "forward_telegram", "night_mute", "chat_id", "menu", "enabled"}
 # 后来增加的列，旧数据库启动时补上。
 ADDED_COLUMNS = {
-    "notice_sources": {"chat_id": "TEXT NOT NULL DEFAULT ''", "menu": "INTEGER NOT NULL DEFAULT 0"},
+    "hub_services": {"enabled": "INTEGER NOT NULL DEFAULT 1"},
+    "notice_sources": {
+        "chat_id": "TEXT NOT NULL DEFAULT ''", "menu": "INTEGER NOT NULL DEFAULT 0", "enabled": "INTEGER NOT NULL DEFAULT 1",
+    },
     "notices": {"page": "TEXT"},
 }
 
@@ -151,6 +154,12 @@ class HubRepository:
         with self.engine.begin() as connection:
             connection.execute(text("UPDATE hub_services SET secret = :secret WHERE id = :id"),
                                {"id": service_id, "secret": encrypt_credential(secret) or ""})
+
+    def enable_service(self, service_id: str, enabled: bool) -> None:
+        """启用或停用服务，登录信息保留。"""
+
+        with self.engine.begin() as connection:
+            connection.execute(text("UPDATE hub_services SET enabled = :enabled WHERE id = :id"), {"id": service_id, "enabled": int(enabled)})
 
     def delete_service(self, service_id: str) -> None:
         """删除服务及其通知来源，已收到的通知和操作记录保留。"""

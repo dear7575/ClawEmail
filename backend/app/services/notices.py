@@ -21,6 +21,8 @@ BODY_LIMIT = 4000
 # 推送服务对单条内容有长度限制，手机上点开后再显示全文。
 PUSH_BODY_LIMIT = 500
 MAIL_SOURCE_ID = "mail-service"
+# 来源停用时不保存通知，回复给发送方的编号。
+SKIPPED_ID = 1
 
 RECOVERED = re.compile(r"恢复|解除|已上线|recover|resolved|back online|\bis up\b", re.I)
 PROBLEM = re.compile(
@@ -146,6 +148,9 @@ class NoticeService:
             title, body = split_message(body)
         if not title:
             raise ValueError("通知内容不能为空")
+        if not source.get("enabled", 1):
+            # 发送方照常得到成功，避免脚本因为停用而报错或反复重试。
+            return {"id": SKIPPED_ID}
         if len(title) > TITLE_LIMIT:
             body = f"{title}\n{body}".strip()
         self._check_rate(source["id"])
@@ -215,6 +220,7 @@ def push_payload(source: dict[str, Any], notice: dict[str, Any]) -> dict[str, An
         "code": None,
         "noticeId": notice["id"],
         "sourceName": source["name"],
+        "kind": source["kind"],
         "alert": bool(notice["alert"]),
         "silent": source["level"] == "silent" or bool(notice["silent"]),
         "nightMute": bool(source["night_mute"]),

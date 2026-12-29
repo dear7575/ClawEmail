@@ -262,7 +262,7 @@ fun ActionRow(
                         if (state != null) stateDescription = state
                         customActions = menu.map { CustomAccessibilityAction(it.text) { it.run(); true } }
                     }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content,
@@ -292,18 +292,15 @@ fun MailRow(mail: Mail, onDelete: () -> Unit, modifier: Modifier = Modifier, onC
     val delete = SwipeAction(Glyph.Trash, "删除", colors.danger, Color.White, Feel.HEAVY, onDelete)
     val menu = listOfNotNull(onCopy?.let { SwipeAction(Glyph.Copy, "复制验证码", colors.control, Color.White, Feel.DONE, it) }, delete)
     ActionRow(mail.id, copy, delete, menu, modifier, if (mail.unread) "未读" else null, onClick = onClick) {
-        Avatar(mail.sender)
+        Avatar(mail.sender, 34.dp)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label(mail.sender, if (mail.unread) Type.row.copy(fontWeight = FontWeight.SemiBold) else Type.row, Modifier.weight(1f))
-                Label(shortTime(mail.at), Type.facts.digits, color = colors.text3)
-                if (mail.unread) Dot(colors.control)
-            }
+            Label(mail.sender, if (mail.unread) Type.row.copy(fontWeight = FontWeight.SemiBold) else Type.row)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label(mail.subject, Type.facts, Modifier.weight(1f), if (mail.unread) colors.text2 else colors.text3)
                 if (mail.code != null) CodeTag(mail.code)
             }
         }
+        Stamp(shortTime(mail.at), mail.unread)
     }
 }
 

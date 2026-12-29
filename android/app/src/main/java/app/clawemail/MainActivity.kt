@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(style, style)
             }
             LaunchedEffect(model.session != null) { if (model.session != null) requestNotifications() }
-            LaunchedEffect(model.session != null, model.icon) { if (model.session != null) Shortcut.publish(this@MainActivity, model.icon) else Shortcut.clear(this@MainActivity) }
+            LaunchedEffect(model.session != null, model.icon, model.shortcuts) { if (model.session != null) Shortcut.publish(this@MainActivity, model.icon, model.shortcuts) else Shortcut.clear(this@MainActivity) }
             // 开了指纹解锁时，解锁后再执行。
             LaunchedEffect(shortcut, model.locked) {
                 shortcut?.takeIf { !model.locked }?.let {
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
     private fun openFrom(intent: Intent) {
         val id = intent.getLongExtra(EXTRA_MAIL, 0)
         if (model.session == null) return
-        if (id > 0) model.open(id)
+        if (id > 0) model.mail.open(id)
         val notice = intent.getLongExtra(EXTRA_NOTICE, 0)
         if (notice > 0) model.hub.open(notice)
         // 从最近任务回来时系统会带上原来的内容，不重复执行。

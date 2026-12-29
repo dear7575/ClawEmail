@@ -4,11 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -30,7 +32,7 @@ import app.clawemail.AppModel
 import app.clawemail.Logo
 import app.clawemail.data.NoticeLevel
 import app.clawemail.data.NoticeSource
-import app.clawemail.data.shortTime
+import app.clawemail.notify.Link
 import kotlinx.coroutines.launch
 
 /** 设置里再往下一层的页面，例如某个服务或某个来源；关闭动画期间仍显示刚才的内容。 */
@@ -40,11 +42,11 @@ internal fun <T : Any> Nested(model: AppModel, target: T?, onBack: () -> Unit, u
     if (target != null) last = target
     val push = rememberPush(target != null)
     under(Modifier.beneath(push).then(if (target != null) Modifier.clearAndSetSemantics {} else Modifier))
-    PushLayer(target != null, push, onBack, backEnabled = model.detail == null) { last?.let { over(it) } }
+    PushLayer(target != null, push, onBack, backEnabled = model.mail.detail == null) { last?.let { over(it) } }
 }
 
 @Composable
-internal fun TileRow(title: String, note: String, tile: @Composable () -> Unit, value: String, color: Color = palette.text2, onClick: () -> Unit) = Row(
+internal fun TileRow(title: String, note: String, tile: @Composable () -> Unit, value: String, color: Color = palette.text2, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().tap(role = null, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -54,110 +56,73 @@ internal fun TileRow(title: String, note: String, tile: @Composable () -> Unit, 
         Label(title, Type.row)
         if (note.isNotEmpty()) Label(note, Type.facts.digits, color = palette.text3)
     }
-    Label(value, Type.value, color = color)
+    trailing?.invoke()
+    if (value.isNotEmpty()) Label(value, Type.value, color = color)
     Glyph(Glyph.Forward, 16.dp, tint = palette.faint)
 }
 
-// ---------- 通知来源 ----------
+// ---------- 脚本 ----------
 
 @Composable
-fun SourcesPage(model: AppModel, onBack: () -> Unit) {
-    val hub = model.hub
-    val close = { hub.editingSource = null }
-    var adding by rememberSaveable { mutableStateOf(false) }
-    Nested(model, hub.source(hub.editingSource), close, { modifier ->
-        PageFrame("通知来源", onBack, modifier) {
-            val sources = hub.sources
-            if (sources == null) {
-                item { hub.sourcesError?.let { EmptyState("读取失败", it, "重试", hub::loadSources) } ?: Loading() }
-                return@PageFrame
-            }
-            block(14.dp) { Group(note = "每个脚本或软件用一个来源，可以分别设置提醒方式。") { SettingRow("添加来源", Glyph.Plus, go = Go.NEXT) { adding = true } } }
-            val (scripts, services) = sources.partition { it.fromScript }
-            listOf("脚本和其他软件" to scripts, "已接入的服务" to services).forEach { (title, items) ->
-                if (items.isNotEmpty()) block {
-                    Group(title, if (items === services) "新邮件的提醒在“这台设备 → 通知”里设置。" else null) {
-                        items.forEachIndexed { index, source ->
-                            if (index > 0) Divider(64.dp)
-                            TileRow(source.name, source.lastAt?.let { "上次收到：${shortTime(it)}" } ?: "还没有收到通知", { SourceTile(source) }, source.level.label) { hub.editingSource = source.id }
-                        }
-                    }
-                }
-            }
-        }
-    }) { shown -> SourcePage(model, hub.source(shown.id) ?: shown, close) }
-    if (adding) NameSheet("添加来源", "", "添加", { adding = false }) { hub.addSource(it) }
-}
-
-@Composable
-private fun NameSheet(title: String, value: String, action: String, onDismiss: () -> Unit, onSave: suspend (String) -> String?) = FormSheet(title, onDismiss) { busy ->
+internal fun NameSheet(title: String, value: String, action: String, onDismiss: () -> Unit, onSave: suspend (String) -> String?) = FormSheet(title, onDismiss) { busy ->
     var name by rememberSaveable { mutableStateOf(value) }
     FieldGroup("名称") { Field(name, { name = it.take(40) }, "例如 SSH 登录提醒") }
     SubmitButton(action, enabled = name.isNotBlank(), busy = busy, onDone = onDismiss) { onSave(name) }
 }
 
+/** 脚本的设置：提醒方式、要填进脚本里的地址，以及菜单。 */
+internal fun LazyListScope.sourceGroups(model: AppModel, source: NoticeSource) = item(key = "source") {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp), Arrangement.spacedBy(20.dp)) { SourceGroups(model, source) }
+}
+
 @Composable
-private fun SourcePage(model: AppModel, source: NoticeSource, onBack: () -> Unit) {
+private fun SourceGroups(model: AppModel, source: NoticeSource) {
     val hub = model.hub
     val work = rememberCoroutineScope()
     var webhook by rememberSaveable { mutableStateOf(false) }
-    var asking by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf(false) }
     var chatting by rememberSaveable { mutableStateOf(false) }
-    PageFrame(source.name, onBack) {
-        block(14.dp) {
-            Group("提醒方式", source.level.note + "。", androidx.compose.foundation.layout.PaddingValues(10.dp)) {
-                Segments(NoticeLevel.entries.map { it.value to it.label }, source.level.value) { hub.setLevel(source, NoticeLevel.of(it)) }
+    Group("提醒方式", source.level.note + "。", PaddingValues(10.dp)) {
+        Segments(NoticeLevel.entries.map { it.value to it.label }, source.level.value) { hub.setLevel(source, NoticeLevel.of(it)) }
+    }
+    Group(note = if (source.telegram && model.server.telegram?.ready == false) "Telegram 还没有启用，要先在“设置 → 转发到 Telegram”里填好才会转发。" else null) {
+        SwitchRow("夜间静音", source.nightMute, Glyph.Moon, "晚上 11 点到早上 8 点不响，告警除外", source.level == NoticeLevel.RING) { hub.change(source.copy(nightMute = it)) }
+        Divider()
+        SwitchRow("同时转发到 TG", source.telegram, Glyph.Send) { hub.change(source.copy(telegram = it)) }
+    }
+    val token = source.token
+    if (token != null) {
+        val host = model.session?.baseUrl.orEmpty()
+        val masked = "${token.take(4)}···${token.takeLast(4)}"
+        Form(
+            if (webhook) "用 POST 发送 JSON：title 为标题，message 为内容；加上 \"alert\": true 按告警处理。也可以直接发送文字。"
+            else "把脚本里的 https://api.telegram.org 换成接口地址，再换掉 Token，Chat ID 不用改。",
+            "接收地址",
+        ) {
+            FieldGroup("格式") { Segments(listOf("tg" to "兼容 TG 机器人", "hook" to "Webhook"), if (webhook) "hook" else "tg") { webhook = it == "hook" } }
+            if (webhook) CopyField("地址", "$host/api/notify/$masked") { model.copy("$host/api/notify/$token", "已复制地址，里面有 Token，不要公开", secret = true) }
+            else {
+                CopyField("接口地址", "$host/api/tg") { model.copy("$host/api/tg", "已复制接口地址") }
+                CopyField("Token", masked) { model.copy(token, "已复制 Token", secret = true) }
             }
         }
-        block {
-            Group(note = if (source.telegram && model.server.telegram?.ready == false) "Telegram 还没有启用，要先在“设置 → Telegram”里填好才会转发。" else null) {
-                SwitchRow("夜间静音", source.nightMute, Glyph.Moon, "晚上 11 点到早上 8 点不响，告警除外", source.level == NoticeLevel.RING) { hub.change(source.copy(nightMute = it)) }
-                Divider()
-                SwitchRow("同时转发到 TG", source.telegram, Glyph.Send) { hub.change(source.copy(telegram = it)) }
-            }
-        }
-        val token = source.token
-        if (token != null) block {
-            val host = model.session?.baseUrl.orEmpty()
-            val masked = "${token.take(4)}···${token.takeLast(4)}"
-            Form(
-                if (webhook) "用 POST 发送 JSON：title 为标题，message 为内容；加上 \"alert\": true 按告警处理。也可以直接发送文字。"
-                else "把脚本里的 https://api.telegram.org 换成接口地址，再换掉 Token，Chat ID 不用改。",
-                "接收地址",
-            ) {
-                FieldGroup("格式") { Segments(listOf("tg" to "兼容 TG 机器人", "hook" to "Webhook"), if (webhook) "hook" else "tg") { webhook = it == "hook" } }
-                if (webhook) CopyField("地址", "$host/api/notify/$masked") { model.copy("$host/api/notify/$token", "已复制地址，里面有 Token，不要公开", secret = true) }
-                else {
-                    CopyField("接口地址", "$host/api/tg") { model.copy("$host/api/tg", "已复制接口地址") }
-                    CopyField("Token", masked) { model.copy(token, "已复制 Token", secret = true) }
-                }
-            }
-        }
-        if (source.fromScript) block {
-            Group(
-                "菜单",
-                if (source.menu) "菜单在左上角的模块列表里打开，内容和按钮由脚本决定。"
-                else "脚本如果带有 TG 机器人菜单，改好接口地址和 Token 并重启后，菜单会出现在左上角的模块列表里。",
-            ) {
-                SettingRow("连接状态", Glyph.Link, value = if (source.online) "已连上" else if (source.menu) "没有连上" else "没有菜单", dot = if (source.menu) source.menuDot() else null)
-                Divider()
-                SettingRow("Chat ID", Glyph.Send, note = "与脚本里填写的一致，收到通知后会自动填好", value = source.chatId ?: "未填写", go = Go.NEXT) { chatting = true }
-            }
-        }
-        block {
-            Group {
-                SettingRow("发送测试通知", Glyph.Bell) { work.launch { hub.testSource(source)?.let(model::show) } }
-                if (source.fromScript) {
-                    Divider()
-                    SettingRow("修改名称", Glyph.Edit, go = Go.NEXT) { naming = true }
-                    Divider()
-                    SettingRow("重新生成 Token", Glyph.Sync) { asking = "重新生成" }
-                    Divider()
-                    SettingRow("删除来源", Glyph.Trash, tint = palette.danger, feel = Feel.HEAVY) { asking = "删除" }
-                }
-            }
-        }
+    }
+    Group(
+        "菜单",
+        if (source.menu) "菜单在左上角的模块列表和总览里打开，内容和按钮由脚本决定。"
+        else "脚本如果带有 TG 机器人菜单，改好接口地址和 Token 并重启后，在左上角的模块列表和总览里就能打开它。",
+    ) {
+        SettingRow("连接状态", Glyph.Link, value = if (source.online) "已连上" else if (source.menu) "没有连上" else "没有菜单", dot = if (source.menu) source.menuDot() else null)
+        Divider()
+        SettingRow("Chat ID", Glyph.Send, note = "与脚本里填写的一致，收到通知后会自动填好", value = source.chatId ?: "未填写", go = Go.NEXT) { chatting = true }
+    }
+    Group {
+        SettingRow("发送测试通知", Glyph.Bell) { work.launch { hub.testSource(source)?.let(model::show) } }
+        Divider()
+        SettingRow("修改名称", Glyph.Edit, go = Go.NEXT) { naming = true }
+        Divider()
+        SettingRow("重新生成 Token", Glyph.Sync) { asking = true }
     }
     if (chatting) FormSheet("Chat ID", { chatting = false }) { busy ->
         var chat by rememberSaveable { mutableStateOf(source.chatId.orEmpty()) }
@@ -165,10 +130,7 @@ private fun SourcePage(model: AppModel, source: NoticeSource, onBack: () -> Unit
         SubmitButton("保存", enabled = Regex("-?\\d{1,18}").matches(chat), busy = busy, onDone = { chatting = false }) { hub.saveSource(source.copy(chatId = chat)) }
     }
     if (naming) NameSheet("修改名称", source.name, "保存", { naming = false }) { name -> hub.saveSource(source.copy(name = name.trim())) }
-    when (asking) {
-        "删除" -> ConfirmDialog("删除这个来源？", "它的 Token 立即失效，已收到的通知会保留。", "删除", { asking = null }) { hub.deleteSource(source).also { if (it == null) onBack() } }
-        "重新生成" -> ConfirmDialog("重新生成 Token？", "原来的 Token 立即失效，用到它的脚本都要改。", "重新生成", { asking = null }) { hub.renewToken(source) }
-    }
+    if (asking) ConfirmDialog("重新生成 Token？", "原来的 Token 立即失效，用到它的脚本都要改。", "重新生成", { asking = false }) { hub.renewToken(source) }
 }
 
 /** 只读的一项内容，点一下复制。 */

@@ -1,5 +1,6 @@
 package app.clawemail.ui
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,13 +11,13 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,15 +33,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import android.content.Intent
 import app.clawemail.AppModel
 import app.clawemail.PanelModel
 import app.clawemail.Tab
 import app.clawemail.data.readable
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.IOException
 import java.time.ZoneId
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** 底栏上的一个页面：顶栏和底栏由外壳显示，这里只有内容。 */
 class Root(val model: AppModel, val list: LazyListState, val top: Dp)
@@ -69,17 +69,18 @@ fun PanelRoot(root: Root) {
         Tab.SITES -> SitesPage(root, npm)
         Tab.CERTS -> CertsPage(root, npm)
         Tab.ACCESS -> AccessPage(root, npm)
-        Tab.NPM_MORE -> NpmMorePage(root)
+        Tab.NPM_SET -> NpmSettings(root)
         Tab.SUBS -> SubsPage(root, store)
         Tab.FILES -> FilesPage(root, store)
         Tab.SHARES -> SharesPage(root, store)
-        Tab.STORE_MORE -> StoreMorePage(root, store)
+        Tab.SYNC -> GistPage(root, store)
+        Tab.STORE_SET -> StoreSettingsTab(root)
         Tab.RENEWALS -> RenewalsPage(root)
         Tab.CALENDAR -> CalendarPage(root)
         Tab.STATS -> SpendingPage(root)
-        Tab.RENEW_MORE -> RenewletMorePage(root)
+        Tab.RENEW_SET -> RenewletSettingsTab(root)
         Tab.PINGS -> PingsPage(root)
-        Tab.KOMARI_MORE -> KomariMorePage(root)
+        Tab.KOMARI_SET -> KomariSettings(root)
         else -> Unit
     }
 }

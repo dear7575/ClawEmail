@@ -41,7 +41,7 @@ fun NoticeScreen(model: AppModel, list: LazyListState, top: Dp) {
         if (state.error != null) item { EmptyState("没能读取通知", state.error, "重试") { hub.loadNotices(reset = state.items.isEmpty()) } }
         days.entries.forEachIndexed { index, (day, notices) ->
             item(key = day) { SectionBar(day, top = if (index == 0) 10.dp else 18.dp) }
-            items(notices, key = { it.id }) { NoticeRow(model, it, Modifier.animateItem()) }
+            cardItems(notices, { it.id }) { NoticeRow(model, it) }
         }
         when {
             state.items.isEmpty() && state.loading -> item(key = "first") { Loading() }
@@ -51,7 +51,7 @@ fun NoticeScreen(model: AppModel, list: LazyListState, top: Dp) {
                     hub.keyword.isNotBlank() -> EmptyState("没有找到相关通知", "换个关键词试试。")
                     hub.filter.unread -> EmptyState("没有未读通知")
                     hub.filter.alert -> EmptyState("没有告警")
-                    else -> EmptyState("还没有通知", "脚本和其他软件可以像发给 TG 机器人一样，把通知发到这里。", "添加通知来源") { model.settings = SettingsPage.SOURCES }
+                    else -> EmptyState("还没有通知", "脚本和其他软件可以像发给 TG 机器人一样，把通知发到这里。", "添加脚本") { model.openSettings(SettingsPage.ADD) }
                 }
             }
         }
@@ -67,7 +67,7 @@ fun NoticeChips(hub: HubModel, onPick: () -> Unit) = Row(
     if (hub.sources.orEmpty().isNotEmpty()) PickChip(hub.source(hub.filter.sourceId)?.name ?: "全部来源", onPick)
     hub.filters.forEach { filter ->
         val on = filter == hub.filter || (filter.sourceId != null && filter.sourceId == hub.filter.sourceId)
-        Chip(filter.label, on, if (filter.unread) hub.unread.takeIf { it > 0 } else null) { hub.choose(filter) }
+        Chip(filter.label, on, if (filter.unread) hub.unread.takeIf { it > 0 } else null, palette.card) { hub.choose(filter) }
     }
 }
 
@@ -117,6 +117,11 @@ fun LevelSheet(model: AppModel, source: NoticeSource, onDismiss: () -> Unit) = S
                 onDismiss()
             }
         }
+    }
+    Card(radius = 16.dp) {
+        SwitchRow("夜间静音", source.nightMute, Glyph.Moon, "晚上 11 点到早上 8 点不响，告警除外", source.level == NoticeLevel.RING) { model.hub.change(source.copy(nightMute = it)) }
+        Divider()
+        SwitchRow("同时转发到 TG", source.telegram, Glyph.Send) { model.hub.change(source.copy(telegram = it)) }
     }
 }
 

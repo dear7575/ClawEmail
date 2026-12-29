@@ -49,7 +49,7 @@ def service(api):
 def test_backend_path_stays_on_the_server(api, hub) -> None:
     created = sign_in(api).json()["service"]
     assert created == {
-        "id": created["id"], "kind": "substore", "name": "Sub-Store", "baseUrl": HOST, "hasSecret": True,
+        "id": created["id"], "kind": "substore", "name": "Sub-Store", "baseUrl": HOST, "hasSecret": True, "enabled": True,
         "account": "", "method": "address", "shareUrl": HOST,
     }
     assert json.loads(hub.repository.services()[0]["secret"])["path"] == PATH

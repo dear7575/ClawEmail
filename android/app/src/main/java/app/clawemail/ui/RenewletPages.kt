@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -35,7 +38,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.clawemail.AppModel
-import app.clawemail.SettingsPage
 import app.clawemail.Spot
 import app.clawemail.data.INTERVALS
 import app.clawemail.data.Renewal
@@ -53,10 +55,10 @@ import app.clawemail.data.objects
 import app.clawemail.data.on
 import app.clawemail.data.segment
 import app.clawemail.data.text
-import org.json.JSONObject
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
+import org.json.JSONObject
 
 /** Renewlet 的下级页面。 */
 @Composable
@@ -85,7 +87,6 @@ fun RenewletPage(model: AppModel, spot: Spot) {
 
 // ---------- 底栏页面 ----------
 
-private const val WEEK = 7L
 private const val MONTH = 30L
 
 /** 列表的筛选：编号、名称和包含哪些状态。 */
@@ -101,57 +102,21 @@ fun RenewalsPage(root: Root) {
     RootPage(root) {
         if (!state(renewlet.home != null, renewlet.error, panel)) return@RootPage
         val home = renewlet.home ?: return@RootPage
-        if (!home.editable) block(14.dp) { ReadonlyCard(model, home) }
+        if (!home.editable) block(8.dp) { ReadonlyCard(model, home) }
         if (home.items.isEmpty()) {
             item { EmptyState("还没有续费项目", if (home.editable) "点右下角的加号，添加域名、服务器或会员。" else null) }
             return@RootPage
         }
-        block(14.dp) { DueCard(home) }
-        val coming = home.items.filter { it.due != null && (it.running || it.status == "expired") }.sortedBy { it.due }
-        val late = coming.filter { it.due!!.isBefore(home.today) }
-        val soon = coming.filter { ChronoUnit.DAYS.between(home.today, it.due) in 0 until WEEK }
-        val later = coming.filter { ChronoUnit.DAYS.between(home.today, it.due) in WEEK..MONTH }
-        listOf("已过期" to late, "7 天内" to soon, "之后" to later).forEach { (title, list) -> if (list.isNotEmpty()) rows(model, home, title, list) }
-        if (late.isEmpty() && soon.isEmpty() && later.isEmpty()) block(18.dp) { Label("未来 30 天没有要续费的。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3) }
+        item(key = "head") { DueHead(home) }
+        val expired = home.items.count { it.status == "expired" }
+        item(key = "figures") {
+            InCard { Figures(Figure("${home.items.count { it.status == "active" }}", "使用中"), Figure("${home.items.count { it.status == "trial" }}", "试用中"), Figure("$expired", "已过期", color = palette.danger.takeIf { expired > 0 })) }
+        }
+        val coming = comingRenewals(home)
+        val (urgent, later) = coming.partition { needsCare(it, home.today) }
+        listOf("需要处理" to urgent, "之后" to later).forEach { (title, list) -> if (list.isNotEmpty()) rows(model, home, title, list) }
+        if (coming.isEmpty()) block(8.dp) { Label("未来 30 天没有要续费的。", Type.facts, Modifier.padding(horizontal = 6.dp), palette.text3) }
         block { Group { SettingRow("全部项目", value = "${home.items.size}", go = Go.NEXT) { panel.go("list") } } }
-    }
-}
-
-@Composable
-fun RenewletMorePage(root: Root) = RootPage(root) {
-    val model = root.model
-    val panel = model.panel
-    if (!state(panel.renewlet.home != null, panel.renewlet.error, panel)) return@RootPage
-    val home = panel.renewlet.home ?: return@RootPage
-    // 只读 Token 读不到下面这些。
-    if (!home.editable) return@RootPage block(14.dp) { ReadonlyCard(model, home) }
-    block(14.dp) {
-        Group("内容") { SettingRow("分类、付款方式和货币", Glyph.Tag, go = Go.NEXT) { panel.go("lists") } }
-    }
-    block {
-        Group("提醒") {
-            SettingRow("设置和提醒渠道", Glyph.Tune, go = Go.NEXT) { panel.go("settings") }
-            Divider()
-            SettingRow("提醒记录", Glyph.History, go = Go.NEXT) { panel.go("history") }
-        }
-    }
-    block {
-        Group("分享") {
-            SettingRow("日历订阅", Glyph.Link, note = "让手机日历显示续费日期", go = Go.NEXT) { panel.go("feeds") }
-            Divider()
-            SettingRow("公开状态页", Glyph.Globe, go = Go.NEXT) { panel.go("public") }
-            Divider()
-            SettingRow("只读 Token", Glyph.Key, go = Go.NEXT) { panel.go("tokens") }
-        }
-    }
-    block {
-        Group {
-            SettingRow("导出", Glyph.Download, note = "把全部项目存成 JSON 文件") {
-                model.saveFile("renewlet-${home.today}.json", "application/json") { out ->
-                    out.write((panel.read("subscriptions/export") as JSONObject).toString(2).encodeToByteArray())
-                }
-            }
-        }
     }
 }
 
@@ -170,7 +135,7 @@ fun CalendarPage(root: Root) = WithHome(root) { RenewalCalendar(root, it) }
 fun SpendingPage(root: Root) = WithHome(root) { RenewalStats(root, it) }
 
 @Composable
-private fun ReadonlyCard(model: AppModel, home: RenewletHome) = Card {
+internal fun ReadonlyCard(model: AppModel, home: RenewletHome) = Card {
     Row(Modifier.padding(14.dp), Arrangement.spacedBy(12.dp)) {
         Glyph(Glyph.Alert, 20.dp, tint = palette.warning)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
@@ -182,24 +147,36 @@ private fun ReadonlyCard(model: AppModel, home: RenewletHome) = Card {
         Divider(0.dp)
         Box(Modifier.fillMaxWidth(), Alignment.Center) {
             TextAction(if (home.readonly == "login") "重新登录" else "改用账号登录") {
-                model.hub.editingService = model.panel.service?.id
-                model.settings = SettingsPage.SERVICES
+                model.panel.service?.let { model.editService(it.id) }
             }
         }
     }
 }
 
-@Composable
-private fun DueCard(home: RenewletHome) = Card {
-    val sums = home.due.objects("sums").map { money(it.optDouble("amount"), it.text("currency").orEmpty()) }
+/** 未来 30 天要付多少；读得到汇率时换算成一种货币。 */
+fun dueText(home: RenewletHome): String? {
+    val sums = dueSums(home)
     val total = home.due.opt("total") as? Number
-    val converted = sums.size > 1 && total != null
-    Column(Modifier.padding(14.dp), Arrangement.spacedBy(3.dp)) {
-        Label("未来 30 天要付", Type.facts, color = palette.text3)
-        Label(if (sums.isEmpty()) money(0.0, home.currency) else if (converted) "约 ${money(total.toDouble(), home.currency)}" else sums.joinToString(" ＋ "), Type.hello.copy(fontSize = 26.sp, lineHeight = 32.sp).digits, lines = 2)
-        if (converted) Label("${sums.joinToString(" ＋ ")}，按当天汇率换算", Type.facts.digits, color = palette.text3, lines = 3)
-        else if (sums.size > 1) Label("暂时读不到汇率，没有换算", Type.facts, color = palette.text3)
-    }
+    return if (sums.isEmpty()) null else if (sums.size > 1 && total != null) "约 ${money(total.toDouble(), home.currency)}" else sums.joinToString(" ＋ ")
+}
+
+private fun dueSums(home: RenewletHome) = home.due.objects("sums").map { money(it.optDouble("amount"), it.text("currency").orEmpty()) }
+
+/** 已经过期和未来 30 天内要付的，近的在前。 */
+fun comingRenewals(home: RenewletHome): List<Renewal> =
+    home.items.filter { it.due != null && (it.running || it.status == "expired") && ChronoUnit.DAYS.between(home.today, it.due) <= MONTH }.sortedBy { it.due }
+
+/** 已经过期，或三天内要自己去续费的。 */
+fun needsCare(item: Renewal, today: LocalDate): Boolean = item.due?.let { it.isBefore(today) || !item.automatic && ChronoUnit.DAYS.between(today, it) <= 3 } == true
+
+@Composable
+private fun DueHead(home: RenewletHome) = Headline(dueText(home) ?: "暂时不用付款") {
+    val sums = dueSums(home)
+    val unknown = sums.size > 1 && home.due.opt("total") !is Number
+    Label(
+        listOfNotNull("未来 30 天要付".takeIf { sums.isNotEmpty() } ?: "未来 30 天没有要付的", sums.joinToString(" ＋ ").takeIf { sums.size > 1 && !unknown }, "暂时读不到汇率，没有换算".takeIf { unknown }).joinToString(" · "),
+        Type.facts.digits, color = palette.text2, lines = 2,
+    )
 }
 
 private fun LazyListScope.rows(model: AppModel, home: RenewletHome, title: String, items: List<Renewal>) = block(18.dp) {
